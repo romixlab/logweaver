@@ -1,0 +1,408 @@
+# spirit_level configuration: https://github.com/romixlab/spirit_level (book: configuration)
+extends = ["big", "ai", "units-strict", "units-paranoid"]
+
+# Override a lint: a level and/or parameters, always with a reason, optionally an expiry.
+# [lints.crate-lines]
+# level = "deny"
+# reason = "why"
+# expires = "2027-06-30"
+
+[map.layers.contract]
+desc = "The saved types every party links: callsite definitions, records, levels, trace ids; no I/O; no_std"
+allow = ["contract"]
+
+[map.layers.ring]
+desc = "The shared-memory ring between an application and its collector"
+allow = ["contract", "ring"]
+
+[map.layers.capture]
+desc = "What an application links to log: the macros, the call sites, the buffers per thread, the writers"
+allow = ["contract", "ring", "capture"]
+
+[map.layers.bridges]
+desc = "Other logging and tracing APIs recorded as logweaver records"
+allow = ["contract", "ring", "capture", "bridges"]
+
+[map.layers.collect]
+desc = "The collector: rings read, runs sealed, the end of a process recorded, metrics sampled from outside"
+allow = ["contract", "ring", "capture", "collect"]
+
+[map.layers.query]
+desc = "Queries over logged runs for people and agents"
+allow = ["contract", "query"]
+
+[map.layers.tests]
+desc = "Test-only crates: the fixed clock, fake sinks and run builders"
+allow = ["contract", "ring", "capture", "bridges", "collect", "query", "tests"]
+
+[map.layers.benches]
+desc = "Benchmarks and what they share"
+allow = ["contract", "ring", "capture", "bridges", "collect", "query", "tests", "benches"]
+
+[map.crates]
+logweaver_core = { layer = "contract", no_std = true, wasm = true }
+logweaver_ring = { layer = "ring" }
+logweaver = { layer = "capture" }
+logweaver_tracing = { layer = "bridges" }
+logweaver_collector = { layer = "collect" }
+logweaver_query = { layer = "query" }
+logweaver_testkit = { layer = "tests" }
+logweaver_benchmarks = { layer = "benches" }
+
+[lints.hakari-generate]
+level = "allow"
+reason = "applications take logweaver's libraries as dependencies; a workspace-hack crate would push its feature union into their builds"
+expires = "2027-06-30"
+
+[lints.hakari-manage-deps]
+level = "allow"
+reason = "applications take logweaver's libraries as dependencies; a workspace-hack crate would push its feature union into their builds"
+expires = "2027-06-30"
+
+[lints.abbreviation-first-use]
+level = "deny"
+reason = "common abbreviations and names stand plain; any other is written out where it is first used"
+# Abbreviations every reader knows, and names written in capitals (standards bodies, products)
+known = ["AI", "API", "CI", "CLI", "CPU", "CSV", "GUI", "HTTP", "ID", "JSON", "MCP", "MIT", "OK", "OOM", "OS", "PC", "RAM", "README", "SQL", "TCP", "TOML", "UDP", "UI", "URL", "UTC", "W3C"]
+
+# Every lint below was at warn and has no finding here: at deny, a new finding fails the run.
+
+[lints.assert-message]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.book-build-stamp]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.book-deploy]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.build-info-env]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.build-script-clock]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.changelog-describes-diff]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.changelog-unreleased]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.ci-workflow]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.cli-color-flag]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.cli-completion]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.cli-help-examples]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.cli-help-text]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.cli-secret-flags]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.cli-standard-flags]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.cli-version-line]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.code-block-language]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.code-wall]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.command-registry]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.commit-body-lines]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.commit-mixed-move]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.commit-prose]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.commit-tested-line]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.compound-assert]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.crate-dir-name]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.crate-lines]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.dead-features]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.dead-pub]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.dev-debug-off]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.edition-latest]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.emoji]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.error-enum-growth]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.exact-units-bounds]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.exact-units-in-bodies]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.exact-units-plain-number]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.exact-units-quantity]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.feature-docs]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.fix-without-test]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.float-partial-cmp-unwrap]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.function-complexity]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.function-lines]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.fuzz-corpus-test]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.glossary-terms]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.heading-words]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.image-alt]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.justfile-recipes]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.justfile-simple]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.large-blobs]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.lock-unwrap]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.macro-compile-fail]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.macro-crate-suffix]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.manifest-homepage]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.module-graph-scc]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.module-lines]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.near-duplicate-fns]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.nested-locks]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.orphan-pages]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.package-license]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.page-figures]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.page-headings]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.page-reading-time]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.page-title]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.panic-in-library]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.paragraph-run-words]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.paragraph-sentences]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.passive-voice]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.print-in-library]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.profile-defaults]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.profile-no-lto]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.prose-per-element]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.prose-run-words]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.pub-surface]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.publish-false]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.reading-ease]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.readme-badges]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.restating-comments]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.sentence-words]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.term-before-definition]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.term-synonyms]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.test-binaries]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.test-lines]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.test-support-gated]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.thread-local-state]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.unbounded-read]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.unit-suffix]
+level = "deny"
+reason = "no finding left; a new one fails the run"
+
+[lints.url-tracking-params]
+level = "deny"
+reason = "no finding left; a new one fails the run"

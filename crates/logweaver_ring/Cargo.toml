@@ -1,0 +1,14 @@
+[package]
+name = "logweaver_ring"
+description = "The shared-memory ring between an application and its collector, which keeps what the application wrote when it crashes"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

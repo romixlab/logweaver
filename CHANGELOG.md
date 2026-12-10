@@ -1,0 +1,11 @@
+# Changelog
+
+All notable changes to logweaver are recorded here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+[FEATURES.md](FEATURES.md) holds the current status of every feature; this file only records what changed. IDs in parentheses (`CAP-1`, `COL-1`) refer to FEATURES.md. All crates share one version (`[workspace.package]`).
+
+## [Unreleased]
+
+### Added
+
+- The workspace: eight crates in layers, spirit_level checks, just recipes and CI (BUILD-1).

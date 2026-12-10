@@ -1,0 +1,10 @@
+# cargo-deny policy: the licences and sources the dependency tree may hold.
+
+[licenses]
+# Every licence the tree holds; a new one is a decision, not a drift.
+allow = ["Apache-2.0", "MIT"]
+confidence-threshold = 0.9
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

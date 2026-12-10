@@ -1,0 +1,9 @@
+# taplo, run by spirit_level's taplo-fmt lint
+exclude = ["target/**"]
+
+[formatting]
+# as wide as the Rust code, indented as cargo sort writes
+column_width = 120
+indent_string = "    "
+# a long array stays on one line, as cargo sort and spirit_level.toml write it
+array_auto_expand = false

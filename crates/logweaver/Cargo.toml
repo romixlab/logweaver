@@ -1,0 +1,14 @@
+[package]
+name = "logweaver"
+description = "Typed, crash-safe logging for Rust applications: records from macros, buffers per thread, written in process or to a collector"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

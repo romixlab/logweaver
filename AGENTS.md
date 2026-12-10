@@ -1,0 +1,93 @@
+# Working on logweaver
+
+Guidance for AI agents and contributors. Read this before changing code.
+
+logweaver records logs, spans and metrics of Rust applications as typed records on exact clocks. They are stored with [ww_tape](https://github.com/vhrdtech/ww_tape) and read on one timeline by people and agents. Its timeline and store come from eventfull. Firmware logs come from other tools (defmt over WireWeaver, logring) and join the same timeline.
+
+## FEATURES.md is the source of truth
+
+[FEATURES.md](FEATURES.md) lists every feature with its status, every known bug, and what is planned, with stable IDs per area (`CORE-1`, `CAP-1`, ...).
+
+- Read the relevant area before starting. A "new" bug or idea is often already recorded.
+- Name IDs with a short slug when talking to people (answers, plans, summaries): `CAP-1 logging-macros`, never a bare `CAP-1`. Commit messages, CHANGELOG and code `TODO`s keep the bare ID.
+- Update it in the same commit as the code: mark items ✅, 🚧 or 🐛 with a pointer to the code. Add bugs found but not fixed (next free ID of the area). Move obsolete items to *Dropped and superseded*. Never renumber or reuse IDs.
+- Track status nowhere else. Code `TODO`s that matter reference an ID: `// TODO(CAP-3): ...`.
+
+## CHANGELOG.md records every change
+
+[CHANGELOG.md](CHANGELOG.md) is the history, FEATURES.md the current state; keep both.
+
+- Every change a user would notice gets an entry under `## [Unreleased]` in the same commit: `### Added`, `### Changed`, `### Fixed`, `### Removed`. One line, at most 20 words, with the feature ID in parentheses.
+- Also record breaking API changes and changes of saved data.
+- Pure refactors and typo fixes need no entry.
+- A version bump moves the `[Unreleased]` entries under `## [x.y.z] - YYYY-MM-DD`.
+
+## Layout
+
+Cargo workspace (`crates/*`), edition 2024, one shared version. The layers and which may depend on which are in `spirit_level.toml` (`[map]`); `spl check` enforces them.
+
+| Layer | Crates | Holds |
+|---|---|---|
+| contract | `logweaver_core` | The saved types: callsite definitions, records, levels, trace ids. No I/O, no_std, builds for wasm32 and bare metal. |
+| ring | `logweaver_ring` | The shared-memory ring between an application and its collector. |
+| capture | `logweaver` | What an application links: macros, call sites, buffers per thread, writers. |
+| bridges | `logweaver_tracing` | Other logging APIs (`tracing`) recorded as logweaver records. |
+| collect | `logweaver_collector` | Rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
+| query | `logweaver_query` | Queries over runs for people and agents. |
+| tests | `logweaver_testkit` | Test-only: a fixed clock, fake sinks, run builders. |
+| benches | `logweaver_benchmarks` | Per-call latency, measured as Quill's logger benchmarks do. |
+
+- A binary gets a thin crate of its own when it lands; its clap types go into a `*_args` crate.
+- The macros go into a proc-macro crate `logweaver_macros`, which lands with its first macro and a compile-fail test crate (CAP-1).
+- Design notes, open questions and review rounds stay out of this repo. A docs page explains a feature as it is.
+
+## Design rules
+
+- **The hot path never waits and never formats.** A log call encodes its arguments into a buffer of the calling thread. No shared lock, no allocation on a warm path, no `dyn` visitor in the macros' path.
+- **Files describe themselves.** A call site's definition is written into the run at its first use. A reader needs no binary, ELF or symbol file.
+- **Exact time.** Times are integer ticks of a named clock; maps between clocks carry error bounds (eventfull_time). No float time is stored.
+- **Crash safety is stated, not hoped for.** Each writer documents what a crash of the process, of the collector and of the machine loses. A test kills a process to check it.
+- **Limits on everything that grows.** Buffers, rings, queues and files have named `_max` limits or settings. A record that does not fit is counted as lost, never silently dropped.
+
+## Commands
+
+```sh
+just test        # cargo nextest run, the doctests, and the builds without std (`just check`)
+just test --changed  # only the crates changed against main and their dependents
+just lint        # fmt --check, typos, clippy -D warnings, rustdoc, spl check; checks only, never edits
+just fmt         # cargo fmt and taplo fmt
+just install     # no binary yet: a build check in the deploy profile
+just deploy      # refuses on local changes, git pull --ff-only, build, test
+```
+
+`just jobs=N RECIPE` caps build and test parallelism for that run.
+
+Before declaring a change done: `just lint` and `just test` are green.
+
+CI (`.github/workflows/ci.yml`) runs `just lint` and `just test` on every push to `main` and `next` and on pull requests.
+
+## Code conventions
+
+- spirit_level checks the shape of the code at the big tier with the ai add-on (`spirit_level.toml`). Write code that passes from the start; `spl explain LINT` says why a lint exists and how to fix a finding.
+- Fix the cause of a finding. A waiver (`// spirit-level: allow(LINT) reason`) only where the code is right as it is.
+- No `unwrap`, `expect` or indexing on data from outside (records, files, rings, peers). Errors are `Result`s with typed errors that keep their cause.
+- `unsafe` only in crates the map marks `unsafe = true`, each block with a `// SAFETY:` comment.
+- Library code never prints. No `todo!`, `unimplemented!` or commented-out code.
+- Every public item is documented; the first paragraph is one short sentence.
+- Every dependency comes from `[workspace.dependencies]`, with `default-features = false` and only the features in use. No `-sys` crate without a reason here.
+
+## Tests
+
+- Unit tests beside the code; integration tests in each crate's `tests/it/main.rs` with modules.
+- Fakes sit behind a `fakes` feature of their crate, turned on by dev-dependencies only. Test-only helpers live in `logweaver_testkit`.
+- Deterministic: time is injected, a test waits for a condition and never sleeps.
+- A test that kills a process on purpose leaves no core dump (`RLIMIT_CORE` 0 or SIGKILL).
+- A bug fix comes with a test that fails without it.
+
+## Saved formats
+
+- The types of `logweaver_core` are saved data. They change only by wire_weaver's evolution rules: fields appended with a default, variants appended, nothing renamed, retyped, reordered or removed without a new wire line.
+
+## Commits
+
+Conventional Commits with a scope: `feat(capture): ...`, `fix(collector): ...`, `build: ...`. Scopes are the layers (`core`, `ring`, `capture`, `bridges`, `collector`, `query`, `bench`) and `build`, `docs`. Short imperative summary, blank line, body with what and why, and a `Tested:` line. Reference feature IDs: `feat(capture): encode arguments into thread buffers (CAP-2)`.

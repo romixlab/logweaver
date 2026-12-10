@@ -1,0 +1,50 @@
+name: CI
+
+# The checks of `just lint` and `just test`, one job each.
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, next]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_BUILD_WARNINGS: deny
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          components: clippy, rustfmt
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,typos,taplo,cargo-binstall
+      # spl, spirit_level's CLI, at 0.10.2
+      - run: cargo install --locked --git https://github.com/romixlab/spirit_level --tag v0.10.2 spirit_level_cli
+      - run: spl tools needed --spec --missing | xargs -r cargo binstall -y
+      - run: just lint
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest
+      - run: just test
+        env:
+          NEXTEST_PROFILE: ci
