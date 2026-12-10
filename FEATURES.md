@@ -30,6 +30,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 | Crate | Role |
 |---|---|
 | `logweaver_core` | The contract: callsite definitions, levels, records, trace ids. No I/O, no_std. |
+| `logweaver_marks` (planned) | The hot path: callsite statics, span guards, instants, buffers per thread, the drain. Std only; no ww_tape, no eventfull. |
 | `logweaver_ring` | The shared-memory ring between an application and its collector. |
 | `logweaver` | What an application links: macros, call sites, buffers per thread, writers. |
 | `logweaver_tracing` | A `tracing` layer: libraries' events and spans as logweaver records. |
@@ -55,16 +56,23 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ## CAP: capture in the application
 
 ### 📋 CAP-1 logging-macros
-- `error!` to `trace!`, `span!` and `event!` with named fields. Each call site is a static; its first hit registers the definition, later hits cost one atomic load. They live in a proc-macro crate `logweaver_macros`, which lands with its first macro and a compile-fail test crate.
+- `error!` to `trace!`, `span!` and `event!` with named typed fields, on the marks crate's callsite statics (CAP-9). Each call site is a static; its first hit registers the definition, later hits cost one atomic load. They live in a proc-macro crate `logweaver_macros`, which lands with its first macro and a compile-fail test crate.
 
 ### 📋 CAP-2 thread-buffers
-- Records are encoded into a buffer of the calling thread: no shared lock on the hot path. Full buffers go to the writer.
+- Records go into a buffer of the calling thread: no shared lock on the hot path. The drain swaps a thread's buffer for a spare every 10 ms, so a warm drain allocates nothing. A full buffer drops records and counts them.
+- Where: `logweaver_marks` (CAP-9).
 
-### 📋 CAP-3 tsc-clock
+### 💡 CAP-3 tsc-clock
 - Times are read from the CPU's time-stamp counter where it is invariant. A clock map, kept up to date off the hot path, maps them to the monotonic clock. Elsewhere the monotonic clock is read directly.
+- Deferred: the host monotonic clock in ns comes first. A TSC read costs about 7 ns against 23 ns, which matters only once a real trace shows it.
 
 ### 📋 CAP-4 in-process-writer
-- The buffers go to a run in a ww_tape store from a thread of the application. Bytes handed to the system survive a crash of the process.
+- The drained buffers go to a run of an eventfull store, on the marks crate, ww_tape and `eventfull_store`. Bytes handed to the system survive a crash of the process.
+- The run's shape, which eventfull's trace panel reads:
+  - one events track per thread and depth, with `Ends::Spans` and the dimensions `thread` and `depth`;
+  - series tracks with a `group` dimension;
+  - callsite definitions as typed items;
+  - times in ns of the host's monotonic clock.
 
 ### 📋 CAP-5 ring-writer
 - The buffers go into a collector's ring (RING-1) instead: a crash loses nothing that was written.
@@ -76,7 +84,25 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Fields marked secret or private are dropped or hashed before a record leaves the process, per field and per call site.
 
 ### 📋 CAP-8 tracing-layer
-- `logweaver_tracing`: a `tracing` layer mapping each callsite's metadata to a definition and its fields to typed arguments.
+- `logweaver_tracing`: a `tracing` layer on the marks crate, mapping each callsite's metadata to a definition and its fields to typed arguments.
+- It answers `Interest::never` while off and rebuilds the interest cache when switched on. Span ids come from blocks per thread, not one global counter.
+
+### 📋 CAP-9 marks-crate
+- `logweaver_marks`: callsite statics registered at their first mark, span guards, instants and buffers per thread (CAP-2).
+- Pulled gauges, `cause` links across threads, and a `suppress` guard for the collector's own writes.
+- Std only, plus shrink_wrap if it encodes on the hot path. It never depends on ww_tape or eventfull, so eventfull's store, timeline and player can mark.
+
+### 📋 CAP-10 system-sampler
+- The writer samples the process's CPU, RSS, disk, GPU and network into series tracks with a `group` dimension.
+
+### 📋 CAP-11 trace-ring
+- The writer's run is held in memory up to a limit, a setting; the oldest pieces are dropped. 64 MiB holds about 4.5 M records.
+
+### 📋 CAP-12 trace-save
+- A trace held in memory is saved into a project file on request.
+
+### 📋 CAP-13 span-decoder
+- A decoder that names spans and their fields from the callsite definitions, registered by an application with eventfull's timeline.
 
 ## RING: application to collector
 
@@ -120,6 +146,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 💡 QRY-5 text-search
 - Search over dynamic strings (error messages, paths): an index or a summary per chunk.
 
+### 📋 QRY-6 chrome-trace-export
+- A run's spans, instants, cause links and series as Chrome trace event JSON, which Perfetto opens.
+
 ## PROP: across processes and hosts
 
 ### 📋 PROP-1 context-carriers
@@ -135,12 +164,21 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### 📋 BENCH-1 call-latency
 - Latency of one log call on the calling thread at p50 to p99.9, with one and four threads. The message is the one Quill's logger benchmarks use.
+- Verdicts that fail a run:
+  - a mark off: 2 ns;
+  - a span on: 100 ns on 1 thread, 150 ns on 4 at once;
+  - a record into the run: 200 ns and 16 bytes;
+  - a frame's marks: under 1% of the frame;
+  - a warm frame: no extra allocation.
 
 ## BUILD: build and tooling
 
 ### ✅ BUILD-1 workspace
 - The workspace, its crate map and layers, spirit_level at the big tier with the ai add-on, the just recipes and CI.
 - Where: `Cargo.toml`, `spirit_level.toml`, `justfile`, `.github/workflows/ci.yml`.
+
+### 📋 BUILD-2 cross-repo-patch
+- logweaver and eventfull depend on each other by git, crate by crate. logweaver's workspace patches `logweaver_marks` to its own path, and applications name both repos by the same URL form. Otherwise cargo builds two copies, and marks land in a buffer nobody drains.
 
 ## Dropped and superseded
 
