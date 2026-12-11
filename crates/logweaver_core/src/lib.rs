@@ -24,6 +24,7 @@
 
 mod args;
 mod callsite;
+mod item;
 mod level;
 mod record;
 
@@ -31,6 +32,9 @@ pub use args::{Arg, Args, ArgsError, Value, ValueKind};
 pub use callsite::{ArgKind, CallsiteDef, CallsiteId, FIELDS_MAX, FieldDef, MarkKind};
 #[cfg(feature = "std")]
 pub use callsite::{CallsiteDefOwned, FieldDefOwned};
+#[cfg(feature = "std")]
+pub use item::MarkItemOwned;
+pub use item::{Loss, MarkItem};
 pub use level::Level;
 #[cfg(feature = "std")]
 pub use record::RecordOwned;

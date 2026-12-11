@@ -1,0 +1,75 @@
+//! A run's items: a record on its thread's track at its depth, and what the capture lost.
+
+use exact_units::{Count, Seq, units};
+use shrink_wrap::prelude::*;
+
+use crate::{CallsiteId, MarkId, Record, ThreadId, Tick};
+
+/// A record as an item of the events track of its thread at its depth: what the track and the item's ends leave out.
+///
+/// A run holds one events track per thread and depth. The item's start and end are the record's, the track's
+/// dimensions name its thread and depth, and this payload holds the rest ([`MarkItem::record`]).
+#[derive_shrink_wrap(owned(feature = "std"), derive(Clone, Debug, PartialEq, Eq))]
+pub struct MarkItem<'i> {
+    /// Its callsite, whose definition the run's callsite track holds.
+    pub callsite: CallsiteId,
+    /// Its number on its thread, from 0 in the order its marks started; [`MarkId::seq`] of a cause names it.
+    pub seq: Seq<units::Event, u64>,
+    /// The record of another thread that caused it, if it names one.
+    pub cause: Option<MarkId>,
+    /// An argument did not fit into the capture's buffer and was left out.
+    pub args_lost: bool,
+    /// Its arguments, encoded as [`crate::Args`] reads them.
+    pub args: RefVec<'i, u8>,
+}
+
+impl<'i> MarkItem<'i> {
+    /// The record this item holds, on the track of `thread` at `depth`, from `start` to `end`.
+    pub fn record(&self, thread: ThreadId, depth: u16, (start, end): (Tick, Tick)) -> Record<'i> {
+        Record {
+            callsite: self.callsite,
+            start,
+            end,
+            id: MarkId { thread, seq: self.seq },
+            depth,
+            cause: self.cause,
+            args_lost: self.args_lost,
+            args: self.args,
+        }
+    }
+}
+
+/// What the capture lost, as an instant of the run's loss track at the drain that saw it.
+///
+/// A thread with no records and no [`Loss::Thread`] was quiet; one with a [`Loss::Thread`] lost records in the gap
+/// before its next record.
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Clone, Copy, Debug, PartialEq, Eq),
+    ww_repr = u4
+)]
+pub enum Loss {
+    /// Records a thread dropped on a full buffer since the drain before.
+    Thread {
+        /// The thread, as its track's dimension names it.
+        thread: ThreadId,
+        /// Records dropped.
+        dropped: Count<units::Record, u64>,
+    },
+    /// What the marks of the process lost since it started; written when it changed.
+    Marks {
+        /// Records dropped on a full buffer, or made after their thread's buffer was gone.
+        dropped: Count<units::Record, u64>,
+        /// Arguments left out of their record.
+        args_lost: Count<units::Item, u64>,
+        /// Records not made because too many callsites were registered before theirs.
+        unregistered: Count<units::Record, u64>,
+    },
+    /// Records the writer took but could not write since it started: no track left for them, or the store refused
+    /// them; written when it changed.
+    Writer {
+        /// Records not written.
+        records: Count<units::Record, u64>,
+    },
+}

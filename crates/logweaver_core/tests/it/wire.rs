@@ -1,9 +1,9 @@
 //! Callsite definitions, records and levels written and read back, borrowed and owned.
 
-use exact_units::Seq;
+use exact_units::{Count, Seq};
 use logweaver_core::{
-    ArgKind, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef, Level, MarkId, MarkKind, Record, RecordOwned,
-    ThreadId, Tick, Value, ValueKind,
+    ArgKind, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef, Level, Loss, MarkId, MarkItem, MarkItemOwned,
+    MarkKind, Record, RecordOwned, ThreadId, Tick, Value, ValueKind,
 };
 use shrink_wrap::prelude::*;
 
@@ -145,4 +145,77 @@ fn too_many_fields_are_refused() {
     let fields: Result<MaxLen<RefVec<'_, FieldDef<'_>>, { logweaver_core::FIELDS_MAX }>, _> =
         MaxLen::new(RefVec::Slice { slice: &many });
     assert_eq!(fields.err(), Some(ShrinkWrapError::MaxLenExceeded), "past FIELDS_MAX");
+}
+
+#[test]
+fn mark_item_round_trips_and_gives_its_record() {
+    let mut args = Vec::new();
+    args.push(ValueKind::U64.tag(0).unwrap());
+    args.extend_from_slice(&7_u64.to_le_bytes());
+    let item = MarkItem {
+        callsite: CallsiteId::new(3).unwrap(),
+        seq: Seq::new(9),
+        cause: Some(mark(4, 0)),
+        args_lost: true,
+        args: RefVec::new_bytes(&args),
+    };
+    let mut buf = [0_u8; 64];
+    let bytes = item.to_ww_bytes(&mut buf).unwrap();
+    let read = MarkItem::from_ww_bytes(bytes).unwrap();
+    assert_eq!(read, item, "borrowed");
+    let owned = MarkItemOwned::from_ww_bytes_owned(bytes).unwrap();
+    assert_eq!(
+        owned.to_ww_bytes_owned().unwrap(),
+        bytes,
+        "the owned form writes the same bytes"
+    );
+
+    let record = read.record(ThreadId::new(2).unwrap(), 1, (Tick(100), Tick(250)));
+    assert_eq!(
+        record.id,
+        mark(2, 9),
+        "the thread from the track, the number from the item"
+    );
+    assert_eq!(
+        (record.start, record.end, record.depth),
+        (Tick(100), Tick(250), 1),
+        "ends and depth"
+    );
+    assert_eq!(record.cause, Some(mark(4, 0)), "the cause");
+    assert_eq!(record.args().count(), 1, "the arguments");
+}
+
+#[test]
+fn mark_item_without_arguments_is_small() {
+    let item = MarkItem {
+        callsite: CallsiteId::new(3).unwrap(),
+        seq: Seq::new(1_000_000),
+        cause: None,
+        args_lost: false,
+        args: RefVec::new_bytes(&[]),
+    };
+    let mut buf = [0_u8; 64];
+    let bytes = item.to_ww_bytes(&mut buf).unwrap();
+    assert!(bytes.len() <= 16, "{} bytes: {bytes:?}", bytes.len());
+}
+
+#[test]
+fn losses_round_trip() {
+    let losses = [
+        Loss::Thread {
+            thread: ThreadId::new(3).unwrap(),
+            dropped: Count::new(12),
+        },
+        Loss::Marks {
+            dropped: Count::new(12),
+            args_lost: Count::new(1),
+            unregistered: Count::new(0),
+        },
+        Loss::Writer { records: Count::new(5) },
+    ];
+    for loss in losses {
+        let mut buf = [0_u8; 64];
+        let bytes = loss.to_ww_bytes(&mut buf).unwrap();
+        assert_eq!(Loss::from_ww_bytes(bytes).unwrap(), loss, "{loss:?} reads back");
+    }
 }
