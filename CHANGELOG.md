@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Added
 
 - Bench span limits are net of the PC's two clock reads; reports show raw, clock and net (BENCH-2).
