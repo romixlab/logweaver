@@ -10,6 +10,8 @@ mod contract;
 #[cfg(test)]
 mod crash;
 #[cfg(test)]
+mod filters;
+#[cfg(test)]
 mod losses;
 #[cfg(test)]
 mod sample;

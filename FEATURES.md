@@ -88,6 +88,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - series tracks with a `group` dimension (CAP-10);
   - callsite definitions as typed items (`CallsiteDef`), each once, on the track `logweaver.callsites`;
   - what was lost as `Loss` items on the track `logweaver.losses`: per thread, the marks' totals and the writer's own;
+  - each replace of the filter as a `FilterChange` on the track `logweaver.filters` (CAP-15);
   - times in ns of the host's monotonic clock (key 0x4057), which lines up with live data on the host clock with no map;
   - the marks' clock and its map to the host clock, read once at the start with an error bound;
   - the API bundle of `logweaver_core`, so a reader decodes the run without logweaver's crates (`run_options`).
@@ -147,7 +148,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Every change of the filter is a record of the run, so a reader sees which records were selected when. Each replace is kept as a `FilterChange` (number, time, filter, origin), and the drain hands it to its sink before its records (`Sink::filter`).
 - Where: `set_filter_from`, `FilterChange` and the last `FILTER_CHANGES_MAX` changes in `crates/logweaver_marks/src/filter.rs`, handed on in `src/drain.rs`. The API in `crates/logweaver_remote_api`, served by `FilterServer` in `crates/logweaver_remote`.
 - Tested: `crates/logweaver_marks/tests/it/filter.rs` (each change once, a new drain, a gap past the max); `crates/logweaver_remote/tests/it/served.rs` (a client reads and replaces, refusals); the API snapshot in `crates/logweaver_remote_api/tests/it/evolution.rs`.
-- Open: the writer records each change in the run (CAP-4); the collector's route (RING-1).
+- The writer saves each change as a `logweaver_core::FilterChange` on the track `logweaver.filters`, at the time it was put in force. A run's first change is the filter in force at the writer's first drain.
+- Where of the record: `FilterChange` in `crates/logweaver_core/src/item.rs`, written in `crates/logweaver/src/writer.rs`; tested in `crates/logweaver/tests/it/filters.rs`.
+- Open: the collector's route (RING-1).
 
 ### 📋 CAP-16 target-budgets
 - A byte budget per target per second, a setting. Past it, the target's records are dropped and counted: one verbose target cannot flood the run.

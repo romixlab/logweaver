@@ -76,7 +76,8 @@ pub enum Loss {
 
 /// A replace of the filter, as an instant of the run's filter track at the time it was put in force.
 ///
-/// The first one a run holds is the filter in force when the writer started, unless the filter was never set.
+/// The first one a run holds is the filter in force at the writer's first drain, so its number may be past 1. A run
+/// holds none when the filter was never set.
 #[derive_shrink_wrap(owned(feature = "std"), derive(Clone, Debug, PartialEq, Eq))]
 pub struct FilterChange<'i> {
     /// Its number in the process, from 1: a gap between two changes of a run means changes the capture lost.

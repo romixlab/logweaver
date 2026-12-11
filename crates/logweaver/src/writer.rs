@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use eventfull_store::{EventsWriter, RunFile, RunOptions};
 use exact_units::{Bytes, Count, Millis, Nanos, units};
-use logweaver_core::{CallsiteDef, FieldDef, Loss, MarkItem};
-use logweaver_marks::{Callsite, CallsiteId, Mark, Records, Sink, ThreadInfo};
+use logweaver_core::{CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem};
+use logweaver_marks::{Callsite, CallsiteId, FilterChange, Mark, Records, Sink, ThreadInfo};
 use shrink_wrap::prelude::*;
 
 use crate::clock::{self, Epoch};
@@ -19,6 +19,8 @@ const ITEM_MAX: Bytes<u16> = Bytes::new(64 + 256);
 /// Bytes of a callsite definition's fixed fields and each field's, past their text.
 const DEF_BYTES_FIXED: usize = 64;
 const FIELD_BYTES_FIXED: usize = 8;
+/// Bytes of a filter change's fixed fields, past its directives.
+const FILTER_BYTES_FIXED: usize = 32;
 
 /// How the writer writes; [`Settings::default`] for the usual values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +68,9 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 ///   [`tracks::THREAD`] and [`tracks::DEPTH`];
 /// - the track [`tracks::CALLSITES`] on the marks' clock: each callsite's `CallsiteDef` once, at the drain that first
 ///   handed it;
-/// - the track [`tracks::LOSSES`] on the marks' clock: a `Loss` at the drain that saw records lost.
+/// - the track [`tracks::LOSSES`] on the marks' clock: a `Loss` at the drain that saw records lost;
+/// - the track [`tracks::FILTERS`] on the marks' clock: a `FilterChange` at each replace of the filter, the first the
+///   filter in force when the writer's first drain ran.
 ///
 /// What a crash loses:
 /// - of the process: the records not drained yet, and those in chunks not sealed yet ([`Settings::seal_every`])
@@ -86,6 +90,7 @@ pub struct Writer {
     lanes: u32,
     callsites: EventsWriter,
     losses: EventsWriter,
+    filters: EventsWriter,
     item: Vec<u8>,
     def: Vec<u8>,
     marks_lost: (u64, u64, u64),
@@ -118,22 +123,13 @@ struct Thread {
 impl Writer {
     /// A writer into `run`, begun with [`run_options`]: it adds the clocks, the map between them and its tracks.
     pub fn new(mut run: RunFile, settings: Settings) -> Result<Self, WriteError> {
-        let host_clock = clock::host_clock()?;
-        let host = match run.clock_number(&host_clock) {
-            Some(n) => n,
-            None => run.add_clock(&host_clock)?,
-        };
+        let host = clock_number(&mut run, &clock::host_clock()?)?;
         let epoch = Epoch::read()?;
-        let marks_clock = clock::marks_clock()?;
-        let marks = match run.clock_number(&marks_clock) {
-            Some(n) => n,
-            None => run.add_clock(&marks_clock)?,
-        };
+        let marks = clock_number(&mut run, &clock::marks_clock()?)?;
         run.add_map(&epoch.map()?)?;
-        let number = run.next_track_number()?;
-        let callsites = run.add_events_track(&tracks::instants((number, marks), tracks::CALLSITES, "CallsiteDef"))?;
-        let number = run.next_track_number()?;
-        let losses = run.add_events_track(&tracks::instants((number, marks), tracks::LOSSES, "Loss"))?;
+        let callsites = instants(&mut run, marks, (tracks::CALLSITES, "CallsiteDef"))?;
+        let losses = instants(&mut run, marks, (tracks::LOSSES, "Loss"))?;
+        let filters = instants(&mut run, marks, (tracks::FILTERS, "FilterChange"))?;
         Ok(Self {
             run,
             settings,
@@ -145,6 +141,7 @@ impl Writer {
             lanes: 0,
             callsites,
             losses,
+            filters,
             item: vec![0; usize::from(ITEM_MAX.get())],
             def: Vec::new(),
             marks_lost: (0, 0, 0),
@@ -188,6 +185,7 @@ impl Writer {
         }
         self.callsites.seal()?;
         self.losses.seal()?;
+        self.filters.seal()?;
         if let Some(sampler) = &mut self.sampler {
             sampler.seal()?;
         }
@@ -290,6 +288,31 @@ impl Writer {
         let bytes = def.to_ww_bytes(&mut self.def)?;
         self.callsites.push(at, at, 0, bytes)?;
         self.defined.insert(id.get());
+        Ok(())
+    }
+
+    /// Writes `change` at the time it was put in force, its filter as directives.
+    fn write_filter(&mut self, change: &FilterChange) -> Result<(), WriteError> {
+        let at = i64::try_from(change.at.get())
+            .ok()
+            .map(eventfull_time::Tick)
+            .ok_or(WriteError::Time { at: change.at })?;
+        let filter = change.filter.to_string();
+        let item = logweaver_core::FilterChange {
+            seq: change.seq,
+            filter: &filter,
+            origin: match change.origin {
+                logweaver_marks::FilterOrigin::Call => FilterOrigin::Call,
+                logweaver_marks::FilterOrigin::Remote => FilterOrigin::Remote,
+                _ => FilterOrigin::Other,
+            },
+        };
+        let size = filter.len().saturating_add(FILTER_BYTES_FIXED);
+        if self.def.len() < size {
+            self.def.resize(size, 0);
+        }
+        let bytes = item.to_ww_bytes(&mut self.def)?;
+        self.filters.push(at, at, 0, bytes)?;
         Ok(())
     }
 
@@ -402,6 +425,20 @@ fn core_mark(id: logweaver_marks::MarkId) -> Result<logweaver_core::MarkId, Writ
     })
 }
 
+/// The number of `clock` in `run`, added if the run lacks it.
+fn clock_number(run: &mut RunFile, clock: &eventfull_time::Clock) -> Result<u32, WriteError> {
+    match run.clock_number(clock) {
+        Some(n) => Ok(n),
+        None => Ok(run.add_clock(clock)?),
+    }
+}
+
+/// A new track of instants on clock `marks`, labelled `label`, of the `logweaver_core` type at `path`.
+fn instants(run: &mut RunFile, marks: u32, (label, path): (&str, &str)) -> Result<EventsWriter, WriteError> {
+    let number = run.next_track_number()?;
+    Ok(run.add_events_track(&tracks::instants((number, marks), label, path))?)
+}
+
 fn arg_kind(kind: logweaver_marks::ArgKind) -> logweaver_core::ArgKind {
     use logweaver_core::ArgKind as K;
     use logweaver_marks::ArgKind as M;
@@ -440,6 +477,12 @@ impl Sink for Writer {
         self.write_records(&thread, &mut records);
         if records.broken() {
             self.fail(WriteError::Broken, 0);
+        }
+    }
+
+    fn filter(&mut self, change: &FilterChange) {
+        if let Err(e) = self.write_filter(change) {
+            self.fail(e, 0);
         }
     }
 

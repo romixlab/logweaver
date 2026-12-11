@@ -16,6 +16,8 @@ const KEY_SPACE: u64 = 0x4c57;
 pub const CALLSITES: &str = "logweaver.callsites";
 /// The label of the track of what the capture lost.
 pub const LOSSES: &str = "logweaver.losses";
+/// The label of the track of the filter's replaces.
+pub const FILTERS: &str = "logweaver.filters";
 /// The dimension naming a lane's thread.
 pub const THREAD: &str = "thread";
 /// The dimension naming a lane's depth: how many spans of its thread were open around its records.
