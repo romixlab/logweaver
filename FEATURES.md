@@ -261,9 +261,15 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - `info_span!` on 4 threads: raw 97.3 to 104.5 ns, net 40.3 to 46.7 ns.
   - `span` raw 63 to 115 ns (one outlier), net 6.1 to 56.8 ns; `span!` net 11.7 to 23.4 ns.
 
-### 🐛 BENCH-3 frame-records-lost
-- One of 10 runs of the `tracing` bench lost records in its frame measurement (41051 of 2001000 dropped), so that verdict missed. The thread buffer filled between drains.
-- Where: `crates/logweaver_benchmarks/benches/tracing`.
+### ✅ BENCH-3 frame-records-lost
+- A bench's records are each handed on by the drain thread or dropped and counted on a full buffer. The verdict "records lost" keeps a drop only on a full buffer, so a drain late on a loaded host does not fail the run.
+- Cause of the loss of 41051 records on m1-omarchy: under load, the drain thread woke late from its 1 ms sleep. It was away longer than the 31 ms frames take to fill a 16 MiB buffer.
+- Before measuring, a buffer is filled with no drain: the records a full one holds, and how long the calls take to fill it. A drop is on a full buffer when the drain took at least that many records from the dropping thread.
+- The report line shows records lost of records made, the drops, how long the drain was away at most and how fast a buffer fills. A frame counts its 11 records; before, `made` counted frames.
+- Where: `crates/logweaver_benchmarks/src/tally.rs` (`Drains`, `Buffer`), `workload::fill`, `report::records_lost`.
+- Tested: `crates/logweaver_benchmarks/tests/it/records.rs`.
+  - On m1-omarchy under a 4-job build: in 80 runs the drain was away 20.7 ms at most, and nothing dropped.
+  - With 4 MiB buffers and the drain pinned to the build's CPU, frames dropped 1389 and 3143 records. Each drop was on a full buffer and counted (away 8.3 ms, fill 8.7 ms).
 
 ## BUILD: build and tooling
 

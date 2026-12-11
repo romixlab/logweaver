@@ -9,6 +9,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 ### Fixed
 
 - A drain reports each thread's drops with the buffer they came from, never a drain early (CAP-2).
+- Bench "records lost" keeps drops on full buffers from a late drain, and shows drain and fill times (BENCH-3).
+- Bench frames count their 11 records each, not one per frame, in "records lost" (BENCH-3).
 
 ## [0.4.0] - 2026-12-11
 

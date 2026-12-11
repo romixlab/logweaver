@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use std::process::ExitCode;
 
 use logweaver_benchmarks::latency::{self, Latency, Picos};
-use logweaver_benchmarks::report::{Line, allocations, dropped_none, frame_share, missing, render, spans_net, timed};
+use logweaver_benchmarks::report::{Line, allocations, frame_share, missing, records_lost, render, spans_net, timed};
 use logweaver_benchmarks::workload::{Settings, on, warm_frames};
 use logweaver_marks::{Filter, Level, set_filter};
 use logweaver_testkit::alloc::Counting;
@@ -29,6 +29,11 @@ const SPAN_ON_THREADS_MAX: Picos = Picos::new(150_000);
 const FRAME_PERIOD: Picos = Picos::new(16_666_667_000);
 /// What a frame's marks may take: 1% of the frame.
 const FRAME_MARKS_MAX: Picos = Picos::new(166_666_670);
+
+/// Records one span makes.
+const RECORDS_A_SPAN: NonZeroU32 = NonZeroU32::MIN;
+/// Records one [`frame`] makes: its span and ten events.
+const RECORDS_A_FRAME: NonZeroU32 = NonZeroU32::new(11).expect("a span and ten events");
 
 /// One span as a library writes it: made, entered, left at the end of its scope and closed.
 #[inline(always)]
@@ -70,17 +75,17 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
             } else {
                 format!("{name} on, {threads} threads at once")
             };
-            match on(settings, threads, call)? {
+            match on(settings, threads, RECORDS_A_SPAN, call)? {
                 Some(measured) => lines.extend(spans_net(&what, measured, limit, clock)),
                 None => lines.push(missing(what)),
             }
         }
     }
     let what = "frame: a span and 10 events, subscriber on";
-    match on(settings, NonZeroU32::MIN, || frame(black_box(7)))? {
+    match on(settings, NonZeroU32::MIN, RECORDS_A_FRAME, || frame(black_box(7)))? {
         Some(measured) => {
             lines.push(frame_share(what, measured.latency, FRAME_PERIOD, FRAME_MARKS_MAX));
-            lines.push(dropped_none(what, measured));
+            lines.push(records_lost(what, &measured));
         }
         None => lines.push(missing(what.to_owned())),
     }

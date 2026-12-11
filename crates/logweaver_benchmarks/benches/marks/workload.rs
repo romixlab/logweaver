@@ -1,6 +1,7 @@
 //! What is measured: marks with marking off, spans with marking on, and a warm frame.
 
 use std::hint::black_box;
+use std::num::NonZeroU32;
 
 use logweaver_marks::{ArgKind, Callsite, Field, Filter, instant, set_filter, span};
 
@@ -10,6 +11,11 @@ use logweaver_benchmarks::workload::Settings;
 static SPAN: Callsite = Callsite::span("bench.span");
 static FRAME: Callsite = Callsite::span("bench.frame").with_fields(&[Field::new("n", ArgKind::U64)]);
 static PIXEL: Callsite = Callsite::instant("bench.pixel").with_fields(&[Field::new("name", ArgKind::Str)]);
+
+/// Records one measured mark makes: a span or an `info!`.
+pub const RECORDS_A_SPAN: NonZeroU32 = NonZeroU32::MIN;
+/// Records one [`frame`] makes: its span and ten instants.
+pub const RECORDS_A_FRAME: NonZeroU32 = NonZeroU32::new(11).expect("a span and ten instants");
 
 /// How a measured mark is written: with a callsite static and `span()`, with `span!`, or Quill's message with `info!`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

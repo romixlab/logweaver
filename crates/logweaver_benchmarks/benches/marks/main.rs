@@ -16,7 +16,7 @@ use logweaver_testkit::alloc::Counting;
 use exact_units::Bytes;
 use logweaver_benchmarks::latency::{self, Picos};
 use logweaver_benchmarks::report::{
-    Line, allocations, bytes_per_record, dropped_none, frame_share, missing, render, spans, spans_net, timed,
+    Line, allocations, bytes_per_record, frame_share, missing, records_lost, render, spans, spans_net, timed,
 };
 
 use logweaver_benchmarks::workload::{self as shared, Settings};
@@ -72,17 +72,18 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
             "{name} on, {threads} thread{}",
             if threads == one { "" } else { "s at once" }
         );
-        match shared::on(settings, threads, || written.mark())? {
+        match shared::on(settings, threads, workload::RECORDS_A_SPAN, || written.mark())? {
             Some(measured) if written == Written::Info => lines.extend(spans(&what, measured, limit)),
             Some(measured) => lines.extend(spans_net(&what, measured, limit, clock)),
             None => lines.push(missing(what)),
         }
     }
     let what = "frame: a span and 10 instants, marks on";
-    match shared::on(settings, one, || workload::frame(black_box(7)))? {
+    let frame = || workload::frame(black_box(7));
+    match shared::on(settings, one, workload::RECORDS_A_FRAME, frame)? {
         Some(measured) => {
             lines.push(frame_share(what, measured.latency, FRAME_PERIOD, FRAME_MARKS_MAX));
-            lines.push(dropped_none(what, measured));
+            lines.push(records_lost(what, &measured));
         }
         None => lines.push(missing(what.to_owned())),
     }

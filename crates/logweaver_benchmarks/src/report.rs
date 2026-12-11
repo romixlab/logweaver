@@ -2,21 +2,31 @@
 
 use std::process::ExitCode;
 
-use exact_units::{Bytes, Count, units};
+use exact_units::{Bytes, Count, Micros, Nanos, Rounding, units};
 
 use crate::latency::{Latency, Ns, Picos};
+use crate::tally::{Buffer, Drains};
 
 /// Spans measured with marking on, and what became of their records.
 #[derive(Clone, Copy, Debug)]
 pub struct Spans {
     /// The time of one span.
     pub latency: Latency,
-    /// Spans made, the untimed first batch of each thread included.
+    /// Records made, the untimed first batch of each thread included.
     pub made: Count<units::Record, u64>,
     /// Records the drain thread handed on.
     pub handed: Count<units::Record, u64>,
     /// Records dropped on a full buffer while measuring.
     pub dropped: Count<units::Record, u64>,
+    /// What the drains found; the default when the measurement drained on its own thread.
+    pub drains: Drains,
+    /// What a buffer holds of the measured calls; `None` when it was not filled.
+    pub buffer: Option<Buffer>,
+}
+
+/// A time in whole µs, to the nearest, as the report shows the drain's.
+fn micros(time: Nanos<u64>) -> Micros<u64> {
+    time.to_saturating(Rounding::NearestEven)
 }
 
 /// One line of the report: what was measured and whether it kept its limit.
@@ -46,18 +56,51 @@ pub fn timed(what: String, latency: Latency, limit: Picos) -> Line {
     }
 }
 
-/// The lines of measured spans: their time, and the records lost, which must be none.
+/// The lines of measured spans: their time, and their records, each of which must be handed on or dropped on a full
+/// buffer.
 pub fn spans(what: &str, measured: Spans, limit: Picos) -> [Line; 2] {
-    let lost = measured.made.get().saturating_sub(measured.handed.get());
     [
         timed(what.to_owned(), measured.latency, limit),
-        Line {
-            what: format!("{what}: records lost"),
-            measured: format!("{lost} of {} ({} dropped)", measured.made.get(), measured.dropped.get()),
-            limit: "0".to_owned(),
-            kept: lost == 0 && measured.dropped.get() == 0,
-        },
+        records_lost(what, &measured),
     ]
+}
+
+/// The line of the records of measured spans.
+///
+/// Kept when each record made was handed on or counted as dropped, and every drop was on a full buffer. A buffer
+/// fills only when the drain is away longer than it holds: on a loaded host, its thread may wait past its period.
+/// The line shows how long the drain was away at most and how fast the calls fill a buffer.
+pub fn records_lost(what: &str, measured: &Spans) -> Line {
+    let made = measured.made.get();
+    let dropped = measured.dropped.get();
+    let lost = made.saturating_sub(measured.handed.get());
+    let counted = measured.handed.get().checked_add(dropped) == Some(made);
+    let full = match (measured.drains.full, measured.buffer) {
+        _ if dropped == 0 => true,
+        (Some(full), Some(buffer)) => full.dropped.get() == dropped && full.held_min.get() >= buffer.full_min.get(),
+        _ => false,
+    };
+    let drops = match (dropped, full) {
+        (0, _) => "0 dropped".to_owned(),
+        (_, true) => format!("{dropped} dropped on full buffers"),
+        (_, false) => format!("{dropped} dropped, not on full buffers"),
+    };
+    let away = if measured.drains.drains == 0 {
+        String::new()
+    } else {
+        format!("; drain away {} at most", micros(measured.drains.away_max))
+    };
+    let fills = measured
+        .buffer
+        .map(|buffer| format!(", a buffer fills in {}", micros(buffer.fills_in)))
+        .unwrap_or_default();
+    let text = format!("{lost} of {made} ({drops}){away}{fills}");
+    Line {
+        what: format!("{what}: records lost"),
+        measured: text,
+        limit: "0 unless full".to_owned(),
+        kept: counted && full,
+    }
 }
 
 /// Clock reads a span takes: its start and its end.
@@ -117,12 +160,6 @@ pub fn frame_share(what: &str, latency: Latency, frame: Picos, limit: Picos) -> 
         limit: format!("{} (1 %)", Ns(limit)),
         kept: latency.p50 <= limit,
     }
-}
-
-/// A line of the records lost by measured spans, which must be none.
-pub fn dropped_none(what: &str, measured: Spans) -> Line {
-    let [_, lost] = spans(what, measured, Picos::new(0));
-    lost
 }
 
 /// A line of the bytes held per record, kept when they are within `limit`.
@@ -208,6 +245,8 @@ mod tests {
             made: Count::new(10),
             handed: Count::new(10),
             dropped: Count::new(0),
+            drains: Drains::default(),
+            buffer: None,
         }
     }
 

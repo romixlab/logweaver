@@ -12,7 +12,7 @@ use logweaver_testkit::run::{memory_run, options};
 
 use logweaver_benchmarks::latency::{self, Latency};
 use logweaver_benchmarks::report::Spans;
-use logweaver_benchmarks::tally::Tally;
+use logweaver_benchmarks::tally::{Drains, Tally};
 use logweaver_benchmarks::workload::Settings;
 
 static OUTER: Callsite = Callsite::span("bench.outer");
@@ -89,6 +89,8 @@ fn measure(settings: &Settings) -> io::Result<Option<IntoRun>> {
             made: Count::new(made),
             handed: Count::new(made.saturating_sub(writer.lost().get())),
             dropped: Count::new(counts().dropped.get().saturating_sub(dropped_before.get())),
+            drains: Drains::default(),
+            buffer: None,
         },
         held,
         timed: Count::new(timed),
