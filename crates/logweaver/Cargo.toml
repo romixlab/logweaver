@@ -18,7 +18,7 @@ eventfull_store = { workspace = true }
 # The host clock, the marks' clock and the map between them
 eventfull_time = { workspace = true, features = ["std"] }
 # Times in ns and ms, sizes in bytes, counts of records
-exact_units = { workspace = true, features = ["time", "counting", "information"] }
+exact_units = { workspace = true, features = ["time", "counting", "information", "dimensionless"] }
 # Callsite definitions, the records' payloads and the losses as saved data
 logweaver_core = { workspace = true, features = ["std"] }
 # What the writer drains: the threads' records, the callsites and the counts of what was lost
@@ -29,8 +29,8 @@ shrink_wrap = { workspace = true, features = ["std"] }
 ww_tape = { workspace = true, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
-# The host's monotonic clock in ns, read as eventfull's live data reads it
-rustix = { workspace = true, features = ["time", "std"] }
+# The host's monotonic clock in ns, as eventfull's live data reads it; clock ticks and page size for the sampler
+rustix = { workspace = true, features = ["time", "param", "std"] }
 
 [dev-dependencies]
 # Runs in memory to write into

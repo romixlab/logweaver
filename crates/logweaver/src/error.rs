@@ -4,7 +4,7 @@ use std::fmt;
 
 use eventfull_store::StoreError;
 use eventfull_time::{ClockError, MapError};
-use exact_units::Nanos;
+use exact_units::{Millis, Nanos};
 
 /// Why the writer could not write something.
 #[derive(Debug)]
@@ -29,6 +29,11 @@ pub enum WriteError {
     },
     /// A record needs a lane past [`crate::Settings::lanes_max`].
     TooManyLanes,
+    /// [`crate::Settings::sample_every`] is 0, or longer than the host clock's range.
+    SampleEvery {
+        /// The setting.
+        every: Millis<u64>,
+    },
     /// A thread's records did not read back to their end: the marks' buffers hold only what the marks wrote, so
     /// this is a broken invariant of the marks crate.
     Broken,
@@ -44,6 +49,7 @@ impl fmt::Display for WriteError {
             Self::Time { at } => write!(f, "marks time {} ns is outside the host clock's range", at.get()),
             Self::TooDeep { depth } => write!(f, "a record at depth {depth} is past the writer's depth_max"),
             Self::TooManyLanes => f.write_str("a record needs a lane past the writer's lanes_max"),
+            Self::SampleEvery { every } => write!(f, "sample_every of {} ms is 0 or too long", every.get()),
             Self::Broken => f.write_str("a thread's records did not read back"),
         }
     }
@@ -56,7 +62,9 @@ impl std::error::Error for WriteError {
             Self::Clock(e) => Some(e),
             Self::Map(e) => Some(e),
             Self::Encode(e) => Some(e),
-            Self::Time { .. } | Self::TooDeep { .. } | Self::TooManyLanes | Self::Broken => None,
+            Self::Time { .. } | Self::TooDeep { .. } | Self::TooManyLanes | Self::SampleEvery { .. } | Self::Broken => {
+                None
+            }
         }
     }
 }

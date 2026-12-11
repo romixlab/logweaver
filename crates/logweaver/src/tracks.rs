@@ -1,9 +1,12 @@
-//! The run's track definitions: a lane per thread and depth, the callsite track and the loss track.
+//! The run's track definitions: a lane per thread and depth, the callsite and loss tracks, and the sampler's series.
 
 use eventfull_core::{Ends, EventsDef};
+use exact_units::{Magnitude, Ratio64};
+use shrink_wrap::prelude::UNib32;
+use ww_tape::summary::{SeriesStats, SeriesSummarySpec};
 use ww_tape::{
-    ClockNum, DimensionOwned, ItemsOwned, Segment, TrackDefOwned, TrackKey, TrackKindOwned, TrackNum, TrackRepeat,
-    TypeRefOwned,
+    ClockNum, DimensionOwned, Element, ElementDesc, GridDefOwned, ItemsOwned, Segment, TrackDefOwned, TrackKey,
+    TrackKindOwned, TrackNum, TrackRepeat, TypeRefOwned,
 };
 
 /// The key space of logweaver's tracks.
@@ -17,6 +20,11 @@ pub const LOSSES: &str = "logweaver.losses";
 pub const THREAD: &str = "thread";
 /// The dimension naming a lane's depth: how many spans of its thread were open around its records.
 pub const DEPTH: &str = "depth";
+/// The dimension naming a series' group: `cpu`, `memory`, `disk`, `gpu` or `network`.
+pub const GROUP: &str = "group";
+
+/// A series' level-0 summary node holds `2^6` samples: 6.4 s at the default 100 ms.
+const SUMMARY_BASE_SHIFT: u8 = 6;
 
 /// A reference to `path`, a type of `logweaver_core`, in the bundle the run carries.
 fn core_type(path: &str) -> TypeRefOwned {
@@ -96,5 +104,30 @@ pub(crate) fn instants(at: (u32, u32), label: &str, path: &str) -> TrackDefOwned
                 flags: false,
             }),
         ),
+    )
+}
+
+/// The series track `label` in group `group`: one `u64` a sample, every `period` ticks of its clock.
+pub(crate) fn series(at: (u32, u32), (group, label): (&str, &str), period: Ratio64) -> TrackDefOwned {
+    let key = ww_tape::track_key(KEY_SPACE, &[Segment::Name("sample"), Segment::Name(label)]);
+    let element = ElementDesc::of(Element::U64);
+    let kind = TrackKindOwned::Series(GridDefOwned {
+        channels: UNib32(1),
+        period,
+        scale: Magnitude::ONE,
+        summaries: Some(SeriesSummarySpec {
+            base_shift: SUMMARY_BASE_SHIFT,
+            stats: SeriesStats::all(element),
+            clip: None,
+        }),
+        media: None,
+        axes: Vec::new(),
+    });
+    let items = ItemsOwned::Numbers { element, unit: None };
+    track(
+        at,
+        (key, label.to_owned()),
+        vec![dimension(GROUP, group.to_owned())],
+        (items, kind),
     )
 }

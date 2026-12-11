@@ -115,8 +115,14 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_marks` (`mark.rs`, `callsite.rs`, `record.rs` for the record layout, `args.rs` for the arguments' encoding).
 - Tested: `crates/logweaver_marks/tests/it/marks.rs`, `tests/it/drain.rs`, `tests/it/warm.rs`; its cost limits in BENCH-1.
 
-### 📋 CAP-10 system-sampler
+### ✅ CAP-10 system-sampler
 - The writer samples the process's CPU, RSS, disk, GPU and network into series tracks with a `group` dimension.
+- An application turns it on with `Writer::sample`, given a `Probe`; `SystemProbe` reads Linux's `/proc/self` and the first DRM card's `gpu_busy_percent`.
+- A series per quantity, of `u64` on the host clock: `cpu_percent`, `resident_bytes`, `gpu_busy_percent`, and bytes a second read and written to disk and received and sent on the network.
+- The groups are `cpu`, `memory`, `disk`, `gpu` and `network`. A value the probe does not know is flagged `sample::UNKNOWN`, such as a rate at the first sample.
+- `sample_every` is a setting (100 ms). The sampler runs at the end of a drain; a drain later than a period starts a new grid.
+- Where: `crates/logweaver/src/sample` (`mod.rs` for the series, `system.rs` for the probe), `tracks.rs` for the track definitions.
+- Tested: the parsers and the grid in unit tests; `crates/logweaver/tests/it/sample.rs` reads the series of a written run.
 
 ### 📋 CAP-11 trace-ring
 - The writer's run is held in memory up to a limit, a setting; the oldest pieces are dropped. 64 MiB holds about 4.5 M records.

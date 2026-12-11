@@ -7,6 +7,7 @@
 
 mod clock;
 mod error;
+pub mod sample;
 pub mod tracks;
 mod writer;
 

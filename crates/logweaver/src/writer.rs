@@ -9,6 +9,7 @@ use logweaver_marks::{Callsite, CallsiteId, Mark, Records, Sink, ThreadInfo};
 use shrink_wrap::prelude::*;
 
 use crate::clock::{self, Epoch};
+use crate::sample::{Probe, Sampler};
 use crate::{WriteError, tracks};
 
 /// Bytes a record's item takes at most: its fixed fields and a cause in 64, and its arguments, which
@@ -29,6 +30,9 @@ pub struct Settings {
     pub depth_max: u16,
     /// Lanes, of all threads and depths, the run holds at most: a record that would need one more is counted lost.
     pub lanes_max: u32,
+    /// How often a probe given to [`Writer::sample`] is sampled. Checked at the end of each drain, so a sample
+    /// comes at most this often, and late by up to a drain's period.
+    pub sample_every: Millis<u64>,
 }
 
 impl Default for Settings {
@@ -37,6 +41,7 @@ impl Default for Settings {
             seal_every: Millis::new(1000),
             depth_max: 64,
             lanes_max: 4096,
+            sample_every: Millis::new(100),
         }
     }
 }
@@ -87,6 +92,7 @@ pub struct Writer {
     lost: u64,
     lost_written: u64,
     sealed: Nanos<u64>,
+    sampler: Option<Sampler>,
     failure: Option<WriteError>,
 }
 
@@ -145,8 +151,17 @@ impl Writer {
             lost: 0,
             lost_written: 0,
             sealed: logweaver_marks::now(),
+            sampler: None,
             failure: None,
         })
+    }
+
+    /// Samples `probe` every [`Settings::sample_every`] from the next drain on, each quantity into a series track on
+    /// the host clock with the dimension [`tracks::GROUP`]. A value the probe does not know is flagged
+    /// [`sample::UNKNOWN`](crate::sample::UNKNOWN).
+    pub fn sample(mut self, probe: impl Probe + 'static) -> Result<Self, WriteError> {
+        self.sampler = Some(Sampler::new(Box::new(probe), self.settings.sample_every)?);
+        Ok(self)
     }
 
     /// The run written into.
@@ -173,6 +188,9 @@ impl Writer {
         }
         self.callsites.seal()?;
         self.losses.seal()?;
+        if let Some(sampler) = &mut self.sampler {
+            sampler.seal()?;
+        }
         self.run.project().flush()?;
         self.sealed = logweaver_marks::now();
         Ok(())
@@ -196,6 +214,15 @@ impl Writer {
         let bytes = loss.to_ww_bytes(&mut self.item[..])?;
         self.losses.push(at, at, 0, bytes)?;
         Ok(())
+    }
+
+    /// Samples the probe, if one was given and a sample is due.
+    fn sample_due(&mut self) -> Result<(), WriteError> {
+        let Some(sampler) = &mut self.sampler else {
+            return Ok(());
+        };
+        let now = self.epoch.tick(logweaver_marks::now())?;
+        sampler.sample(&mut self.run, (self.host, now))
     }
 
     /// Writes the marks' counts and the writer's own where they changed.
@@ -422,6 +449,9 @@ impl Sink for Writer {
 
     fn drained(&mut self) {
         if let Err(e) = self.write_losses() {
+            self.fail(e, 0);
+        }
+        if let Err(e) = self.sample_due() {
             self.fail(e, 0);
         }
         if let Err(e) = self.run.tick() {

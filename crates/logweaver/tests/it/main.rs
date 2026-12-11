@@ -11,3 +11,5 @@ mod contract;
 mod crash;
 #[cfg(test)]
 mod losses;
+#[cfg(test)]
+mod sample;
