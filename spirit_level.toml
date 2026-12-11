@@ -179,6 +179,8 @@ reason = "no finding left; a new one fails the run"
 [lints.dead-pub]
 level = "deny"
 reason = "no finding left; a new one fails the run"
+# The API of logweaver_marks is for applications and eventfull, outside the workspace
+skip = ["logweaver_marks"]
 
 [lints.dev-debug-off]
 level = "deny"
