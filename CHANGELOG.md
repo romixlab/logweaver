@@ -6,6 +6,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- Byte budgets per target: past 16 MiB a second, a target's records are dropped, counted and handed to the sink (CAP-16).
+
 ## [0.3.0] - 2026-12-11
 
 ### Added
