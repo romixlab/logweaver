@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Added
 
 - `logweaver::Writer`: drained marks into an eventfull run, a lane per thread and depth, with callsites and losses (CAP-4).
