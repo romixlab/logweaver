@@ -4,14 +4,15 @@ use std::hint::black_box;
 use std::num::NonZeroU32;
 use std::sync::Barrier;
 use std::thread;
+use std::time::Instant;
 
-use exact_units::{Bytes, Count, Millis, units};
+use exact_units::{Bytes, Count, Millis, Nanos, units};
 use logweaver_marks::{Drain, Draining, Filter, Level, counts, set_filter, set_target_budget, set_thread_buffer};
 use logweaver_testkit::alloc::allocations;
 
 use crate::latency::{self, Latency, Picos};
 use crate::report::Spans;
-use crate::tally::Tally;
+use crate::tally::{Buffer, Tally};
 
 /// How much is measured, and how marks are drained meanwhile.
 #[derive(Clone, Copy, Debug)]
@@ -26,7 +27,8 @@ pub struct Settings {
     pub threads: NonZeroU32,
     /// How often a drain thread empties the buffers while spans are measured.
     pub drain_every: Millis<u64>,
-    /// The buffer of each thread while spans are measured: large enough that nothing is dropped between drains.
+    /// The buffer of each thread while spans are measured: it holds tens of ms of the fastest workload, so a drain
+    /// that keeps its period drops nothing. A drain away longer, on a loaded host, drops and counts what does not fit.
     pub thread_buffer: Bytes<u32>,
     /// Warm frames whose allocations are counted.
     pub frames: NonZeroU32,
@@ -49,11 +51,18 @@ impl Default for Settings {
     }
 }
 
-/// One span with marking on, made by `mark`, on `threads` threads at once, while a drain thread empties their
-/// buffers.
+/// Calls of `mark` with marking on, each making `records_a_call` records, on `threads` threads at once, while a
+/// drain thread empties their buffers.
 ///
-/// Each thread runs one untimed batch first, so its buffer and the callsite exist before timing starts.
-pub fn on(settings: &Settings, threads: NonZeroU32, mark: impl Fn() + Sync) -> std::io::Result<Option<Spans>> {
+/// A buffer is filled with no drain first ([`fill`]), so that the report tells a drop on a full buffer from a loss.
+/// Each thread runs one untimed batch, so its buffer and the callsite exist before timing starts.
+pub fn on(
+    settings: &Settings,
+    threads: NonZeroU32,
+    records_a_call: NonZeroU32,
+    mark: impl Fn() + Sync,
+) -> std::io::Result<Option<Spans>> {
+    let buffer = fill(settings, records_a_call, &mark)?;
     set_filter(Filter::up_to(Level::Trace));
     set_target_budget(None);
     set_thread_buffer(settings.thread_buffer);
@@ -77,14 +86,53 @@ pub fn on(settings: &Settings, threads: NonZeroU32, mark: impl Fn() + Sync) -> s
     let tally = draining
         .stop()
         .map_err(|_panic| std::io::Error::other("the drain thread panicked"))?;
-    let per_thread = u64::from(settings.batches.get())
+    let made = u64::from(settings.batches.get())
         .saturating_add(1)
-        .saturating_mul(u64::from(settings.calls_on.get()));
+        .saturating_mul(u64::from(settings.calls_on.get()))
+        .saturating_mul(u64::from(threads.get()))
+        .saturating_mul(u64::from(records_a_call.get()));
     Ok(Latency::of(samples).map(|latency| Spans {
         latency,
-        made: Count::new(per_thread.saturating_mul(u64::from(threads.get()))),
+        made: Count::new(made),
         handed: Count::new(tally.records),
         dropped: Count::new(counts().dropped.get().saturating_sub(dropped_before.get())),
+        drains: tally.drains,
+        buffer,
+    }))
+}
+
+/// Fills a buffer of [`Settings::thread_buffer`] bytes with calls of `mark`, each making `records_a_call` records,
+/// on a thread of its own with no drain, until a record does not fit.
+///
+/// `None` when nothing was dropped within as many calls as the buffer has bytes: then `mark` records nothing.
+pub fn fill(
+    settings: &Settings,
+    records_a_call: NonZeroU32,
+    mark: impl Fn() + Sync,
+) -> std::io::Result<Option<Buffer>> {
+    set_filter(Filter::up_to(Level::Trace));
+    set_target_budget(None);
+    set_thread_buffer(settings.thread_buffer);
+    let calls_max = settings.thread_buffer.get();
+    let filled = thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let dropped_before = counts().dropped;
+                let start = Instant::now();
+                (0..calls_max).find_map(|_| {
+                    mark();
+                    (counts().dropped != dropped_before).then(|| start.elapsed())
+                })
+            })
+            .join()
+    })
+    .map_err(|_panic| std::io::Error::other("the fill of a buffer panicked"))?;
+    // The ended thread's records go now, so that no later measurement is handed them.
+    let mut tally = Tally::default();
+    Drain::new().drain(&mut tally);
+    Ok(filled.zip(tally.drains.full).map(|(took, full)| Buffer {
+        full_min: Count::new(full.held_min.get().saturating_sub(u64::from(records_a_call.get()))),
+        fills_in: Nanos::try_from(took).unwrap_or(Nanos::new(u64::MAX)),
     }))
 }
 
