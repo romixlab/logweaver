@@ -10,3 +10,4 @@
 pub mod latency;
 pub mod report;
 pub mod tally;
+pub mod workload;

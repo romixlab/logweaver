@@ -13,7 +13,9 @@ use logweaver_testkit::alloc::Counting;
 use logweaver_benchmarks::latency::Picos;
 use logweaver_benchmarks::report::{Line, allocations, missing, spans, timed};
 
-use crate::workload::{Settings, Written};
+use logweaver_benchmarks::workload::{self as shared, Settings};
+
+use crate::workload::Written;
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
@@ -45,13 +47,13 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
             if written == Written::ByHand { "span" } else { "span!" },
             if threads == one { "" } else { "s at once" }
         );
-        match workload::on(settings, threads, || written.mark())? {
+        match shared::on(settings, threads, || written.mark())? {
             Some(measured) => lines.extend(spans(&what, measured, limit)),
             None => lines.push(missing(what)),
         }
     }
     let what = format!("allocations of {} warm frames and drains", settings.frames);
-    lines.push(allocations(what, workload::warm_frames(settings, workload::frame)));
+    lines.push(allocations(what, shared::warm_frames(settings, workload::frame)));
     Ok(lines)
 }
 
