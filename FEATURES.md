@@ -271,6 +271,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - On m1-omarchy under a 4-job build: in 80 runs the drain was away 20.7 ms at most, and nothing dropped.
   - With 4 MiB buffers and the drain pinned to the build's CPU, frames dropped 1389 and 3143 records. Each drop was on a full buffer and counted (away 8.3 ms, fill 8.7 ms).
 
+### 🐛 BENCH-4 off-on-efficiency-cores
+- `info_span! off` misses its 2 ns limit on a loaded host. Under a 4-job build, 23 of 80 runs of the `tracing` bench gave 2.9 to 3.0 ns.
+- Pinned to an M1 Max efficiency core (Icestorm, 2.06 GHz), it takes 2.9 to 3.0 ns. On a performance core it takes 1.12 ns. The scheduler puts the measuring thread on an efficiency core when the performance cores are busy.
+- Where: the `off` measurements of `crates/logweaver_benchmarks/benches`; the `marks` bench's 2 ns limit likely too.
+
 ## BUILD: build and tooling
 
 ### ✅ BUILD-1 workspace
