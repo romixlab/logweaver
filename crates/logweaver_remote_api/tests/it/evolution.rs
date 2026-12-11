@@ -1,11 +1,10 @@
-//! The API against its snapshot in `api_snapshots/`: fails when the snapshot of the current version is missing or
-//! differs from the source. On the design line `w0`, differences from an earlier version are information.
-//! `WW_API_SAVE=1 cargo nextest run -p logweaver_remote_api evolution` saves the current version's snapshot.
+//! The API against the newest snapshot in `api_snapshots/`. On the design line `w0`, differences from it are
+//! information. The crate version is the release's, which `just api-save` checks when it saves the snapshot
+//! (`logweaver_testkit::evolution`).
+
+use std::path::Path;
 
 #[test]
 fn api_evolution() {
-    wire_weaver_evolution::Check::new(env!("CARGO_MANIFEST_DIR"))
-        .require_current(true)
-        .strict(true)
-        .assert();
+    logweaver_testkit::evolution::check(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
 }

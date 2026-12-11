@@ -4,6 +4,9 @@
 //! it and checks that a stretch of work allocated nothing.
 //!
 //! [`run`] makes runs of an eventfull store in memory that write the same bytes each time.
+//!
+//! [`evolution`] checks the saved types of a crate against its API snapshots.
 
 pub mod alloc;
+pub mod evolution;
 pub mod run;

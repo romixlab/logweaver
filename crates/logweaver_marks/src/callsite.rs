@@ -2,10 +2,11 @@
 
 use std::num::NonZeroU32;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use logweaver_core::Level;
 
+use crate::budget::Targets;
 use crate::{CALLSITES_MAX, FIELDS_MAX, filter, thread::lock};
 
 /// Whether a callsite's marks have a duration.
@@ -91,8 +92,9 @@ pub struct Callsite {
     line: u32,
     message: &'static str,
     fields: &'static [Field],
-    /// 0 until the first recorded mark, then its [`CallsiteId`].
-    id: AtomicU32,
+    /// 0 until the first recorded mark, then its [`CallsiteId`] in the low 32 bits and its target's budget slot
+    /// above.
+    id: AtomicU64,
     /// Whether the filter selects it: [`UNSEEN`] until its first mark, then an [`Interest`].
     interest: AtomicU8,
 }
@@ -138,7 +140,7 @@ impl Callsite {
             line: 0,
             message: "",
             fields: &[],
-            id: AtomicU32::new(0),
+            id: AtomicU64::new(0),
             interest: AtomicU8::new(UNSEEN),
         }
     }
@@ -271,41 +273,69 @@ impl Callsite {
     /// Its number, registering it at the first call; `None` once [`CALLSITES_MAX`] are registered.
     #[inline]
     pub fn id(&'static self) -> Option<CallsiteId> {
-        match CallsiteId::new(self.id.load(Ordering::Relaxed)) {
-            Some(id) => Some(id),
-            None => register(self),
-        }
+        self.registered().map(|(id, _)| id)
+    }
+
+    /// Its number and its target's budget slot, registering it at the first call; `None` once [`CALLSITES_MAX`]
+    /// are registered.
+    #[inline]
+    pub(crate) fn registered(&'static self) -> Option<(CallsiteId, u16)> {
+        unpack(self.id.load(Ordering::Relaxed)).or_else(|| register(self))
     }
 }
 
+/// A callsite's id and its target's slot, as [`Callsite`] keeps them in one atomic; `None` before it registered.
+#[inline]
+fn unpack(packed: u64) -> Option<(CallsiteId, u16)> {
+    let id = CallsiteId::new(u32::try_from(packed & u64::from(u32::MAX)).ok()?)?;
+    Some((id, u16::try_from(packed >> 32).ok()?))
+}
+
+/// The callsites registered, in the order of their ids, and their targets.
+struct Registry {
+    callsites: Vec<&'static Callsite>,
+    targets: Targets,
+}
+
 // spirit-level: allow(static-interior-mutability) K: callsites register at their first mark, drains read them
-static CALLSITES: Mutex<Vec<&'static Callsite>> = Mutex::new(Vec::new());
+static CALLSITES: Mutex<Registry> = Mutex::new(Registry {
+    callsites: Vec::new(),
+    targets: Targets::new(),
+});
 
 #[cold]
-fn register(callsite: &'static Callsite) -> Option<CallsiteId> {
-    let mut all = lock(&CALLSITES);
-    if let Some(id) = CallsiteId::new(callsite.id.load(Ordering::Relaxed)) {
-        return Some(id);
+fn register(callsite: &'static Callsite) -> Option<(CallsiteId, u16)> {
+    let mut registry = lock(&CALLSITES);
+    if let Some(known) = unpack(callsite.id.load(Ordering::Relaxed)) {
+        return Some(known);
     }
-    if all.len() >= CALLSITES_MAX {
+    if registry.callsites.len() >= CALLSITES_MAX {
         return None;
     }
-    all.push(callsite);
-    let id = CallsiteId::new(u32::try_from(all.len()).ok()?)?;
-    callsite.id.store(id.get(), Ordering::Relaxed);
-    Some(id)
+    registry.callsites.push(callsite);
+    let id = CallsiteId::new(u32::try_from(registry.callsites.len()).ok()?)?;
+    let slot = registry.targets.slot(callsite.target);
+    callsite
+        .id
+        .store(u64::from(slot) << 32 | u64::from(id.get()), Ordering::Relaxed);
+    Some((id, slot))
 }
 
 /// The callsite numbered `id`; `None` for a number not given yet.
 pub fn callsite(id: CallsiteId) -> Option<&'static Callsite> {
     let index = usize::try_from(id.get()).ok()?.checked_sub(1)?;
-    lock(&CALLSITES).get(index).copied()
+    lock(&CALLSITES).callsites.get(index).copied()
+}
+
+/// The target of budget slot `slot`.
+pub(crate) fn target_of(slot: usize) -> &'static str {
+    lock(&CALLSITES).targets.name(slot)
 }
 
 /// Copies the callsites registered past the first `seen` into `out`, with their ids.
 pub(crate) fn registered_since(seen: usize, out: &mut Vec<(CallsiteId, &'static Callsite)>) {
-    let all = lock(&CALLSITES);
-    let new = all.get(seen..).unwrap_or_default();
+    let registry = lock(&CALLSITES);
+    let new = registry.callsites.get(seen..).unwrap_or_default();
     out.extend(new.iter().zip(seen..).filter_map(|(c, index)| {
         let id = CallsiteId::new(u32::try_from(index.checked_add(1)?).ok()?)?;
         Some((id, *c))

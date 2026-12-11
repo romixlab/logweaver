@@ -668,8 +668,8 @@ version = "0.3.0"
 dependencies = [
  "exact_units",
  "logweaver_core",
+ "logweaver_testkit",
  "shrink_wrap",
- "wire_weaver_evolution",
  "ww_api",
  "ww_version",
 ]
@@ -716,8 +716,8 @@ dependencies = [
 name = "logweaver_remote_api"
 version = "0.3.0"
 dependencies = [
+ "logweaver_testkit",
  "wire_weaver",
- "wire_weaver_evolution",
  "ww_api",
 ]
 
@@ -732,6 +732,7 @@ dependencies = [
  "eventfull_core",
  "eventfull_store",
  "exact_units",
+ "wire_weaver_evolution",
  "ww_tape",
  "ww_version",
 ]

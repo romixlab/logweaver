@@ -93,6 +93,14 @@
 //! every so often, [`DRAIN_EVERY`] as a rule, on a thread of its own. A buffer full until the next drain drops the record and counts it
 //! ([`counts`], [`ThreadInfo::dropped`]); [`set_thread_buffer`] sets the buffers' size.
 //!
+//! # Budgets
+//!
+//! The records of each target, a callsite's module path, may take [`TARGET_BUDGET_DEFAULT`] bytes of the threads'
+//! buffers in each [`BUDGET_INTERVAL`] ([`set_target_budget`]). Past it, the target's records are dropped until the
+//! next interval: one verbose target cannot crowd out the others or flood the run. A drain hands what each target
+//! dropped to its sink ([`Sink::over_budget`]). Under budget, a record costs a comparison and a subtraction more, and
+//! a thread takes a share of a target's budget once per few KiB of its records.
+//!
 //! # Time
 //!
 //! Times are ns since the marks' epoch ([`epoch`]), an `Instant` read once per process when marks are first turned on
@@ -107,6 +115,7 @@
 //! guard; [`Drain::drain`] holds one while it runs.
 
 mod args;
+mod budget;
 mod callsite;
 mod clock;
 mod drain;
@@ -123,6 +132,9 @@ mod thread;
 use exact_units::{Bytes, Millis};
 
 pub use args::{Arg, Value};
+pub use budget::{
+    BUDGET_INTERVAL, OTHER_TARGETS, OverBudget, TARGET_BUDGET_DEFAULT, TARGETS_MAX, set_target_budget, target_budget,
+};
 pub use callsite::{ArgKind, Callsite, CallsiteId, Field, MarkKind, callsite};
 pub use clock::{epoch, now};
 pub use drain::{Counts, Drain, Draining, Sink, counts};

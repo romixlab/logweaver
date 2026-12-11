@@ -60,6 +60,8 @@ impl MarkId {
 #[derive(Debug)]
 struct Open {
     callsite: CallsiteId,
+    /// Its target's budget slot.
+    target: u16,
     start: Nanos<u64>,
     seq: Seq<units::Event, u64>,
     depth: u16,
@@ -83,12 +85,13 @@ impl Open {
         if thread::suppressed() {
             return None;
         }
-        let Some(id) = callsite.id() else {
+        let Some((id, target)) = callsite.registered() else {
             count_unregistered();
             return None;
         };
         Some(Self {
             callsite: id,
+            target,
             depth: thread::depth(enter),
             seq: thread::next_seq(),
             cause: None,
@@ -110,7 +113,9 @@ impl Open {
             cause: self.cause,
         };
         let args = self.args.encoded();
-        thread::push(header.len(args.len()), |out| header.write(args, out));
+        thread::push((self.target, end), header.len(args.len()), |out| {
+            header.write(args, out);
+        });
     }
 }
 

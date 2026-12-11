@@ -1,9 +1,9 @@
 //! What the writer counts as lost, and where a reader finds it.
 
-use exact_units::Count;
+use exact_units::{Bytes, Count};
 use logweaver::{Settings, WriteError};
-use logweaver_core::Loss;
-use logweaver_marks::{Drain, Filter, Level, event, set_filter, span};
+use logweaver_core::{CallsiteDefOwned, LossOwned};
+use logweaver_marks::{Callsite, Drain, Filter, Level, event, set_filter, set_target_budget, span};
 
 use crate::common::{finish, memory_writer};
 
@@ -26,14 +26,14 @@ fn a_record_past_the_depth_max_is_counted_lost() {
         writer.failure()
     );
     let read = finish(writer);
-    let writer_losses: Vec<Loss> = read
+    let writer_losses: Vec<LossOwned> = read
         .losses()
         .into_iter()
-        .filter(|l| matches!(l, Loss::Writer { .. }))
+        .filter(|l| matches!(l, LossOwned::Writer { .. }))
         .collect();
     assert_eq!(
         writer_losses,
-        [Loss::Writer { records: Count::new(1) }],
+        [LossOwned::Writer { records: Count::new(1) }],
         "written once, at the drain that lost it"
     );
     assert_eq!(read.lanes().len(), 1, "only the outer span's lane");
@@ -68,4 +68,52 @@ fn no_loss_is_written_while_nothing_is_lost() {
     Drain::new().drain(&mut writer);
     let read = finish(writer);
     assert_eq!(read.losses(), [], "no loss track item");
+}
+
+static FLOOD: Callsite = Callsite::span("test.flood").at("app::verbose", file!(), line!());
+static QUIET: Callsite = Callsite::span("test.quiet").at("app::quiet", file!(), line!());
+
+#[test]
+fn a_flooding_target_is_counted_lost_and_the_others_are_whole() {
+    set_filter(Filter::up_to(Level::Trace));
+    set_target_budget(Some(Bytes::new(8 << 10)));
+    let (flood, quiet) = (10_000_usize, 100_usize);
+    for i in 0..flood {
+        drop(logweaver_marks::span(&FLOOD));
+        if i % (flood / quiet) == 0 {
+            drop(logweaver_marks::span(&QUIET));
+        }
+    }
+    let mut writer = memory_writer(Settings::default());
+    Drain::new().drain(&mut writer);
+    let read = finish(writer);
+
+    let defs = read.callsites();
+    let of_target = |target: &str| {
+        let ids: Vec<_> = defs
+            .iter()
+            .filter(|d: &&CallsiteDefOwned| d.target == target)
+            .map(|d| d.id)
+            .collect();
+        let lanes = read.lanes();
+        let items = lanes.iter().flat_map(|l| &l.items);
+        items.filter(|(_, _, item)| ids.contains(&item.callsite)).count()
+    };
+    assert_eq!(of_target("app::quiet"), quiet, "the quiet target is whole");
+    let kept = of_target("app::verbose");
+    let over: Vec<_> = read
+        .losses()
+        .into_iter()
+        .filter(|l| matches!(l, LossOwned::Target { .. }))
+        .collect();
+    let lost = u64::try_from(flood - kept).unwrap();
+    assert_eq!(
+        over,
+        [LossOwned::Target {
+            target: "app::verbose".to_owned(),
+            dropped: Count::new(lost),
+            bytes: Bytes::new(lost * 32),
+        }],
+        "the flood's drops past its budget, by target, beside the {kept} kept"
+    );
 }

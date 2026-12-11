@@ -1,18 +1,12 @@
 //! The saved types against the newest snapshot in `api_snapshots/`, by the rules of wire line `w1`: a change needs the
-//! bump they ask. Between two releases the source may gain what the next snapshot saves; `just api-save` saves it
-//! with the release.
+//! wire bump they ask. The crate version is the release's, which `just api-save` checks when it saves the snapshot
+//! (`logweaver_testkit::evolution`).
 
 use std::path::Path;
 
-/// Strict once a release saved a snapshot: then a crate without one to compare with fails instead of passing
-/// unchecked. Before the first, nothing is there to compare with.
 #[test]
 fn api_evolution() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let released = std::fs::read_dir(dir.join("api_snapshots"))
-        .unwrap()
-        .any(|e| e.unwrap().path().extension().is_some_and(|x| x == "ron"));
-    wire_weaver_evolution::Check::new(dir).strict(released).assert();
+    logweaver_testkit::evolution::check(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
 }
 
 /// The bundle a run carries: made from this source on wire line w1, every saved type in it, nothing of the machine.
@@ -21,8 +15,8 @@ fn source_bundle_describes_the_saved_types() {
     let wire = logweaver_core::SOURCE_WIRE.unwrap();
     assert_eq!(
         (wire.line.0, wire.revision.0),
-        (1, 0),
-        "wire line w1.0, as Cargo.toml declares"
+        (1, 1),
+        "wire line w1.1, as Cargo.toml declares"
     );
     let text = String::from_utf8_lossy(logweaver_core::SOURCE_BUNDLE);
     for name in [

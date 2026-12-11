@@ -7,7 +7,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use exact_units::{Bytes, Count, Seq, units};
 
+use exact_units::Nanos;
+
 use crate::THREAD_BUFFER_DEFAULT;
+use crate::budget::Credits;
 use crate::drain::count_dropped;
 
 /// A thread's number among the marking threads of this process, from 1 in the order they first marked.
@@ -70,13 +73,22 @@ pub(crate) fn buffer_capacity() -> usize {
     usize::try_from(thread_buffer().get()).unwrap_or(usize::MAX)
 }
 
+/// What a thread hands the drains: its records and its grants of the targets' budgets.
+#[derive(Debug)]
+pub(crate) struct Buffer {
+    /// Records since the last drain; its capacity is the limit and never grows.
+    pub(crate) records: Vec<u8>,
+    /// The thread's grants, and the records each target dropped over its budget since the last drain.
+    pub(crate) credits: Credits,
+}
+
 /// One thread's buffer, shared between the thread and the drains.
 #[derive(Debug)]
 pub(crate) struct ThreadBuf {
     pub(crate) id: ThreadId,
     pub(crate) name: String,
-    /// Records since the last drain; its capacity is the limit and never grows.
-    pub(crate) bytes: Mutex<Vec<u8>>,
+    /// Its records and grants.
+    pub(crate) buffer: Mutex<Buffer>,
     /// Records dropped on a full buffer since the last drain.
     pub(crate) dropped: AtomicU64,
     /// Set when the thread ended: no record is added after.
@@ -107,7 +119,10 @@ fn register() -> Option<Local> {
     let buf = Arc::new(ThreadBuf {
         id,
         name,
-        bytes: Mutex::new(Vec::with_capacity(buffer_capacity())),
+        buffer: Mutex::new(Buffer {
+            records: Vec::with_capacity(buffer_capacity()),
+            credits: Credits::default(),
+        }),
         dropped: AtomicU64::new(0),
         ended: AtomicBool::new(false),
         released: AtomicBool::new(false),
@@ -125,23 +140,28 @@ pub(crate) fn current_id() -> Option<ThreadId> {
     LOCAL.try_with(|l| l.as_ref().map(|l| l.0.id)).ok().flatten()
 }
 
-/// Appends a record of `len` bytes, written by `write`, to the calling thread's buffer; drops and counts it when the
-/// buffer has no room until the next drain, or the thread's buffer is gone.
+/// Appends a record of `len` bytes of target slot `target`, ended at `end` and written by `write`, to the calling
+/// thread's buffer. Drops and counts it when the buffer has no room until the next drain, when its target's budget is
+/// spent, or when the thread's buffer is gone.
 #[inline]
-pub(crate) fn push(len: usize, write: impl FnOnce(&mut Vec<u8>)) {
+pub(crate) fn push((target, end): (u16, Nanos<u64>), len: usize, write: impl FnOnce(&mut Vec<u8>)) {
     let pushed = LOCAL.try_with(|l| {
         let Some(Local(buf)) = l else { return false };
-        let mut bytes = lock(&buf.bytes);
-        let room = bytes.capacity().saturating_sub(bytes.len());
+        let mut buffer = lock(&buf.buffer);
+        let Buffer { records, credits } = &mut *buffer;
+        let room = records.capacity().saturating_sub(records.len());
         if len > room {
-            drop(bytes);
+            drop(buffer);
             buf.dropped.fetch_add(1, Ordering::Relaxed);
             count_dropped();
             return true;
         }
-        let capacity = bytes.capacity();
-        write(&mut bytes);
-        debug_assert!(bytes.capacity() == capacity, "a thread's buffer never grows");
+        if !credits.spend(target, len, end) {
+            return true;
+        }
+        let capacity = records.capacity();
+        write(records);
+        debug_assert!(records.capacity() == capacity, "a thread's buffer never grows");
         true
     });
     if !matches!(pushed, Ok(true)) {

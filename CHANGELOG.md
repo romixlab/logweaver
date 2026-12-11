@@ -10,6 +10,12 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 - Bench span limits are net of the PC's two clock reads; reports show raw, clock and net (BENCH-2).
 - Marks bench: Quill's message through `info!`, and a frame's share of a 60 Hz frame; the tracing bench too (BENCH-1).
+- Byte budgets per target: past 16 MiB a second, a target's records are dropped and counted (CAP-16).
+- `Loss::Target` in the run: a target's records dropped past its budget, per drain, on wire w1.1 (CAP-16).
+
+### Changed
+
+- `Loss` borrows the target's name: `Loss<'i>`, with `LossOwned` for readers that keep it (CAP-16).
 
 ## [0.3.0] - 2026-12-11
 

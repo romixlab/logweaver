@@ -6,8 +6,9 @@ use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use exact_units::{Count, Millis, Nanos, units};
+use exact_units::{Bytes, Count, Millis, Nanos, units};
 
+use crate::budget::OverBudget;
 use crate::callsite::{self, Callsite, CallsiteId};
 use crate::clock::now;
 use crate::filter::{self, FilterChange};
@@ -74,6 +75,11 @@ pub trait Sink {
     /// filter in force, unless the filter was never set. A writer records it in the run, so that a reader sees
     /// which records were selected when. The default does nothing.
     fn filter(&mut self, _change: &FilterChange) {}
+
+    /// What a target's records lost past its budget ([`crate::target_budget`]) since the drain before, on every
+    /// thread; handed after the drain's records, once per target that lost any. A writer records it in the run. The
+    /// default does nothing.
+    fn over_budget(&mut self, _loss: OverBudget) {}
 }
 
 /// Takes the records of every marking thread and hands them to a [`Sink`], with the callsites and gauges.
@@ -93,6 +99,8 @@ pub struct Drain {
     /// The number of the last filter change handed on; `None` before the first.
     filter_seen: Option<u64>,
     filter_changes: Vec<FilterChange>,
+    /// Records and bytes each target slot dropped over its budget, gathered from the threads in this drain.
+    over: Vec<(u64, u64)>,
 }
 
 impl Drain {
@@ -114,11 +122,21 @@ impl Drain {
         for buf in &self.threads {
             let ended = buf.ended.load(Ordering::Acquire);
             {
-                let mut bytes = lock(&buf.bytes);
-                if bytes.capacity() > self.spare.capacity() {
-                    self.spare.reserve_exact(bytes.capacity());
+                let mut buffer = lock(&buf.buffer);
+                if buffer.records.capacity() > self.spare.capacity() {
+                    self.spare.reserve_exact(buffer.records.capacity());
                 }
-                std::mem::swap(&mut *bytes, &mut self.spare);
+                std::mem::swap(&mut buffer.records, &mut self.spare);
+                let over = &mut self.over;
+                buffer.credits.take_dropped(&mut |slot, records, bytes| {
+                    if over.len() <= slot {
+                        over.resize(slot.saturating_add(1), (0, 0));
+                    }
+                    if let Some((r, b)) = over.get_mut(slot) {
+                        *r = r.saturating_add(records);
+                        *b = b.saturating_add(bytes);
+                    }
+                });
             }
             self.callsites.clear();
             callsite::registered_since(self.callsites_seen, &mut self.callsites);
@@ -140,6 +158,7 @@ impl Drain {
                 buf.released.store(true, Ordering::Relaxed);
             }
         }
+        self.over_budget(sink);
         self.gauges(sink);
         sink.drained();
     }
@@ -166,6 +185,20 @@ impl Drain {
             self.filter_seen = Some(change.seq.get());
         }
         self.filter_changes.clear();
+    }
+
+    fn over_budget(&mut self, sink: &mut impl Sink) {
+        for (slot, (records, bytes)) in self.over.iter_mut().enumerate() {
+            if *records != 0 {
+                sink.over_budget(OverBudget {
+                    target: callsite::target_of(slot),
+                    dropped: Count::new(*records),
+                    bytes: Bytes::new(*bytes),
+                });
+                *records = 0;
+                *bytes = 0;
+            }
+        }
     }
 
     fn gauges(&mut self, sink: &mut impl Sink) {
