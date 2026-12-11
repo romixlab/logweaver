@@ -53,6 +53,13 @@ logweaver_benchmarks = { layer = "benches" }
 # Sibling repos by git, no pin (Cargo.lock fixes the commit); role: the lowest layer that may use the crate
 [map.external]
 exact_units = { git = "https://github.com/romixlab/exact_units", role = "contract" }
+shrink_wrap = { git = "https://github.com/romixlab/shrink_wrap", role = "contract" }
+wire_weaver_evolution = { git = "https://github.com/vhrdtech/wire_weaver", role = "contract" }
+
+[lints.core-crate-deps]
+level = "deny"
+reason = "the contract's types carry their wire form (shrink_wrap) and their units (exact_units)"
+vocabulary = ["serde", "serde_derive", "thiserror", "shrink_wrap", "exact_units"]
 
 [lints.hakari-generate]
 level = "allow"

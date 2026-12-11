@@ -17,6 +17,9 @@ logweaver_testkit = { path = "crates/logweaver_testkit" }
 
 # A sibling repo by git, unpinned: Cargo.lock fixes the commit and `cargo update -p exact_units` moves it
 exact_units = { git = "https://github.com/romixlab/exact_units", default-features = false }
+# Sibling repos by git, unpinned, as exact_units: the wire form of the saved types and the check of their evolution
+shrink_wrap = { git = "https://github.com/romixlab/shrink_wrap", default-features = false }
+wire_weaver_evolution = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["source"] }
 
 [workspace.lints.rust]
 # Unsafe code only in the crates spirit_level.toml's map marks unsafe; each sets unsafe_code = "deny" in its own [lints]

@@ -1,10 +1,19 @@
 //! How much a record matters, from errors to the finest trace.
 
+use shrink_wrap::prelude::*;
+
 /// A record's level: an error matters most, a trace least.
 ///
 /// Levels order from [`Level::Error`] up to [`Level::Trace`], so a filter that keeps a level keeps every level below it:
-/// `level <= max`. Saved as its rank, 1 to 5; 0 is no level and never saved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// `level <= max`. Saved in 3 bits, [`Level::Error`] as 0 to [`Level::Trace`] as 4; the set is complete, so no level is
+/// ever added. A filter holds its [`Level::rank`], where 0 means no level.
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash),
+    sized,
+    ww_repr = u3
+)]
 pub enum Level {
     /// Something failed and was not handled.
     Error,
@@ -22,7 +31,7 @@ impl Level {
     /// Every level, from [`Level::Error`] to [`Level::Trace`].
     pub const ALL: [Self; 5] = [Self::Error, Self::Warn, Self::Info, Self::Debug, Self::Trace];
 
-    /// Its rank as saved: 1 for [`Level::Error`] to 5 for [`Level::Trace`].
+    /// Its rank in a filter: 1 for [`Level::Error`] to 5 for [`Level::Trace`].
     #[inline]
     pub const fn rank(self) -> u8 {
         match self {
@@ -34,7 +43,7 @@ impl Level {
         }
     }
 
-    /// The level of a saved rank; `None` for 0 and for ranks past [`Level::Trace`].
+    /// The level of a rank; `None` for 0 and for ranks past [`Level::Trace`].
     #[inline]
     pub const fn from_rank(rank: u8) -> Option<Self> {
         match rank {
@@ -81,7 +90,7 @@ mod tests {
         assert_eq!(Level::from_rank(0), None, "0 is no level");
         assert_eq!(Level::from_rank(6), None, "past trace is no level");
         let ranks = Level::ALL.map(Level::rank);
-        assert_eq!(ranks, [1, 2, 3, 4, 5], "the saved ranks");
+        assert_eq!(ranks, [1, 2, 3, 4, 5], "the ranks of a filter");
         assert!(
             Level::Error < Level::Trace,
             "a filter keeps a level and every level below it"

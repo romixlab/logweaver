@@ -6,6 +6,15 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- `CallsiteDef`: a call site's definition as saved data, with an API snapshot on wire line w0 (CORE-1).
+- `Record`: a mark as saved data; `Args` splits its tagged arguments without the definition (CORE-2).
+
+### Changed
+
+- `Level` is saved data now: shrink_wrap's wire form in 3 bits, in the API snapshot (CORE-4).
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

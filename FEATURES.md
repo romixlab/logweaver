@@ -41,21 +41,23 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ## CORE: the contract
 
-### 📋 CORE-1 callsite-definition
-- A call site's definition: level, target, file and line, message template, field names and their shrink_wrap types. Saved data on wire_weaver's evolution rules, with an API snapshot.
-- Open: its shape follows `logweaver_marks::Callsite` (name, kind, level, target, file, line, message, fields of an `ArgKind`); the writer (CAP-4) converts one into the other.
+### ✅ CORE-1 callsite-definition
+- A call site's definition, saved once per run. It holds the id (from 1, in order of first mark), name, kind, level, target, file, line and message. Up to 32 fields follow as (name, `ArgKind`). Its shape follows `logweaver_marks::Callsite`; the writer (CAP-4) converts one into the other.
+- Where: `CallsiteDef` in `crates/logweaver_core/src/callsite.rs`; wire line w0 in `api_snapshots/`.
+- Tested: `crates/logweaver_core/tests/it/wire.rs` (round trips, refused ids and fields), `tests/it/evolution.rs` (the source against the snapshot).
 
-### 📋 CORE-2 record-shape
-- A record: the call site's id, a time in ticks of the run's clock, the encoded arguments. The id is the call site's static, numbered without a lookup.
-- Open: its shape follows a mark of `logweaver_marks` (callsite, start, end, thread and number, depth, cause, arguments that carry their own tags).
+### ✅ CORE-2 record-shape
+- A record holds its call site's id, start and end in ticks of the run's clock, the thread and the record's number on it. Then come depth, an optional cause, a flag for lost arguments, and the arguments as marks encodes them. Each argument carries a tag (field, kind), so a reader splits them without the definition (`Args`).
+- Where: `Record` in `crates/logweaver_core/src/record.rs`, `Args` in `src/args.rs`.
+- Tested: `crates/logweaver_core/tests/it/wire.rs`, `tests/it/args.rs` (every kind, unknown kinds, cut and non-UTF-8 values).
 
 ### 📋 CORE-3 trace-ids
 - W3C trace context on spans: the trace id, the span's own id and its parent's, stored so that runs of different processes join by value. Uses wire_weaver's `ww_trace_context` types.
 
 ### 🚧 CORE-4 levels-and-targets
 - Levels, targets and the filter that selects them at run time, the same for the macros and the `tracing` layer.
-- Where: `Level` in `crates/logweaver_core/src/level.rs`; `logweaver_marks` filters by one level set at run time.
-- Open: targets, a filter per target, and `Level` as saved data (shrink_wrap) with CORE-1.
+- Where: `Level` in `crates/logweaver_core/src/level.rs`, saved in 3 bits; `logweaver_marks` filters by one level set at run time.
+- Open: targets and a filter per target.
 
 ## CAP: capture in the application
 

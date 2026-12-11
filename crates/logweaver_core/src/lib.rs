@@ -4,7 +4,33 @@
 //! query crate and viewers. It holds the saved types only: callsite definitions (level, target, place, message and
 //! the types of its fields), the record that refers to a callsite, levels, and the trace ids a span carries across
 //! processes. It does no I/O and builds without `std`, for `wasm32-unknown-unknown` and bare-metal targets.
-#![no_std]
+//!
+//! # Saved data
+//!
+//! A run holds a [`CallsiteDef`] for each callsite before its first [`Record`]. A record names its callsite by
+//! [`CallsiteId`], its times are [`Tick`]s of the run's clock, and its arguments stay as the capture encoded them, a
+//! tag byte and a value each ([`Args`]).
+//!
+//! The types are saved data in the wire form of `shrink_wrap`, on the wire line `w0` that `Cargo.toml` declares: the
+//! design line, until the first release of the run format. They change only as the evolution rules of `wire_weaver`
+//! allow: fields appended with a default, variants appended, nothing renamed, retyped, reordered or removed without a
+//! new wire line. A test checks the source against the snapshot in `api_snapshots/`.
+//!
+//! # Features
+//!
+//! - `std`: the owned forms of the types (`CallsiteDefOwned`, `RecordOwned`), for readers that keep what they read.
+#![cfg_attr(not(feature = "std"), no_std)]
 
+mod args;
+mod callsite;
 mod level;
+mod record;
+
+pub use args::{Arg, Args, ArgsError, Value, ValueKind};
+pub use callsite::{ArgKind, CallsiteDef, CallsiteId, FIELDS_MAX, FieldDef, MarkKind};
+#[cfg(feature = "std")]
+pub use callsite::{CallsiteDefOwned, FieldDefOwned};
 pub use level::Level;
+#[cfg(feature = "std")]
+pub use record::RecordOwned;
+pub use record::{MarkId, Record, ThreadId, Tick};

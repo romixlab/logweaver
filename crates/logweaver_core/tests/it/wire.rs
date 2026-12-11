@@ -1,0 +1,148 @@
+//! Callsite definitions, records and levels written and read back, borrowed and owned.
+
+use exact_units::Seq;
+use logweaver_core::{
+    ArgKind, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef, Level, MarkId, MarkKind, Record, RecordOwned,
+    ThreadId, Tick, Value, ValueKind,
+};
+use shrink_wrap::prelude::*;
+
+const FIELDS: [FieldDef<'static>; 2] = [
+    FieldDef {
+        name: "piece",
+        kind: ArgKind::U64,
+    },
+    FieldDef {
+        name: "detail",
+        kind: ArgKind::Any,
+    },
+];
+
+#[expect(clippy::unwrap_used, reason = "a test fixture: a wrong one fails the test")]
+fn definition() -> CallsiteDef<'static> {
+    CallsiteDef {
+        id: CallsiteId::new(3).unwrap(),
+        name: "store.read",
+        kind: MarkKind::Span,
+        level: Level::Debug,
+        target: "app::store",
+        file: "src/store.rs",
+        line: 42,
+        message: "read piece {piece}",
+        fields: MaxLen::new(RefVec::Slice { slice: &FIELDS }).unwrap(),
+    }
+}
+
+#[expect(clippy::unwrap_used, reason = "a test fixture: a wrong one fails the test")]
+fn mark(thread: u32, seq: u64) -> MarkId {
+    MarkId {
+        thread: ThreadId::new(thread).unwrap(),
+        seq: Seq::new(seq),
+    }
+}
+
+#[test]
+fn definition_round_trips() {
+    let def = definition();
+    let mut buf = [0_u8; 256];
+    let bytes = def.to_ww_bytes(&mut buf).unwrap();
+    assert_eq!(CallsiteDef::from_ww_bytes(bytes).unwrap(), def, "borrowed");
+
+    let owned = CallsiteDefOwned::from_ww_bytes_owned(bytes).unwrap();
+    assert_eq!(owned.name, "store.read", "the name");
+    assert_eq!(owned.level, Level::Debug, "the level");
+    let names: Vec<&str> = owned.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["piece", "detail"], "the fields in order");
+    assert_eq!(
+        owned.to_ww_bytes_owned().unwrap(),
+        bytes,
+        "the owned form writes the same bytes"
+    );
+}
+
+#[test]
+fn record_round_trips_with_its_arguments() {
+    let mut args = Vec::new();
+    args.push(ValueKind::U64.tag(0).unwrap());
+    args.extend_from_slice(&7_u64.to_le_bytes());
+    args.extend_from_slice(&[ValueKind::Str.tag(1).unwrap(), 2, b'o', b'k']);
+    let record = Record {
+        callsite: CallsiteId::new(3).unwrap(),
+        start: Tick(1_000),
+        end: Tick(1_250),
+        id: mark(1, 9),
+        depth: 2,
+        cause: Some(mark(4, 0)),
+        args_lost: true,
+        args: RefVec::new_bytes(&args),
+    };
+    let mut buf = [0_u8; 256];
+    let bytes = record.to_ww_bytes(&mut buf).unwrap();
+    let read = Record::from_ww_bytes(bytes).unwrap();
+    assert_eq!(read, record, "borrowed");
+    let values: Vec<Value<'_>> = read.args().map(|a| a.unwrap().value).collect();
+    assert_eq!(values, [Value::U64(7), Value::Str("ok")], "the arguments");
+
+    let owned = RecordOwned::from_ww_bytes_owned(bytes).unwrap();
+    assert_eq!(owned.cause, Some(mark(4, 0)), "the cause");
+    assert_eq!(owned.args().count(), 2, "the owned form splits the same arguments");
+    assert_eq!(
+        owned.to_ww_bytes_owned().unwrap(),
+        bytes,
+        "the owned form writes the same bytes"
+    );
+}
+
+#[test]
+fn record_without_cause_or_arguments() {
+    let record = Record {
+        callsite: CallsiteId::new(1).unwrap(),
+        start: Tick(5),
+        end: Tick(5),
+        id: mark(1, 0),
+        depth: 0,
+        cause: None,
+        args_lost: false,
+        args: RefVec::new_bytes(&[]),
+    };
+    let mut buf = [0_u8; 64];
+    let bytes = record.to_ww_bytes(&mut buf).unwrap();
+    let read = Record::from_ww_bytes(bytes).unwrap();
+    assert_eq!(read, record, "read back");
+    assert_eq!(read.args().count(), 0, "no arguments");
+}
+
+#[test]
+fn level_is_saved_in_three_bits_from_error() {
+    for (level, code) in Level::ALL.into_iter().zip(0_u8..) {
+        let mut buf = [0_u8; 4];
+        let bytes = level.to_ww_bytes(&mut buf).unwrap();
+        assert_eq!(bytes, [code << 5], "{level} is {code} in the top 3 bits");
+        assert_eq!(Level::from_ww_bytes(bytes).unwrap(), level, "{level} reads back");
+    }
+    assert!(Level::from_ww_bytes(&[5 << 5]).is_err(), "no level past trace");
+}
+
+#[test]
+fn zero_ids_are_refused() {
+    assert_eq!(CallsiteId::new(0), None, "no callsite is 0");
+    assert_eq!(ThreadId::new(0), None, "no thread is 0");
+    assert_eq!(
+        CallsiteId::from_ww_bytes(&[0; 4]).err(),
+        Some(ShrinkWrapError::SubtypeOutOfRange),
+        "a saved callsite id of 0 is refused"
+    );
+    assert_eq!(
+        ThreadId::from_ww_bytes(&[0; 4]).err(),
+        Some(ShrinkWrapError::SubtypeOutOfRange),
+        "a saved thread id of 0 is refused"
+    );
+}
+
+#[test]
+fn too_many_fields_are_refused() {
+    let many = [FIELDS[0]; logweaver_core::FIELDS_MAX + 1];
+    let fields: Result<MaxLen<RefVec<'_, FieldDef<'_>>, { logweaver_core::FIELDS_MAX }>, _> =
+        MaxLen::new(RefVec::Slice { slice: &many });
+    assert_eq!(fields.err(), Some(ShrinkWrapError::MaxLenExceeded), "past FIELDS_MAX");
+}

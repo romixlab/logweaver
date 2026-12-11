@@ -2,11 +2,12 @@
 
 [licenses]
 # Every licence the tree holds; a new one is a decision, not a drift.
-allow = ["Apache-2.0", "MIT"]
+# Unicode-3.0: unicode-ident's tables, under every proc macro (shrink_wrap's derive)
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
 confidence-threshold = 0.9
 
 [sources]
-# Sibling repos come by git (exact_units); every other crate from crates.io.
+# Sibling repos come by git (exact_units, shrink_wrap, wire_weaver and its ww_base); every other crate from crates.io.
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = ["https://github.com/romixlab/exact_units"]
+allow-git = ["https://github.com/romixlab/exact_units", "https://github.com/romixlab/shrink_wrap", "https://github.com/vhrdtech/wire_weaver", "https://github.com/vhrdtech/ww_base"]
