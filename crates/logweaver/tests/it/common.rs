@@ -3,7 +3,7 @@
 use eventfull_core::TrackId;
 use eventfull_store::{ChainReader, EventItem, MemoryBound, MemoryChain, ReadMode, RunOptions};
 use logweaver::{Settings, Writer};
-use logweaver_core::{CallsiteDefOwned, Loss, MarkItemOwned};
+use logweaver_core::{CallsiteDefOwned, LossOwned, MarkItemOwned};
 use logweaver_testkit::run::{self, memory_run};
 use shrink_wrap::prelude::*;
 use ww_tape::TrackDefOwned;
@@ -59,9 +59,12 @@ impl Read {
             .collect()
     }
 
-    pub fn losses(&self) -> Vec<Loss> {
+    pub fn losses(&self) -> Vec<LossOwned> {
         let items = self.labelled(logweaver::tracks::LOSSES);
-        items.iter().map(|i| Loss::from_ww_bytes(&i.payload).unwrap()).collect()
+        items
+            .iter()
+            .map(|i| LossOwned::from_ww_bytes_owned(&i.payload).unwrap())
+            .collect()
     }
 
     /// The lanes: each one's thread and depth dimensions, its items' times and their `MarkItem`s.

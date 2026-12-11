@@ -1,6 +1,6 @@
 //! A run's items: a record on its thread's track at its depth, and what the capture lost.
 
-use exact_units::{Count, Seq, units};
+use exact_units::{Bytes, Count, Seq, units};
 use shrink_wrap::prelude::*;
 
 use crate::{CallsiteId, MarkId, Record, ThreadId, Tick};
@@ -44,12 +44,12 @@ impl<'i> MarkItem<'i> {
 /// A thread with no records and no [`Loss::Thread`] was quiet; one with a [`Loss::Thread`] lost records in the gap
 /// before its next record.
 #[derive_shrink_wrap(
-    borrowed,
     owned(feature = "std"),
-    derive(Clone, Copy, Debug, PartialEq, Eq),
+    derive(Clone, Debug, PartialEq, Eq),
+    derive_borrowed(Copy),
     ww_repr = u4
 )]
-pub enum Loss {
+pub enum Loss<'i> {
     /// Records a thread dropped on a full buffer since the drain before.
     Thread {
         /// The thread, as its track's dimension names it.
@@ -71,6 +71,17 @@ pub enum Loss {
     Writer {
         /// Records not written.
         records: Count<units::Record, u64>,
+    },
+    /// Records of a target dropped past its byte budget since the drain before, on every thread.
+    #[since = "w1.1"]
+    Target {
+        /// The target, as its callsites' definitions name it; `*` for the targets past the capture's limit, which
+        /// share a budget.
+        target: &'i str,
+        /// Records dropped.
+        dropped: Count<units::Record, u64>,
+        /// Bytes the records dropped would have taken in the capture's buffers.
+        bytes: Bytes<u64>,
     },
 }
 

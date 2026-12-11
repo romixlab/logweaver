@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use eventfull_store::{EventsWriter, RunFile, RunOptions};
 use exact_units::{Bytes, Count, Millis, Nanos, units};
 use logweaver_core::{CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem};
-use logweaver_marks::{Callsite, CallsiteId, FilterChange, Mark, Records, Sink, ThreadInfo};
+use logweaver_marks::{Callsite, CallsiteId, FilterChange, Mark, OverBudget, Records, Sink, ThreadInfo};
 use shrink_wrap::prelude::*;
 
 use crate::clock::{self, Epoch};
@@ -21,6 +21,8 @@ const DEF_BYTES_FIXED: usize = 64;
 const FIELD_BYTES_FIXED: usize = 8;
 /// Bytes of a filter change's fixed fields, past its directives.
 const FILTER_BYTES_FIXED: usize = 32;
+/// Bytes of a loss's fixed fields, past a target's name.
+const LOSS_BYTES_FIXED: usize = 64;
 
 /// How the writer writes; [`Settings::default`] for the usual values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +70,8 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 ///   [`tracks::THREAD`] and [`tracks::DEPTH`];
 /// - the track [`tracks::CALLSITES`] on the marks' clock: each callsite's `CallsiteDef` once, at the drain that first
 ///   handed it;
-/// - the track [`tracks::LOSSES`] on the marks' clock: a `Loss` at the drain that saw records lost;
+/// - the track [`tracks::LOSSES`] on the marks' clock: a `Loss` at the drain that saw records lost, and one per target
+///   whose records a drain found dropped past its byte budget ([`logweaver_marks::set_target_budget`]);
 /// - the track [`tracks::FILTERS`] on the marks' clock: a `FilterChange` at each replace of the filter, the first the
 ///   filter in force when the writer's first drain ran.
 ///
@@ -207,9 +210,17 @@ impl Writer {
         self.failure.get_or_insert(e);
     }
 
-    fn push_loss(&mut self, loss: Loss) -> Result<(), WriteError> {
+    fn push_loss(&mut self, loss: Loss<'_>) -> Result<(), WriteError> {
         let at = Epoch::marks_now()?;
-        let bytes = loss.to_ww_bytes(&mut self.item[..])?;
+        let text = match loss {
+            Loss::Target { target, .. } => target.len(),
+            _ => 0,
+        };
+        let size = text.saturating_add(LOSS_BYTES_FIXED);
+        if self.def.len() < size {
+            self.def.resize(size, 0);
+        }
+        let bytes = loss.to_ww_bytes(&mut self.def)?;
         self.losses.push(at, at, 0, bytes)?;
         Ok(())
     }
@@ -482,6 +493,17 @@ impl Sink for Writer {
 
     fn filter(&mut self, change: &FilterChange) {
         if let Err(e) = self.write_filter(change) {
+            self.fail(e, 0);
+        }
+    }
+
+    fn over_budget(&mut self, loss: OverBudget) {
+        let loss = Loss::Target {
+            target: loss.target,
+            dropped: loss.dropped,
+            bytes: loss.bytes,
+        };
+        if let Err(e) = self.push_loss(loss) {
             self.fail(e, 0);
         }
     }

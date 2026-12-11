@@ -34,7 +34,7 @@ pub use callsite::{ArgKind, CallsiteDef, CallsiteId, FIELDS_MAX, FieldDef, MarkK
 pub use callsite::{CallsiteDefOwned, FieldDefOwned};
 pub use item::{FilterChange, FilterOrigin, Loss, MarkItem};
 #[cfg(feature = "std")]
-pub use item::{FilterChangeOwned, MarkItemOwned};
+pub use item::{FilterChangeOwned, LossOwned, MarkItemOwned};
 pub use level::Level;
 #[cfg(feature = "std")]
 pub use record::RecordOwned;

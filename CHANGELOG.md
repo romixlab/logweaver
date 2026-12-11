@@ -8,7 +8,12 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Added
 
-- Byte budgets per target: past 16 MiB a second, a target's records are dropped, counted and handed to the sink (CAP-16).
+- Byte budgets per target: past 16 MiB a second, a target's records are dropped and counted (CAP-16).
+- `Loss::Target` in the run: a target's records dropped past its budget, per drain, on wire w1.1 (CAP-16).
+
+### Changed
+
+- `Loss` borrows the target's name: `Loss<'i>`, with `LossOwned` for readers that keep it (CAP-16).
 
 ## [0.3.0] - 2026-12-11
 

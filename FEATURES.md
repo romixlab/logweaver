@@ -152,9 +152,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where of the record: `FilterChange` in `crates/logweaver_core/src/item.rs`, written in `crates/logweaver/src/writer.rs`; tested in `crates/logweaver/tests/it/filters.rs`.
 - Open: the collector's route (RING-1).
 
-### 📋 CAP-16 target-budgets
-- A byte budget per target per second, a setting. Past it, the target's records are dropped and counted: one verbose target cannot flood the run.
-- The drops show in the run as a loss record per target and interval, like a full thread buffer's.
+### ✅ CAP-16 target-budgets
+- A byte budget per target per second, a setting (`set_target_budget`, default `TARGET_BUDGET_DEFAULT`, 16 MiB; `None` turns it off). Past it, the target's records are dropped and counted: one verbose target cannot flood the run.
+- Each target gets a slot at its first callsite; the first `TARGETS_MAX` targets have a budget each, the rest share one, named `*`. A thread takes grants of a target's budget under its own buffer's lock, so a record under budget costs a compare and a subtract.
+- The drain hands each target's drops since the drain before to its sink (`Sink::over_budget`). The writer saves them as `Loss::Target` (wire w1.1) on the track `logweaver.losses`, like a full thread buffer's `Loss::Thread`.
+- Where: `crates/logweaver_marks/src/budget.rs`, spent in `src/thread.rs`, handed in `src/drain.rs`; `Loss::Target` in `crates/logweaver_core/src/item.rs`, written in `crates/logweaver/src/writer.rs`.
+- Tested: `crates/logweaver_marks/tests/it/budget.rs` and the unit tests of `budget.rs`: a flood loses past the budget, other targets and threads stay whole. `crates/logweaver/tests/it/losses.rs` finds the drops in the run.
 
 ### 📋 CAP-17 level-boosts
 - A raise of the filter that ends by itself: for a target and a time, such as `ww_tape::read=trace` for 30 s. Or inside one span and its children, on the thread that opened it.

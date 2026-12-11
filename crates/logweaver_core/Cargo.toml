@@ -14,15 +14,15 @@ license.workspace = true
 # store these types in files; a change follows the w1 rules. tests/it/evolution.rs checks the source against
 # api_snapshots/
 [package.metadata.wire_weaver]
-wire = "w1.0"
+wire = "w1.1"
 
 [features]
 # The owned forms of the saved types (CallsiteDefOwned, RecordOwned), for readers; off, the types need only core
 std = ["shrink_wrap/std", "exact_units/std", "ww_api/std", "ww_version/std"]
 
 [dependencies]
-# A record's number on its thread as a sequence number of events, in its wire form
-exact_units = { workspace = true, features = ["counting", "shrink_wrap"] }
+# A record's number on its thread as a sequence number of events, and bytes lost, in their wire form
+exact_units = { workspace = true, features = ["counting", "information", "shrink_wrap"] }
 # The wire form of every saved type
 shrink_wrap = { workspace = true }
 # source_bundle!(): the saved types' API bundle, its hash and the wire version, which a run carries to describe them

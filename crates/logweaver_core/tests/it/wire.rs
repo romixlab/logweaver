@@ -1,6 +1,6 @@
 //! Callsite definitions, records and levels written and read back, borrowed and owned.
 
-use exact_units::{Count, Seq};
+use exact_units::{Bytes, Count, Seq};
 use logweaver_core::{
     ArgKind, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef, FilterChange, FilterChangeOwned, FilterOrigin, Level,
     Loss, MarkId, MarkItem, MarkItemOwned, MarkKind, Record, RecordOwned, ThreadId, Tick, Value, ValueKind,
@@ -212,6 +212,11 @@ fn losses_round_trip() {
             unregistered: Count::new(0),
         },
         Loss::Writer { records: Count::new(5) },
+        Loss::Target {
+            target: "ww_tape::read",
+            dropped: Count::new(40_000),
+            bytes: Bytes::new(1_280_000),
+        },
     ];
     for loss in losses {
         let mut buf = [0_u8; 64];
