@@ -96,7 +96,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ CAP-8 tracing-subscriber
 - `logweaver_tracing`: a `tracing` subscriber on the marks crate. Each callsite becomes one marks callsite, its fields arguments of any kind. Each enter to exit of a span is a span mark, each event an instant.
-- Off, it answers `Interest::never` and a level hint of off; `set_level` rebuilds the interest cache. On, a span's state sits in atomics in a slab of the thread that made it: no lock to make, enter, leave, clone or close it, on any thread. A span past its thread's slab is kept under a lock instead.
+- Off, it answers `Interest::never` and a level hint of off; `set_level` rebuilds the interest cache. On, a span's state sits in atomics in its thread's slab. Making, entering, leaving, cloning and closing it take no lock, on any thread. A span past its thread's slab is kept under a lock instead.
 - A parent that encloses a span on its thread shows in its depth; any other parent is its cause. Long text is cut at `TEXT_MAX` and counted.
 - Where: `crates/logweaver_tracing` (`subscriber.rs`, `values.rs` for the fields, `slots.rs` for span state, `ids.rs` and `spans.rs` for spans past a slab).
 - Tested: `crates/logweaver_tracing/tests/it/spans.rs`, `tests/it/events.rs`, `tests/it/threads.rs`, `tests/it/warm.rs`; its cost limits in BENCH-1.
@@ -187,7 +187,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - a frame's marks: under 1% of the frame;
   - a warm frame: no extra allocation.
 - Where: `crates/logweaver_benchmarks/benches/marks` (`cargo bench -p logweaver_benchmarks --bench marks`): a mark off, a span on 1 and 4 threads, `span!` with a field off and on, records lost, a warm frame's allocations. `benches/tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads, records lost, a warm frame's allocations.
-- Tested: on an M1 Max (Linux) a mark off takes 0.33 ns, and so does `span!` off. A span on takes 68 ns on 1 thread and 73 ns on 4; `span!` with a field on takes 81 ns. A warm frame allocates nothing. Through `logweaver_tracing` on the same machine (a clock read 19.5 ns), `info_span!` off takes 1.12 ns, on 99 ns on 1 thread and 99 to 101 ns on 4.
+- Tested: on an M1 Max (Linux) a mark off takes 0.33 ns, and so does `span!` off. A span on takes 68 ns on 1 thread and 73 ns on 4; `span!` with a field on takes 81 ns. A warm frame allocates nothing. Through `logweaver_tracing`, `info_span!` off takes 1.12 ns. On, it takes 99 ns on 1 thread and 99 to 101 ns on 4; a clock read there is 19.5 ns.
 - Open: a record into the run (CAP-4), a frame's share, and Quill's message through `info!`.
 
 ## BUILD: build and tooling
