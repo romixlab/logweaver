@@ -90,19 +90,37 @@ impl Sink for Tally {
     fn gauge(&mut self, _at: Nanos<u64>, _name: &'static str, _value: i64) {}
 }
 
+/// How a measured span is written: with a callsite static and `span()`, or with `span!`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Written {
+    /// A `static` callsite and [`span`](fn@span): [`one_span`].
+    ByHand,
+    /// The `span!` macro with a field: [`one_macro_span`].
+    ByMacro,
+}
+
+impl Written {
+    /// One span written this way.
+    #[inline(always)]
+    fn mark(self) {
+        match self {
+            Self::ByHand => one_span(),
+            Self::ByMacro => one_macro_span(),
+        }
+    }
+}
+
 /// One span with marking off: a level check and nothing else.
-pub fn off(settings: &Settings) -> Option<Latency> {
+pub fn off(settings: &Settings, written: Written) -> Option<Latency> {
     set_level(None);
-    let samples = latency::sample(settings.batches, settings.calls_off, || {
-        one_span();
-    });
+    let samples = latency::sample(settings.batches, settings.calls_off, || written.mark());
     Latency::of(samples)
 }
 
 /// One span with marking on, on `threads` threads at once, while a drain thread empties their buffers.
 ///
 /// Each thread runs one untimed batch first, so its buffer and the callsite exist before timing starts.
-pub fn on(settings: &Settings, threads: NonZeroU32) -> std::io::Result<Option<Spans>> {
+pub fn on(settings: &Settings, threads: NonZeroU32, written: Written) -> std::io::Result<Option<Spans>> {
     set_level(Some(Level::Trace));
     set_thread_buffer(settings.thread_buffer);
     let dropped_before = counts().dropped;
@@ -112,11 +130,11 @@ pub fn on(settings: &Settings, threads: NonZeroU32) -> std::io::Result<Option<Sp
         let marking: Vec<_> = (0..threads.get())
             .map(|_| {
                 scope.spawn(|| {
-                    mark_spans(settings.calls_on);
+                    for _ in 0..settings.calls_on.get() {
+                        written.mark();
+                    }
                     start.wait();
-                    latency::sample(settings.batches, settings.calls_on, || {
-                        one_span();
-                    })
+                    latency::sample(settings.batches, settings.calls_on, || written.mark())
                 })
             })
             .collect();
@@ -145,10 +163,10 @@ fn one_span() {
     let _guard = span(&SPAN);
 }
 
-fn mark_spans(calls: NonZeroU32) {
-    for _ in 0..calls.get() {
-        one_span();
-    }
+/// One span as the `span!` macro writes it, with a field whose value is evaluated only while marks are on.
+#[inline(always)]
+fn one_macro_span() {
+    let _guard = logweaver_marks::span!("bench.macro_span", n: u64 = 7);
 }
 
 /// A frame: a span with an argument and ten instants with text.

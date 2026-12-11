@@ -178,9 +178,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - a record into the run: 200 ns and 16 bytes;
   - a frame's marks: under 1% of the frame;
   - a warm frame: no extra allocation.
-- Where: `crates/logweaver_benchmarks/benches/marks` (`cargo bench -p logweaver_benchmarks --bench marks`): a mark off, a span on 1 and 4 threads, records lost, a warm frame's allocations.
-- Tested: on an M1 Max (Linux) a mark off takes 0.66 ns. A span on takes 78 ns on 1 thread and 68 ns on 4; a warm frame allocates nothing.
-- Open: a record into the run (CAP-4), a frame's share, and Quill's message with log calls (CAP-1).
+- Where: `crates/logweaver_benchmarks/benches/marks` (`cargo bench -p logweaver_benchmarks --bench marks`): a mark off, a span on 1 and 4 threads, `span!` with a field off and on, records lost, a warm frame's allocations.
+- Tested: on an M1 Max (Linux) a mark off takes 0.33 ns, and so does `span!` off. A span on takes 68 ns on 1 thread and 73 ns on 4; `span!` with a field on takes 81 ns. A warm frame allocates nothing.
+- Open: a record into the run (CAP-4), a frame's share, and Quill's message through `info!`.
 
 ## BUILD: build and tooling
 
