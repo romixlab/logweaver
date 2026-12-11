@@ -27,7 +27,7 @@ logweaver is at its start: the hot path (`logweaver_marks`) and its logging macr
 | [`logweaver`](crates/logweaver) | capture | Typed, crash-safe logging for Rust applications: records from macros, buffers per thread, written in process or to a collector |
 | [`logweaver_macros`](crates/logweaver_macros) | capture | The proc macros behind logweaver_marks' error!, warn!, info!, debug!, trace!, span! and event! |
 | [`logweaver_marks`](crates/logweaver_marks) | capture | The hot path of logweaver: callsite statics, span guards and instants, buffers per thread and their drain |
-| [`logweaver_tracing`](crates/logweaver_tracing) | bridges | A tracing layer that records the events and spans of libraries as logweaver records |
+| [`logweaver_tracing`](crates/logweaver_tracing) | bridges | A tracing subscriber that records the spans and events of libraries as logweaver marks |
 | [`logweaver_collector`](crates/logweaver_collector) | collect | The collector of logweaver: reads applications' rings, seals their runs, records how each process ended and samples it from outside |
 | [`logweaver_query`](crates/logweaver_query) | query | Queries over logged runs for people and agents: spans by duration, errors by kind, runs compared |
 | [`logweaver_compile_fail`](crates/logweaver_compile_fail) | tests | Compile-fail cases of logweaver's logging macros: the calls they refuse, with the errors they give |

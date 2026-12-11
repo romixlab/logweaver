@@ -94,9 +94,13 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 📋 CAP-7 redaction
 - Fields marked secret or private are dropped or hashed before a record leaves the process, per field and per call site.
 
-### 📋 CAP-8 tracing-layer
-- `logweaver_tracing`: a `tracing` layer on the marks crate, mapping each callsite's metadata to a definition and its fields to typed arguments.
-- It answers `Interest::never` while off and rebuilds the interest cache when switched on. Span ids come from blocks per thread, not one global counter.
+### 🚧 CAP-8 tracing-subscriber
+- `logweaver_tracing`: a `tracing` subscriber on the marks crate. Each callsite becomes one marks callsite, its fields arguments of any kind. Each enter to exit of a span is a span mark, each event an instant.
+- Off, it answers `Interest::never` and a level hint of off; `set_level` rebuilds the interest cache. Span ids come from blocks per thread and span state from a shard per thread.
+- A parent that encloses a span on its thread shows in its depth; any other parent is its cause. Long text is cut at `TEXT_MAX` and counted.
+- Where: `crates/logweaver_tracing` (`subscriber.rs`, `values.rs` for the fields, `ids.rs` and `spans.rs` for span state).
+- Tested: `crates/logweaver_tracing/tests/it/spans.rs`, `tests/it/events.rs`, `tests/it/threads.rs`, `tests/it/warm.rs`.
+- Not yet: its cost limits measured in BENCH-1.
 
 ### ✅ CAP-9 marks-crate
 - `logweaver_marks`: callsite statics registered at their first mark, span guards, instants and buffers per thread (CAP-2). Also gauges, `cause` links across threads, a `suppress` guard and a host monotonic clock in ns. Std only: never ww_tape or eventfull.
@@ -114,6 +118,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### 📋 CAP-13 span-decoder
 - A decoder that names spans and their fields from the callsite definitions, registered by an application with eventfull's timeline.
+
+### 📋 CAP-14 tracing-layer-form
+- CAP-8's subscriber as a `tracing_subscriber` layer over a registry, so that it stacks with the fmt layer. Span ids then come from the registry.
 
 ## RING: application to collector
 

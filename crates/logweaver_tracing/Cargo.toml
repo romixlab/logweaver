@@ -1,6 +1,6 @@
 [package]
 name = "logweaver_tracing"
-description = "A tracing layer that records the events and spans of libraries as logweaver records"
+description = "A tracing subscriber that records the spans and events of libraries as logweaver marks"
 readme = "README.md"
 publish = false
 version.workspace = true
@@ -9,6 +9,19 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+
+[dependencies]
+# Counts of what the subscriber lost, and the text limit in bytes
+exact_units = { workspace = true, features = ["counting", "information"] }
+logweaver_marks = { workspace = true }
+# The subscriber trait, callsites and their interest cache, with std's thread-locals
+tracing-core = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+logweaver_marks = { workspace = true, features = ["fakes"] }
+logweaver_testkit = { workspace = true }
+# The span and event macros the tests mark with
+tracing = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

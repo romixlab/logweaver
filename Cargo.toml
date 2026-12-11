@@ -29,6 +29,10 @@ exact_units = { git = "https://github.com/romixlab/exact_units", default-feature
 shrink_wrap = { git = "https://github.com/romixlab/shrink_wrap", default-features = false }
 wire_weaver_evolution = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["source"] }
 
+# The tracing API: its subscriber trait and callsites; the macros only in tests and benches
+tracing = { version = "0.1.44", default-features = false }
+tracing-core = { version = "0.1.36", default-features = false }
+
 [workspace.lints.rust]
 # Unsafe code only in the crates spirit_level.toml's map marks unsafe; each sets unsafe_code = "deny" in its own [lints]
 unsafe_code = "forbid"

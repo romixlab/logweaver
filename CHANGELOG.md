@@ -15,6 +15,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `span_with`: opens a span and sets its arguments only while it is recorded (CAP-1).
 - Compile-fail cases of the logging macros in `logweaver_compile_fail` (CAP-1).
 - `span!` off and on in the marks bench (BENCH-1).
+- `logweaver_tracing`: a `tracing` subscriber that records spans and events as marks, free while off (CAP-8).
 
 ### Changed
 

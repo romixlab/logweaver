@@ -248,6 +248,13 @@ dependencies = [
 [[package]]
 name = "logweaver_tracing"
 version = "0.2.0"
+dependencies = [
+ "exact_units",
+ "logweaver_marks",
+ "logweaver_testkit",
+ "tracing",
+ "tracing-core",
+]
 
 [[package]]
 name = "lz4_flex"
