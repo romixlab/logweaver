@@ -57,6 +57,7 @@
 mod callsites;
 mod entered;
 mod ids;
+mod recorder;
 mod slots;
 mod spans;
 mod subscriber;
