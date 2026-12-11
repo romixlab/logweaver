@@ -11,7 +11,7 @@ use crate::{CALLSITES_MAX, FIELDS_MAX, thread::lock};
 /// Whether a callsite's marks have a duration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MarkKind {
-    /// From a start to an end on one thread ([`crate::span`]).
+    /// From a start to an end on one thread ([`span`](fn@crate::span)).
     Span,
     /// One point in time ([`crate::instant`]).
     Instant,

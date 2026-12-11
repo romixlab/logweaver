@@ -1,0 +1,5 @@
+error: expected a level, `Level::Error` to `Level::Trace`, or the name, a string literal
+ --> tests/cases/unknown_level.rs:4:40
+  |
+4 |     let _span = logweaver_marks::span!(Level::Loud, "store.read");
+  |                                        ^^^^^^^^^^^

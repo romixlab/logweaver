@@ -14,6 +14,8 @@ license.workspace = true
 # Times in ns, buffer sizes in bytes and counts of records as typed numbers
 exact_units = { workspace = true, features = ["time", "counting", "information"] }
 logweaver_core = { workspace = true }
+# The logging macros' expansions: error! to trace!, span! and event!
+logweaver_macros = { workspace = true }
 
 [dev-dependencies]
 logweaver_marks = { workspace = true, features = ["fakes"] }

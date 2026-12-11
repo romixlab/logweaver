@@ -6,7 +6,7 @@
 
 Typed, crash-safe logs, spans and metrics for Rust applications, stored with [ww_tape](https://github.com/vhrdtech/ww_tape) and read on one timeline by people and agents.
 
-logweaver is at its start: the hot path (`logweaver_marks`) exists; the store, the collector and the queries do not yet. [FEATURES.md](FEATURES.md) lists what is done and what is planned.
+logweaver is at its start: the hot path (`logweaver_marks`) and its logging macros exist; the store, the collector and the queries do not yet. [FEATURES.md](FEATURES.md) lists what is done and what is planned.
 
 ## The idea
 
@@ -25,10 +25,12 @@ logweaver is at its start: the hot path (`logweaver_marks`) exists; the store, t
 | [`logweaver_core`](crates/logweaver_core) | contract | The contract of logweaver: callsite definitions, levels, records and trace ids as saved data, with no I/O |
 | [`logweaver_ring`](crates/logweaver_ring) | ring | The shared-memory ring between an application and its collector, which keeps what the application wrote when it crashes |
 | [`logweaver`](crates/logweaver) | capture | Typed, crash-safe logging for Rust applications: records from macros, buffers per thread, written in process or to a collector |
+| [`logweaver_macros`](crates/logweaver_macros) | capture | The proc macros behind logweaver_marks' error!, warn!, info!, debug!, trace!, span! and event! |
 | [`logweaver_marks`](crates/logweaver_marks) | capture | The hot path of logweaver: callsite statics, span guards and instants, buffers per thread and their drain |
 | [`logweaver_tracing`](crates/logweaver_tracing) | bridges | A tracing layer that records the events and spans of libraries as logweaver records |
 | [`logweaver_collector`](crates/logweaver_collector) | collect | The collector of logweaver: reads applications' rings, seals their runs, records how each process ended and samples it from outside |
 | [`logweaver_query`](crates/logweaver_query) | query | Queries over logged runs for people and agents: spans by duration, errors by kind, runs compared |
+| [`logweaver_compile_fail`](crates/logweaver_compile_fail) | tests | Compile-fail cases of logweaver's logging macros: the calls they refuse, with the errors they give |
 | [`logweaver_testkit`](crates/logweaver_testkit) | tests | Tests only: a fixed clock, fake sinks and run builders for logweaver's tests |
 | [`logweaver_benchmarks`](crates/logweaver_benchmarks) | benches | Benchmarks of logweaver: per-call latency on the calling thread, measured as Quill's logger benchmarks do |
 <!-- /spirit-level:crates -->

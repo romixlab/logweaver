@@ -30,12 +30,14 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 | Crate | Role |
 |---|---|
 | `logweaver_core` | The contract: callsite definitions, levels, records, trace ids. No I/O, no_std. |
-| `logweaver_marks` | The hot path: callsite statics, span guards, instants, buffers per thread, the drain. Std only; no ww_tape, no eventfull. |
+| `logweaver_marks` | The hot path: callsite statics, span guards, instants, buffers per thread, the drain, the logging macros. Std only; no ww_tape, no eventfull. |
+| `logweaver_macros` | The proc macros behind the logging macros of `logweaver_marks`. |
 | `logweaver_ring` | The shared-memory ring between an application and its collector. |
 | `logweaver` | What an application links: macros, call sites, buffers per thread, writers. |
 | `logweaver_tracing` | A `tracing` layer: libraries' events and spans as logweaver records. |
 | `logweaver_collector` | The collector: rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
 | `logweaver_query` | Queries over runs for people and agents. |
+| `logweaver_compile_fail` | Tests only: the calls the logging macros refuse, with their errors. |
 | `logweaver_testkit` | Tests only: an allocator that counts each thread's allocations; later a fixed clock and run builders. |
 | `logweaver_benchmarks` | Per-call latency, measured as Quill's logger benchmarks do. |
 
@@ -59,8 +61,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ## CAP: capture in the application
 
-### 📋 CAP-1 logging-macros
-- `error!` to `trace!`, `span!` and `event!` with named typed fields, on the marks crate's callsite statics (CAP-9). Each call site is a static; its first hit registers the definition, later hits cost one atomic load. They live in a proc-macro crate `logweaver_macros`, which lands with its first macro and a compile-fail test crate.
+### ✅ CAP-1 logging-macros
+- `error!` to `trace!`, `span!` and `event!` with named fields, on the marks crate's callsite statics (CAP-9). A field's kind is declared (`bytes: u64 = n`) or left to its value (`ArgKind::Any`); a value that does not fit is a compile error. Values are encoded, never formatted, and evaluated only while the mark is recorded.
+- Where: proc macros in `crates/logweaver_macros`; `macro_rules!` wrappers in `crates/logweaver_marks/src/macros.rs`; which types fit which kind in `src/fit.rs` (`FieldValue`); `span_with` in `src/mark.rs`.
+- Tested: `crates/logweaver_marks/tests/it/macros.rs`; refused calls in `crates/logweaver_compile_fail/tests/cases`; `span!` off and on in BENCH-1.
 
 ### ✅ CAP-2 thread-buffers
 - Records go into a buffer of the calling thread: no shared lock on the hot path. The drain swaps a thread's buffer for a spare every 10 ms, so a warm drain allocates nothing. A full buffer drops records and counts them.

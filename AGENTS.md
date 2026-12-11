@@ -30,15 +30,15 @@ Cargo workspace (`crates/*`), edition 2024, one shared version. The layers and w
 |---|---|---|
 | contract | `logweaver_core` | The saved types: callsite definitions, records, levels, trace ids. No I/O, no_std, builds for wasm32 and bare metal. |
 | ring | `logweaver_ring` | The shared-memory ring between an application and its collector. |
-| capture | `logweaver` | What an application links: macros, call sites, buffers per thread, writers. |
+| capture | `logweaver`, `logweaver_marks`, `logweaver_macros` | What an application links: macros, call sites, buffers per thread, writers. |
 | bridges | `logweaver_tracing` | Other logging APIs (`tracing`) recorded as logweaver records. |
 | collect | `logweaver_collector` | Rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
 | query | `logweaver_query` | Queries over runs for people and agents. |
-| tests | `logweaver_testkit` | Test-only: a fixed clock, fake sinks, run builders. |
+| tests | `logweaver_testkit`, `logweaver_compile_fail` | Test-only: a fixed clock, fake sinks, run builders, compile-fail cases. |
 | benches | `logweaver_benchmarks` | Per-call latency, measured as Quill's logger benchmarks do. |
 
 - A binary gets a thin crate of its own when it lands; its clap types go into a `*_args` crate.
-- The macros go into a proc-macro crate `logweaver_macros`, which lands with its first macro and a compile-fail test crate (CAP-1).
+- The logging macros are `macro_rules!` wrappers in `logweaver_marks` over the proc macros of `logweaver_macros`; `logweaver_compile_fail` holds the calls they refuse (CAP-1).
 - Design notes, open questions and review rounds stay out of this repo. A docs page explains a feature as it is.
 
 ## Design rules

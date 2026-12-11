@@ -6,6 +6,13 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- Logging macros `error!` to `trace!`, `span!` and `event!` with typed fields, checked at compile time (CAP-1).
+- `FieldValue`: which Rust types fit which kind of field; an application's own types may implement it (CAP-1).
+- `span_with`: opens a span and sets its arguments only while it is recorded (CAP-1).
+- Compile-fail cases of the logging macros in `logweaver_compile_fail` (CAP-1).
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

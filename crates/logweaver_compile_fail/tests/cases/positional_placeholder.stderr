@@ -1,0 +1,5 @@
+error: `{}` is not a field's name: a placeholder names a field, `{bytes}`; the record is put together when it is read, so there is no position or format
+ --> tests/cases/positional_placeholder.rs:4:28
+  |
+4 |     logweaver_marks::info!("read {}", bytes = 4096_u64);
+  |                            ^^^^^^^^^

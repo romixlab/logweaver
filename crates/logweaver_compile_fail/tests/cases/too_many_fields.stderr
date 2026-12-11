@@ -1,0 +1,5 @@
+error: a callsite has at most 32 fields (logweaver_marks::FIELDS_MAX); `f32` is one more
+ --> tests/cases/too_many_fields.rs:8:69
+  |
+8 |         f27 = 0_u8, f28 = 0_u8, f29 = 0_u8, f30 = 0_u8, f31 = 0_u8, f32 = 0_u8
+  |                                                                     ^^^

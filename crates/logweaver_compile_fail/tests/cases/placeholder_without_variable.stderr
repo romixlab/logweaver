@@ -1,0 +1,5 @@
+error[E0425]: cannot find value `bytes` in this scope
+ --> tests/cases/placeholder_without_variable.rs:4:28
+  |
+4 |     logweaver_marks::info!("read {bytes} bytes");
+  |                            ^^^^^^^^^^^^^^^^^^^^ not found in this scope

@@ -1,0 +1,25 @@
+error[E0277]: `str` does not fit a field of kind `logweaver_marks::kind::U64`
+ --> tests/cases/value_does_not_fit.rs:4:49
+  |
+4 |     logweaver_marks::info!("read", bytes: u64 = "4096");
+  |     --------------------------------------------^^^^^^-
+  |     |                                           |
+  |     |                                           this value
+  |     required by a bound introduced by this call
+  |
+  = help: the trait `FieldValue<logweaver_marks::kind::U64>` is not implemented for `str`
+  = note: a field holds u64, i64, f64, bool, str or bytes, as `logweaver_marks::kind` lists them
+  = note: convert the value, declare another kind (`name: str = value`), or implement `FieldValue` for its type
+help: `str` implements trait `FieldValue<K>`
+ --> $WORKSPACE/crates/logweaver_marks/src/fit.rs
+  |
+  |         impl FieldValue<kind::$kind> for $ty {
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `FieldValue<logweaver_marks::kind::Str>`
+...
+  |         impl FieldValue<kind::Any> for $ty {
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `FieldValue<logweaver_marks::kind::Any>`
+...
+  | fits!(Str, str, |v| v, str, String);
+  | ----------------------------------- in this macro invocation
+  = note: required for `&str` to implement `FieldValue<logweaver_marks::kind::U64>`
+  = note: this error originates in the macro `fits` (in Nightly builds, run with -Z macro-backtrace for more info)

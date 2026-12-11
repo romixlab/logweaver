@@ -6,6 +6,7 @@
 use logweaver_testkit::alloc::Counting;
 
 mod drain;
+mod macros;
 mod marks;
 mod warm;
 
