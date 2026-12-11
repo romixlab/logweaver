@@ -16,6 +16,8 @@ license.workspace = true
 wire = "w0.0"
 
 [dependencies]
+# A boost's lasting and number carry their units, in the wire form of shrink_wrap
+exact_units = { workspace = true, features = ["std", "counting", "time", "shrink_wrap"] }
 # The local trait's runtime: call errors and contexts
 wire_weaver = { workspace = true, features = ["std"] }
 # The API's macros and the wire format's prelude

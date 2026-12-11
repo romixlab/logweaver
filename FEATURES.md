@@ -159,14 +159,18 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_marks/src/budget.rs`, spent in `src/thread.rs`, handed in `src/drain.rs`; `Loss::Target` in `crates/logweaver_core/src/item.rs`, written in `crates/logweaver/src/writer.rs`.
 - Tested: `crates/logweaver_marks/tests/it/budget.rs` and the unit tests of `budget.rs`: a flood loses past the budget, other targets and threads stay whole. `crates/logweaver/tests/it/losses.rs` finds the drops in the run.
 
-### 🚧 CAP-17 level-boosts
-- A raise of the filter that ends by itself: for a target and a time, such as `ww_tape::read=trace` for 30 s. Or inside one span and its children, on the thread that opened it.
-- The filter in force before comes back when the boost ends; a boost is set by the same routes as CAP-15.
-- Each start and end is saved as a `logweaver_core::BoostChange` (wire w1.1); tested in `crates/logweaver_core/tests/it/wire.rs`.
-- `logweaver_marks::boost` and `boost_from` start one, `end_boost` ends one early, a drain ends those due. A span boost keeps its slot in each callsite's masks: off marks stay one load and one branch.
-- The writer records each start and end on the track `logweaver.boosts`, the boosts in force at its first drain first.
-- Where: `crates/logweaver_marks/src/boost.rs`, `write_boost` in `crates/logweaver/src/writer.rs`; tested in `crates/logweaver_marks/tests/it/boost.rs` and `crates/logweaver/tests/it/boosts.rs`.
-- Open: the remote calls.
+### ✅ CAP-17 level-boosts
+- A raise of the filter that ends by itself: for a target and a time, such as `ww_tape::read=trace` for 30 s. Or inside each span of one name and its children, on the thread that opened it; the span itself is recorded.
+- The filter in force before comes back when the boost ends, also over a replace made meanwhile. At most `BOOSTS_MAX` (16) at once, each for at most `BOOST_LASTING_MAX` (1 h).
+- Routes, as CAP-15's: a call in the process (`boost`, `boost_from`, `end_boost`); the WireWeaver resource (`boost`, `end_boost` and `boosts` calls, recorded as `FilterOrigin::Remote`). The collector's route comes with CAP-15's (RING-1).
+- A drain ends the boosts due at its start. A span boost keeps its slot in each callsite's masks: a mark off and in no boost's raise stays one load and one branch.
+- Each start and end is a record of the run: kept as a `BoostChange`, handed to the sink (`Sink::boost`), saved as `logweaver_core::BoostChange` (wire w1.1) on the track `logweaver.boosts`. The boosts in force at the writer's first drain come first.
+- Where: `crates/logweaver_marks/src/boost.rs` with the masks in `src/filter.rs`, `src/callsite.rs`, `src/thread.rs`; `write_boost` in `crates/logweaver/src/writer.rs`; the calls in `crates/logweaver_remote_api` and `crates/logweaver_remote`.
+- Tested: `crates/logweaver_marks/tests/it/boost.rs` (ends driven by `end_boosts_due` at chosen times, spans on their thread only, nesting, a gap past the max); `crates/logweaver/tests/it/boosts.rs`; `crates/logweaver_remote/tests/it/served.rs`; `crates/logweaver_core/tests/it/wire.rs`.
+
+### 📋 CAP-18 tracing-span-boosts
+- A boost inside spans does not reach `tracing`'s spans and events through the bridge: the subscriber asks `selects`, which knows only the boosts everywhere. A boost everywhere reaches them (the replace hook rebuilds `tracing`'s interest cache).
+- Where: `crates/logweaver_tracing/src/subscriber.rs`.
 
 ## RING: application to collector
 
