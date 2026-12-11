@@ -90,3 +90,14 @@ fn broken_arguments_end_with_an_error() {
         "text that is not UTF-8"
     );
 }
+
+#[test]
+fn encoded_gives_what_is_not_read_yet() {
+    let second = [tag(1, ValueKind::Str), 2, b'o', b'k'];
+    let mut encoded = vec![tag(0, ValueKind::Bool), 1];
+    encoded.extend_from_slice(&second);
+    let mut args = Args::new(&encoded);
+    assert_eq!(args.encoded(), encoded.as_slice(), "all of them before the first read");
+    args.next();
+    assert_eq!(args.encoded(), second, "the rest after one");
+}

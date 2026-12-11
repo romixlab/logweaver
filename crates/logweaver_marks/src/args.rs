@@ -138,6 +138,11 @@ impl<'a> Args<'a> {
     pub(crate) const fn new(encoded: &'a [u8]) -> Self {
         Self(logweaver_core::Args::new(encoded))
     }
+
+    /// The encoded arguments not read yet, as [`logweaver_core::Args`] reads them: what a writer saves as they are.
+    pub const fn encoded(&self) -> &'a [u8] {
+        self.0.encoded()
+    }
 }
 
 impl<'a> Iterator for Args<'a> {
@@ -154,6 +159,16 @@ impl<'a> Iterator for Args<'a> {
 mod tests {
     use super::*;
     use crate::FIELDS_MAX;
+
+    #[test]
+    fn encoded_gives_the_buffer_as_written() {
+        let mut buf = ArgBuf::new();
+        buf.u64(0, 7);
+        buf.bool(1, true);
+        let args = Args::new(buf.encoded());
+        assert_eq!(args.encoded(), buf.encoded(), "the bytes a writer saves");
+        assert_eq!(args.count(), 2, "two arguments in them");
+    }
 
     #[test]
     fn every_kind_round_trips() {

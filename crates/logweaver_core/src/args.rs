@@ -146,6 +146,11 @@ impl<'a> Args<'a> {
         Self { rest: encoded }
     }
 
+    /// The encoded arguments not read yet: all of them before the first [`Iterator::next`].
+    pub const fn encoded(&self) -> &'a [u8] {
+        self.rest
+    }
+
     fn read(&mut self) -> Result<Arg<'a>, ArgsError> {
         let [tag] = *take::<1>(&mut self.rest)?;
         let kind = ValueKind::from_code(tag & KIND_MASK).ok_or(ArgsError::UnknownKind { tag })?;
