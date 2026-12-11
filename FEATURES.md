@@ -59,7 +59,8 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 🚧 CORE-4 levels-and-targets
 - Levels, targets and the filter that selects them at run time, the same for the macros and the `tracing` layer.
 - Where: `Level` in `crates/logweaver_core/src/level.rs`, saved in 3 bits; `logweaver_marks` filters by one level set at run time.
-- Open: targets and a filter per target.
+- Open: targets and a filter per target, as directives in `RUST_LOG`'s form (`eventfull_store=debug,ww_tape::read=trace`), read from the environment at start and replaced at run time.
+- Each callsite caches whether the filter selects it, so a mark that is off stays one load and one branch. Replacing the filter recomputes the cache of every registered callsite, as `tracing`'s interest cache does.
 
 ## CAP: capture in the application
 
@@ -108,12 +109,28 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### 📋 CAP-11 trace-ring
 - The writer's run is held in memory up to a limit, a setting; the oldest pieces are dropped. 64 MiB holds about 4.5 M records.
+- As a flight recorder, the ring records at a more verbose filter than the file, such as debug. A save keeps the window around an error (CAP-12).
 
 ### 📋 CAP-12 trace-save
 - A trace held in memory is saved into a project file on request.
 
 ### 📋 CAP-13 span-decoder
 - A decoder that names spans and their fields from the callsite definitions, registered by an application with eventfull's timeline.
+
+### 📋 CAP-15 remote-filter
+- The filter (CORE-4) is replaced while the process runs, without a rebuild or a restart, by three routes:
+  - a call in the process, for an application with its own settings;
+  - the collector, which hands a new filter to the processes it serves through the ring's control area (RING-1);
+  - an optional WireWeaver resource of the application, for tools and agents over the network.
+- Every change of the filter is a record of the run, so a reader sees which records were selected when.
+
+### 📋 CAP-16 target-budgets
+- A byte budget per target per second, a setting. Past it, the target's records are dropped and counted: one verbose target cannot flood the run.
+- The drops show in the run as a loss record per target and interval, like a full thread buffer's.
+
+### 📋 CAP-17 level-boosts
+- A raise of the filter that ends by itself: for a target and a time, such as `ww_tape::read=trace` for 30 s. Or inside one span and its children, on the thread that opened it.
+- The filter in force before comes back when the boost ends; a boost is set by the same routes as CAP-15.
 
 ## RING: application to collector
 
