@@ -220,8 +220,8 @@ fn each_replace_reaches_the_sink_once_with_its_time_and_origin() {
         [(1, first, FilterOrigin::Call), (2, second, FilterOrigin::Remote)],
         "both changes, in order"
     );
-    let [a, b] = [&sink.filters[0], &sink.filters[1]];
-    assert!(a.at <= b.at, "times in order: {:?} then {:?}", a.at, b.at);
+    let times: Vec<_> = sink.filters.iter().map(|c| c.at).collect();
+    assert!(times.is_sorted(), "times in order: {times:?}");
 
     drain.drain(&mut sink);
     assert_eq!(sink.filters.len(), 2, "a change is handed once");
