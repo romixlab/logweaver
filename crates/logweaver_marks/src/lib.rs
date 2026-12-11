@@ -107,7 +107,10 @@ pub use drain::{Counts, Drain, Draining, Sink, counts};
 pub use fit::{FieldValue, kind};
 pub use gauge::{Gauge, Pulled, pull};
 pub use logweaver_core::Level;
-pub use mark::{InstantMark, MarkId, Marker, Span, Suppressed, instant, level, set_level, span, span_with, suppress};
+pub use mark::{
+    InstantMark, MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Marker, Span, Suppressed, instant, level, set_level,
+    span, span_with, suppress,
+};
 pub use record::{Args, Mark, Records};
 pub use thread::{ThreadId, ThreadInfo, set_thread_buffer, thread_buffer};
 
