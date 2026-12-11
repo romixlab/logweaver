@@ -1,0 +1,437 @@
+//! The in-process writer: drained records into a run of an eventfull store.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use eventfull_store::{EventsWriter, RunFile, RunOptions};
+use exact_units::{Bytes, Count, Millis, Nanos, units};
+use logweaver_core::{CallsiteDef, FieldDef, Loss, MarkItem};
+use logweaver_marks::{Callsite, CallsiteId, Mark, Records, Sink, ThreadInfo};
+use shrink_wrap::prelude::*;
+
+use crate::clock::{self, Epoch};
+use crate::{WriteError, tracks};
+
+/// Bytes a record's item takes at most: its fixed fields and a cause in 64, and its arguments, which
+/// [`logweaver_marks::ARGS_MAX`], a count in a `u8`, keeps under 256.
+const ITEM_MAX: Bytes<u16> = Bytes::new(64 + 256);
+
+/// Bytes of a callsite definition's fixed fields and each field's, past their text.
+const DEF_BYTES_FIXED: usize = 64;
+const FIELD_BYTES_FIXED: usize = 8;
+
+/// How the writer writes; [`Settings::default`] for the usual values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settings {
+    /// How often the open chunks are sealed into the run: readers see records once sealed, and a crash of the
+    /// process loses only what was not. Checked at the end of each drain.
+    pub seal_every: Millis<u64>,
+    /// Depths a thread's lanes go to: a record deeper than this is counted lost ([`Loss::Writer`]).
+    pub depth_max: u16,
+    /// Lanes, of all threads and depths, the run holds at most: a record that would need one more is counted lost.
+    pub lanes_max: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            seal_every: Millis::new(1000),
+            depth_max: 64,
+            lanes_max: 4096,
+        }
+    }
+}
+
+/// `options` for a run the writer writes: with the API bundle of `logweaver_core` embedded, so the run decodes without
+/// logweaver's crates.
+pub fn run_options(mut options: RunOptions) -> RunOptions {
+    options.embed_bundles = true;
+    options.bundles.push((
+        logweaver_core::SOURCE_API_HASH.to_vec(),
+        logweaver_core::SOURCE_BUNDLE.to_vec(),
+    ));
+    options
+}
+
+/// Writes drained records into a run: a [`Sink`] of the marks, for [`logweaver_marks::Draining`] or a
+/// [`logweaver_marks::Drain`] of the application's own.
+///
+/// The run gets:
+/// - the host clock ([`clock::HOST_CLOCK`]), which the lanes are on, and the marks' clock with its map to it;
+/// - an events track per thread and depth (a lane), spans and instants as `MarkItem`s, with the dimensions
+///   [`tracks::THREAD`] and [`tracks::DEPTH`];
+/// - the track [`tracks::CALLSITES`] on the marks' clock: each callsite's `CallsiteDef` once, at the drain that first
+///   handed it;
+/// - the track [`tracks::LOSSES`] on the marks' clock: a `Loss` at the drain that saw records lost.
+///
+/// What a crash loses:
+/// - of the process: the records not drained yet, and those in chunks not sealed yet ([`Settings::seal_every`])
+///   unless the run's live log wrote them. What was sealed was handed to the system;
+/// - of the machine: in a file run, also what the system had not written to disk ([`RunOptions::sync`]); a run in
+///   memory is gone.
+///
+/// A record the writer cannot write is counted ([`Loss::Writer`]) and the first error kept ([`Self::failure`]).
+pub struct Writer {
+    run: RunFile,
+    settings: Settings,
+    epoch: Epoch,
+    host: u32,
+    threads: BTreeMap<u32, Thread>,
+    names: BTreeSet<String>,
+    defined: BTreeSet<u32>,
+    lanes: u32,
+    callsites: EventsWriter,
+    losses: EventsWriter,
+    item: Vec<u8>,
+    def: Vec<u8>,
+    marks_lost: (u64, u64, u64),
+    lost: u64,
+    lost_written: u64,
+    sealed: Nanos<u64>,
+    failure: Option<WriteError>,
+}
+
+impl std::fmt::Debug for Writer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Writer")
+            .field("settings", &self.settings)
+            .field("epoch", &self.epoch)
+            .field("threads", &self.threads.len())
+            .field("lanes", &self.lanes)
+            .field("lost", &self.lost)
+            .field("failure", &self.failure)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A thread's lanes, by depth, and the name its dimension holds.
+struct Thread {
+    name: String,
+    lanes: Vec<Option<EventsWriter>>,
+}
+
+impl Writer {
+    /// A writer into `run`, begun with [`run_options`]: it adds the clocks, the map between them and its tracks.
+    pub fn new(mut run: RunFile, settings: Settings) -> Result<Self, WriteError> {
+        let host_clock = clock::host_clock()?;
+        let host = match run.clock_number(&host_clock) {
+            Some(n) => n,
+            None => run.add_clock(&host_clock)?,
+        };
+        let epoch = Epoch::read()?;
+        let marks_clock = clock::marks_clock()?;
+        let marks = match run.clock_number(&marks_clock) {
+            Some(n) => n,
+            None => run.add_clock(&marks_clock)?,
+        };
+        run.add_map(&epoch.map()?)?;
+        let number = run.next_track_number()?;
+        let callsites = run.add_events_track(&tracks::instants((number, marks), tracks::CALLSITES, "CallsiteDef"))?;
+        let number = run.next_track_number()?;
+        let losses = run.add_events_track(&tracks::instants((number, marks), tracks::LOSSES, "Loss"))?;
+        Ok(Self {
+            run,
+            settings,
+            epoch,
+            host,
+            threads: BTreeMap::new(),
+            names: BTreeSet::new(),
+            defined: BTreeSet::new(),
+            lanes: 0,
+            callsites,
+            losses,
+            item: vec![0; usize::from(ITEM_MAX.get())],
+            def: Vec::new(),
+            marks_lost: (0, 0, 0),
+            lost: 0,
+            lost_written: 0,
+            sealed: logweaver_marks::now(),
+            failure: None,
+        })
+    }
+
+    /// The run written into.
+    pub fn run(&self) -> &RunFile {
+        &self.run
+    }
+
+    /// The first error met while writing, if any: its record and those after it that failed are counted lost.
+    pub fn failure(&self) -> Option<&WriteError> {
+        self.failure.as_ref()
+    }
+
+    /// Records the writer took but could not write, since it started.
+    pub fn lost(&self) -> Count<units::Record, u64> {
+        Count::new(self.lost)
+    }
+
+    /// Seals every open chunk into the run, where its readers see them.
+    pub fn seal(&mut self) -> Result<(), WriteError> {
+        for thread in self.threads.values_mut() {
+            for lane in thread.lanes.iter_mut().flatten() {
+                lane.seal()?;
+            }
+        }
+        self.callsites.seal()?;
+        self.losses.seal()?;
+        self.run.project().flush()?;
+        self.sealed = logweaver_marks::now();
+        Ok(())
+    }
+
+    /// Writes the losses not written yet, seals and gives the run back, its tracks' handles let go: the caller
+    /// closes it. An error here is of the finish; those before are in [`Self::failure`] and the loss track.
+    pub fn finish(mut self) -> Result<RunFile, WriteError> {
+        self.write_losses()?;
+        self.seal()?;
+        Ok(self.run)
+    }
+
+    fn fail(&mut self, e: WriteError, records: u64) {
+        self.lost = self.lost.saturating_add(records);
+        self.failure.get_or_insert(e);
+    }
+
+    fn push_loss(&mut self, loss: Loss) -> Result<(), WriteError> {
+        let at = Epoch::marks_now()?;
+        let bytes = loss.to_ww_bytes(&mut self.item[..])?;
+        self.losses.push(at, at, 0, bytes)?;
+        Ok(())
+    }
+
+    /// Writes the marks' counts and the writer's own where they changed.
+    fn write_losses(&mut self) -> Result<(), WriteError> {
+        let c = logweaver_marks::counts();
+        let marks = (c.dropped.get(), c.args_lost.get(), c.unregistered.get());
+        if marks != self.marks_lost {
+            self.push_loss(Loss::Marks {
+                dropped: c.dropped,
+                args_lost: c.args_lost,
+                unregistered: c.unregistered,
+            })?;
+            self.marks_lost = marks;
+        }
+        let lost = self.lost;
+        if lost != self.lost_written {
+            self.push_loss(Loss::Writer {
+                records: Count::new(lost),
+            })?;
+            self.lost_written = lost;
+        }
+        Ok(())
+    }
+
+    /// Writes the definition of callsite `id`, unless written before: each new [`logweaver_marks::Drain`] hands every
+    /// callsite again.
+    fn write_callsite(&mut self, id: CallsiteId, callsite: &'static Callsite) -> Result<(), WriteError> {
+        if self.defined.contains(&id.get()) {
+            return Ok(());
+        }
+        let fields: Vec<FieldDef<'static>> = callsite
+            .fields()
+            .iter()
+            .map(|f| FieldDef {
+                name: f.name,
+                kind: arg_kind(f.kind),
+            })
+            .collect();
+        let def = CallsiteDef {
+            id: core_callsite(id)?,
+            name: callsite.name(),
+            kind: match callsite.kind() {
+                logweaver_marks::MarkKind::Span => logweaver_core::MarkKind::Span,
+                logweaver_marks::MarkKind::Instant => logweaver_core::MarkKind::Instant,
+            },
+            level: callsite.level(),
+            target: callsite.target(),
+            file: callsite.file(),
+            line: callsite.line(),
+            message: callsite.message(),
+            fields: MaxLen::new(RefVec::Slice { slice: &fields })?,
+        };
+        let text: usize = [def.name, def.target, def.file, def.message]
+            .iter()
+            .chain(fields.iter().map(|f| &f.name))
+            .map(|s| s.len())
+            .sum();
+        let size = text
+            .saturating_add(DEF_BYTES_FIXED)
+            .saturating_add(fields.len().saturating_mul(FIELD_BYTES_FIXED));
+        if self.def.len() < size {
+            self.def.resize(size, 0);
+        }
+        let at = Epoch::marks_now()?;
+        let bytes = def.to_ww_bytes(&mut self.def)?;
+        self.callsites.push(at, at, 0, bytes)?;
+        self.defined.insert(id.get());
+        Ok(())
+    }
+
+    /// The thread `info` names, its dimension's name taken on its first records: a later thread of the same name gets
+    /// its number after it.
+    fn add_thread(&mut self, info: &ThreadInfo<'_>) {
+        let id = info.id.get();
+        if self.threads.contains_key(&id) {
+            return;
+        }
+        let mut name = info.name.to_owned();
+        if name.is_empty() || self.names.contains(&name) {
+            name = format!("{} #{id}", info.name);
+        }
+        self.names.insert(name.clone());
+        self.threads.insert(
+            id,
+            Thread {
+                name,
+                lanes: Vec::new(),
+            },
+        );
+    }
+
+    fn write_records(&mut self, info: &ThreadInfo<'_>, records: &mut Records<'_>) {
+        let id = info.id.get();
+        let (host, epoch, settings) = (self.host, self.epoch, self.settings);
+        self.add_thread(info);
+        let Self {
+            run,
+            threads,
+            lanes,
+            item,
+            lost,
+            failure,
+            ..
+        } = self;
+        let Some(thread) = threads.get_mut(&id) else {
+            return;
+        };
+        for mark in records.by_ref() {
+            let written = write_mark(
+                (run, &mut *item),
+                (thread, &mut *lanes),
+                (host, epoch, settings),
+                (id, &mark),
+            );
+            if let Err(e) = written {
+                *lost = lost.saturating_add(1);
+                failure.get_or_insert(e);
+            }
+        }
+    }
+}
+
+/// Writes `mark` of thread `id` into its lane, the lane added at its first record.
+fn write_mark(
+    (run, item): (&mut RunFile, &mut [u8]),
+    (thread, lanes): (&mut Thread, &mut u32),
+    (host, epoch, settings): (u32, Epoch, Settings),
+    (id, mark): (u32, &Mark<'_>),
+) -> Result<(), WriteError> {
+    let depth = mark.depth;
+    if depth >= settings.depth_max {
+        return Err(WriteError::TooDeep { depth });
+    }
+    let slot = usize::from(depth);
+    if thread.lanes.len() <= slot {
+        thread.lanes.resize_with(slot.saturating_add(1), || None);
+    }
+    let Some(lane) = thread.lanes.get_mut(slot) else {
+        return Err(WriteError::Broken);
+    };
+    if lane.is_none() {
+        if *lanes >= settings.lanes_max {
+            return Err(WriteError::TooManyLanes);
+        }
+        let number = run.next_track_number()?;
+        let def = tracks::lane((number, host), (id, &thread.name), depth);
+        *lane = Some(run.add_events_track(&def)?);
+        *lanes = lanes.saturating_add(1);
+    }
+    let Some(lane) = lane else {
+        return Err(WriteError::Broken);
+    };
+    let cause = match mark.cause {
+        Some(c) => Some(core_mark(c)?),
+        None => None,
+    };
+    let payload = MarkItem {
+        callsite: core_callsite(mark.callsite)?,
+        seq: mark.id.seq,
+        cause,
+        args_lost: mark.args_lost,
+        args: RefVec::new_bytes(mark.args.encoded()),
+    };
+    let bytes = payload.to_ww_bytes(&mut item[..])?;
+    lane.push(epoch.tick(mark.start)?, epoch.tick(mark.end)?, 0, bytes)?;
+    Ok(())
+}
+
+fn core_callsite(id: CallsiteId) -> Result<logweaver_core::CallsiteId, WriteError> {
+    logweaver_core::CallsiteId::new(id.get()).ok_or(WriteError::Broken)
+}
+
+fn core_mark(id: logweaver_marks::MarkId) -> Result<logweaver_core::MarkId, WriteError> {
+    Ok(logweaver_core::MarkId {
+        thread: logweaver_core::ThreadId::new(id.thread.get()).ok_or(WriteError::Broken)?,
+        seq: id.seq,
+    })
+}
+
+fn arg_kind(kind: logweaver_marks::ArgKind) -> logweaver_core::ArgKind {
+    use logweaver_core::ArgKind as K;
+    use logweaver_marks::ArgKind as M;
+    match kind {
+        M::U64 => K::U64,
+        M::I64 => K::I64,
+        M::F64 => K::F64,
+        M::Bool => K::Bool,
+        M::Str => K::Str,
+        M::Bytes => K::Bytes,
+        M::Any => K::Any,
+    }
+}
+
+impl Sink for Writer {
+    fn callsite(&mut self, id: CallsiteId, callsite: &'static Callsite) {
+        if let Err(e) = self.write_callsite(id, callsite) {
+            self.fail(e, 0);
+        }
+    }
+
+    fn records(&mut self, thread: ThreadInfo<'_>, mut records: Records<'_>) {
+        if thread.dropped.get() != 0 {
+            let loss = logweaver_core::ThreadId::new(thread.id.get())
+                .ok_or(WriteError::Broken)
+                .and_then(|t| {
+                    self.push_loss(Loss::Thread {
+                        thread: t,
+                        dropped: thread.dropped,
+                    })
+                });
+            if let Err(e) = loss {
+                self.fail(e, 0);
+            }
+        }
+        self.write_records(&thread, &mut records);
+        if records.broken() {
+            self.fail(WriteError::Broken, 0);
+        }
+    }
+
+    fn gauge(&mut self, _at: Nanos<u64>, _name: &'static str, _value: i64) {
+        // TODO(CAP-6): a gauge's values as a series track of the run.
+    }
+
+    fn drained(&mut self) {
+        if let Err(e) = self.write_losses() {
+            self.fail(e, 0);
+        }
+        if let Err(e) = self.run.tick() {
+            self.fail(e.into(), 0);
+        }
+        let since = logweaver_marks::now().get().saturating_sub(self.sealed.get());
+        if since >= self.settings.seal_every.get().saturating_mul(1_000_000)
+            && let Err(e) = self.seal()
+        {
+            self.fail(e, 0);
+        }
+    }
+}

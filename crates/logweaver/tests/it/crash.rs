@@ -1,0 +1,173 @@
+//! What a crash of the process loses: a child writes into a project file and is killed (SIGKILL, no core dump).
+
+use std::io::{BufRead, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use eventfull_store::{LiveClock, LiveLog, ProjectFile, ProjectOptions, ReadMode, RunFile, RunOptions, RunReader};
+use exact_units::Millis;
+use logweaver::{Settings, Writer};
+use logweaver_marks::{Drain, Filter, Level, event, set_filter};
+
+use crate::common::{dimension, options, record};
+
+const ROLE: &str = "LOGWEAVER_TEST_CRASH_PROJECT";
+
+/// The live log's latency in the child, on a clock the parent moves.
+const LATENCY: Duration = Duration::from_secs(1);
+
+/// The child: writes into the project file `ROLE` names, as its stdin says, and answers each line.
+#[test]
+#[ignore = "the child of the crash test; does nothing when run alone"]
+fn writer_child() {
+    let Some(path) = std::env::var_os(ROLE) else { return };
+    set_filter(Filter::up_to(Level::Trace));
+    let live = Arc::new(AtomicU64::new(0));
+    let options = RunOptions {
+        live_log: Some(LiveLog {
+            latency: LATENCY,
+            clock: LiveClock::Manual(Arc::clone(&live)),
+        }),
+        ..options()
+    };
+    let run = RunFile::create(Path::new(&path), ProjectOptions::deterministic(), &record(), options).unwrap();
+    let settings = Settings {
+        seal_every: Millis::new(3_600_000),
+        ..Settings::default()
+    };
+    let mut writer = Writer::new(run, settings).unwrap();
+    writer.seal().unwrap();
+    let mut drain = Drain::new();
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "ready").unwrap();
+    for line in std::io::stdin().lock().lines() {
+        let line = line.unwrap();
+        match command(&line).unwrap() {
+            Command::Mark(marks) => {
+                for n in marks {
+                    event!("crash.mark", n: u64 = n);
+                }
+            }
+            Command::Drain => drain.drain(&mut writer),
+            Command::Seal => writer.seal().unwrap(),
+            Command::Later => {
+                let latency = u64::try_from(LATENCY.as_nanos()).unwrap();
+                live.fetch_add(latency.checked_mul(2).unwrap(), Ordering::Release);
+            }
+        }
+        writeln!(out, "done {line}").unwrap();
+    }
+}
+
+/// What the parent asks of the child.
+enum Command {
+    /// Marks an instant for each number.
+    Mark(std::ops::Range<u64>),
+    Drain,
+    Seal,
+    /// Moves the live log's clock past its latency: the next drain logs the open chunks.
+    Later,
+}
+
+fn command(line: &str) -> Option<Command> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    match words[..] {
+        ["mark", from, to] => Some(Command::Mark(from.parse().ok()?..to.parse().ok()?)),
+        ["drain"] => Some(Command::Drain),
+        ["seal"] => Some(Command::Seal),
+        ["later"] => Some(Command::Later),
+        _ => None,
+    }
+}
+
+type Lines = std::io::Lines<std::io::BufReader<std::process::ChildStdout>>;
+
+/// Runs this test binary's `writer_child` on `path`, without the build's environment.
+fn spawn_child(path: &Path) -> (Child, ChildStdin, Lines) {
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args([
+        "crash::writer_child",
+        "--exact",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1",
+    ]);
+    for (k, _) in std::env::vars_os() {
+        if k.to_str()
+            .is_some_and(|k| k.starts_with("CARGO") || k.starts_with("NEXTEST"))
+        {
+            cmd.env_remove(k);
+        }
+    }
+    cmd.env(ROLE, path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn().unwrap();
+    let stdin = child.stdin.take().unwrap();
+    let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    wait_for(&mut lines, "ready");
+    (child, stdin, lines)
+}
+
+fn wait_for(lines: &mut Lines, want: &str) {
+    loop {
+        let line = lines.next().unwrap().unwrap();
+        if line.ends_with(want) {
+            return;
+        }
+    }
+}
+
+fn send(stdin: &mut ChildStdin, lines: &mut Lines, line: &str) {
+    writeln!(stdin, "{line}").unwrap();
+    wait_for(lines, &format!("done {line}"));
+}
+
+/// Sealed records survive; drained ones survive past the sealed chunks once the live log wrote them, at the first
+/// drain past its latency; undrained ones are lost.
+#[test]
+fn a_killed_process_loses_only_its_undrained_records() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("crash.eventfull");
+    let (mut child, mut stdin, mut lines) = spawn_child(&path);
+    for line in [
+        "mark 0 5",
+        "drain",
+        "seal",
+        "mark 5 8",
+        "drain",
+        "later",
+        "drain",
+        "mark 8 10",
+    ] {
+        send(&mut stdin, &mut lines, line);
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    let state = ProjectFile::read_state(&path).unwrap();
+    let run = *state.runs.keys().next().unwrap();
+    let r = RunReader::open(&path, run, ReadMode::Prefix).unwrap();
+    let lanes: Vec<_> = r
+        .events
+        .tracks()
+        .filter(|(_, def)| def.is_some_and(|d| dimension(d, logweaver::tracks::THREAD).is_some()))
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(lanes.len(), 1, "the child's one lane");
+    let lane = *lanes.first().unwrap();
+    let sealed = r.events.items(lane, None).unwrap().items.len();
+    assert_eq!(sealed, 5, "the sealed records");
+    let logged = r.events.unsealed(lane).map_or(0, |(first, open)| {
+        assert_eq!(first, 5, "the log goes on where the sealed chunks end");
+        open.starts.len()
+    });
+    assert_eq!(
+        logged, 3,
+        "the drained records the live log wrote; the 2 not drained are lost"
+    );
+}

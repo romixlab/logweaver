@@ -79,13 +79,21 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Times are read from the CPU's time-stamp counter where it is invariant. A clock map, kept up to date off the hot path, maps them to the monotonic clock. Elsewhere the monotonic clock is read directly.
 - Deferred: the host monotonic clock in ns comes first. A TSC read costs about 7 ns against 23 ns, which matters only once a real trace shows it.
 
-### 📋 CAP-4 in-process-writer
-- The drained buffers go to a run of an eventfull store, on the marks crate, ww_tape and `eventfull_store`. Bytes handed to the system survive a crash of the process.
+### 🚧 CAP-4 in-process-writer
+- `logweaver::Writer`, a `logweaver_marks::Sink`, writes the drained buffers into a run of an eventfull store, in memory or in a project file. `Draining` runs it, or a `Drain` of the application's own.
 - The run's shape, which eventfull's trace panel reads:
-  - one events track per thread and depth, with `Ends::Spans` and the dimensions `thread` and `depth`;
-  - series tracks with a `group` dimension;
-  - callsite definitions as typed items;
-  - times in ns of the host's monotonic clock.
+  - one events track per thread and depth, with `Ends::Spans` and the dimensions `depth` and `thread`, a `MarkItem` per record;
+  - series tracks with a `group` dimension (CAP-10);
+  - callsite definitions as typed items (`CallsiteDef`), each once, on the track `logweaver.callsites`;
+  - what was lost as `Loss` items on the track `logweaver.losses`: per thread, the marks' totals and the writer's own;
+  - times in ns of the host's monotonic clock (key 0x4057), which lines up with live data on the host clock with no map;
+  - the marks' clock and its map to the host clock, read once at the start with an error bound;
+  - the API bundle of `logweaver_core`, so a reader decodes the run without logweaver's crates (`run_options`).
+- Limits are settings: `depth_max` and `lanes_max`; a record past them is counted lost. `seal_every` says how often chunks are sealed.
+- A crash of the process loses the records not drained, and those drained but neither sealed nor in the live log. A crash of the machine also loses what the system had not written.
+- Where: `crates/logweaver/src` (`writer.rs`, `tracks.rs` for the track definitions, `clock.rs` for the clocks and the map).
+- Tested: `crates/logweaver/tests/it/contract.rs` on a run in memory; `tests/it/crash.rs` kills a writing process with SIGKILL; `tests/it/losses.rs`.
+- Open: the bench of a record into the run (BENCH-1).
 
 ### 📋 CAP-5 ring-writer
 - The buffers go into a collector's ring (RING-1) instead: a crash loses nothing that was written.

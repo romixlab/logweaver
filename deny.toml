@@ -10,8 +10,32 @@ confidence-threshold = 0.9
 crate = "unicode-ident"
 allow = ["Unicode-3.0"]
 
+# yoke and zerofrom, under eventfull_store's borrowed reads, are of the Unicode project and under its licence
+[[licenses.exceptions]]
+crate = "yoke"
+allow = ["Unicode-3.0"]
+
+[[licenses.exceptions]]
+crate = "yoke-derive"
+allow = ["Unicode-3.0"]
+
+[[licenses.exceptions]]
+crate = "zerofrom"
+allow = ["Unicode-3.0"]
+
+[[licenses.exceptions]]
+crate = "zerofrom-derive"
+allow = ["Unicode-3.0"]
+
+[bans]
+skip = [
+    # zerocopy-derive, under ww_tape, is still on syn 2; the workspace's own proc macros are on syn 3.
+    { crate = "syn@2.0.119", reason = "zerocopy-derive under ww_tape requires it; goes with zerocopy's move to syn 3" },
+]
+
 [sources]
-# Sibling repos come by git (exact_units, shrink_wrap, wire_weaver and its ww_base); every other crate from crates.io.
+# Sibling repos come by git (exact_units, shrink_wrap, eventfull, ww_tape, wire_weaver and its ww_base); every other
+# crate from crates.io.
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = ["https://github.com/romixlab/exact_units", "https://github.com/romixlab/shrink_wrap", "https://github.com/vhrdtech/wire_weaver", "https://github.com/vhrdtech/ww_base"]
+allow-git = ["https://github.com/romixlab/exact_units", "https://github.com/romixlab/shrink_wrap", "https://github.com/vhrdtech/eventfull", "https://github.com/vhrdtech/ww_tape", "https://github.com/vhrdtech/wire_weaver", "https://github.com/vhrdtech/ww_base"]

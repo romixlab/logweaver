@@ -10,5 +10,33 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 
+[dependencies]
+# The run's record, its typed track definitions and its producer
+eventfull_core = { workspace = true, features = ["std"] }
+# The run the writer writes: in memory or in a project file
+eventfull_store = { workspace = true }
+# The host clock, the marks' clock and the map between them
+eventfull_time = { workspace = true, features = ["std"] }
+# Times in ns and ms, sizes in bytes, counts of records
+exact_units = { workspace = true, features = ["time", "counting", "information"] }
+# Callsite definitions, the records' payloads and the losses as saved data
+logweaver_core = { workspace = true, features = ["std"] }
+# What the writer drains: the threads' records, the callsites and the counts of what was lost
+logweaver_marks = { workspace = true }
+# The saved types' encoding into item payloads
+shrink_wrap = { workspace = true, features = ["std"] }
+# Track definitions: kinds, items, dimensions and keys
+ww_tape = { workspace = true, features = ["std"] }
+# The producer's version in the run record and the saved types' crate in their type references
+ww_version = { workspace = true, features = ["std"] }
+
+[target.'cfg(unix)'.dependencies]
+# The host's monotonic clock in ns, read as eventfull's live data reads it
+rustix = { workspace = true, features = ["time", "std"] }
+
+[dev-dependencies]
+# The project file a run is written into, in a scratch folder
+tempfile = { workspace = true }
+
 [lints]
 workspace = true

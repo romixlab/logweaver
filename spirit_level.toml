@@ -59,6 +59,10 @@ shrink_wrap = { git = "https://github.com/romixlab/shrink_wrap", role = "contrac
 wire_weaver_evolution = { git = "https://github.com/vhrdtech/wire_weaver", role = "contract" }
 ww_api = { git = "https://github.com/vhrdtech/wire_weaver", role = "contract" }
 ww_version = { git = "https://github.com/vhrdtech/ww_base", role = "contract" }
+eventfull_core = { git = "https://github.com/vhrdtech/eventfull", role = "contract" }
+eventfull_time = { git = "https://github.com/vhrdtech/eventfull", role = "contract" }
+ww_tape = { git = "https://github.com/vhrdtech/ww_tape", role = "contract" }
+eventfull_store = { git = "https://github.com/vhrdtech/eventfull", role = "capture" }
 
 [lints.core-crate-deps]
 level = "deny"
@@ -190,8 +194,9 @@ reason = "no finding left; a new one fails the run"
 [lints.dead-pub]
 level = "deny"
 reason = "no finding left; a new one fails the run"
-# The APIs of logweaver_marks and logweaver_tracing are for applications and eventfull, outside the workspace
-skip = ["logweaver_marks", "logweaver_tracing"]
+# The APIs of logweaver, logweaver_marks and logweaver_tracing are for applications and eventfull, outside the
+# workspace; logweaver's clock keys and track names are the trace panel's contract
+skip = ["logweaver", "logweaver_marks", "logweaver_tracing"]
 
 [lints.dev-debug-off]
 level = "deny"
@@ -304,6 +309,11 @@ reason = "no finding left; a new one fails the run"
 [lints.nested-locks]
 level = "deny"
 reason = "no finding left; a new one fails the run"
+
+[lints.no-sys-crates]
+level = "deny"
+reason = "no C in the build; the one build step allowed compiles nothing (AGENTS.md, Code conventions)"
+allow = ["cc"]
 
 [lints.orphan-pages]
 level = "deny"

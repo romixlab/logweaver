@@ -1,0 +1,13 @@
+//! The writer's tests: what a written run holds, as a reader sees it.
+//!
+//! The level, the callsites and the threads' buffers of the marks belong to the process: nextest runs each test in a
+//! process of its own. The modules are `cfg(test)`, so their helpers may unwrap as the tests do.
+
+#[cfg(test)]
+mod common;
+#[cfg(test)]
+mod contract;
+#[cfg(test)]
+mod crash;
+#[cfg(test)]
+mod losses;

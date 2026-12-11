@@ -76,6 +76,7 @@ CI (`.github/workflows/ci.yml`) runs `just lint` and `just test` on every push t
 - Library code never prints. No `todo!`, `unimplemented!` or commented-out code.
 - Every public item is documented; the first paragraph is one short sentence.
 - Every dependency comes from `[workspace.dependencies]`, with `default-features = false` and only the features in use. No `-sys` crate without a reason here.
+- One native build step is allowed: `cc` for blake3, under eventfull_store and ww_tape. They set blake3's `pure`, so it compiles nothing.
 
 ## Tests
 

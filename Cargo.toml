@@ -23,6 +23,7 @@ quote = { version = "1.0.47", default-features = false, features = ["proc-macro"
 syn = { version = "3.0.10", default-features = false, features = ["clone-impls", "full", "parsing", "printing", "proc-macro"] }
 # The compile-fail cases of the macros
 trybuild = { version = "1.0.127", default-features = false }
+tempfile = { version = "3", default-features = false }
 
 # A sibling repo by git, unpinned: Cargo.lock fixes the commit and `cargo update -p exact_units` moves it
 exact_units = { git = "https://github.com/romixlab/exact_units", default-features = false }
@@ -33,6 +34,15 @@ wire_weaver_evolution = { git = "https://github.com/vhrdtech/wire_weaver", defau
 # name them: a run carries them
 ww_api = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 ww_version = { git = "https://github.com/vhrdtech/ww_base", default-features = false }
+# The writer's run (CAP-4): eventfull's store, its contract and time types, and the ww_tape track definitions under them,
+# by git and unpinned as above. eventfull names ww_tape, ww_base and the sibling repos by these same URLs: one copy of
+# each crate in the build
+eventfull_core = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
+eventfull_store = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
+eventfull_time = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
+ww_tape = { git = "https://github.com/vhrdtech/ww_tape", default-features = false }
+# The host's monotonic clock read without std's opaque Instant (clock_gettime), the process's CPU ticks and page size
+rustix = { version = "1", default-features = false }
 
 # The tracing API: its subscriber trait and callsites; the macros only in tests and benches
 tracing = { version = "0.1.44", default-features = false }

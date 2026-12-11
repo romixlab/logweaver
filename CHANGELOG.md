@@ -8,6 +8,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Added
 
+- `logweaver::Writer`: drained marks into an eventfull run, a lane per thread and depth, with callsites and losses (CAP-4).
 - `CallsiteDef`: a call site's definition as saved data, on wire line w1, checked against each release's API snapshot (CORE-1).
 - `Record`: a mark as saved data; `Args` splits its tagged arguments without the definition (CORE-2).
 - Logging macros `error!` to `trace!`, `span!` and `event!` with typed fields, checked at compile time (CAP-1).
