@@ -133,30 +133,13 @@ impl Drain {
         thread::threads(&mut self.threads);
         for buf in &self.threads {
             let ended = buf.ended.load(Ordering::Acquire);
-            {
-                let mut buffer = lock(&buf.buffer);
-                if buffer.records.capacity() > self.spare.capacity() {
-                    self.spare.reserve_exact(buffer.records.capacity());
-                }
-                std::mem::swap(&mut buffer.records, &mut self.spare);
-                let over = &mut self.over;
-                buffer.credits.take_dropped(&mut |slot, records, bytes| {
-                    if over.len() <= slot {
-                        over.resize(slot.saturating_add(1), (0, 0));
-                    }
-                    if let Some((r, b)) = over.get_mut(slot) {
-                        *r = r.saturating_add(records);
-                        *b = b.saturating_add(bytes);
-                    }
-                });
-            }
+            let dropped = take(buf, &mut self.spare, &mut self.over, || ());
             self.callsites.clear();
             callsite::registered_since(self.callsites_seen, &mut self.callsites);
             self.callsites_seen = self.callsites_seen.saturating_add(self.callsites.len());
             for &(id, callsite) in &self.callsites {
                 sink.callsite(id, callsite);
             }
-            let dropped = Count::new(buf.dropped.swap(0, Ordering::Relaxed));
             if !self.spare.is_empty() || dropped.get() != 0 {
                 let info = ThreadInfo {
                     id: buf.id,
@@ -241,6 +224,37 @@ impl Drain {
     }
 }
 
+/// Takes the records of `buf` into `spare`, an empty buffer, and adds the records each target dropped over its budget
+/// to `over`; returns the records dropped on the full buffer taken.
+///
+/// The drops are read under the lock: those of the buffer taken, none of the next one's. `unlocked` runs once the
+/// lock is let go, where the thread may mark again; [`Drain::drain`] passes nothing.
+fn take(
+    buf: &ThreadBuf,
+    spare: &mut Vec<u8>,
+    over: &mut Vec<(u64, u64)>,
+    unlocked: impl FnOnce(),
+) -> Count<units::Record, u64> {
+    let mut buffer = lock(&buf.buffer);
+    if buffer.records.capacity() > spare.capacity() {
+        spare.reserve_exact(buffer.records.capacity());
+    }
+    std::mem::swap(&mut buffer.records, spare);
+    buffer.credits.take_dropped(&mut |slot, records, bytes| {
+        if over.len() <= slot {
+            over.resize(slot.saturating_add(1), (0, 0));
+        }
+        if let Some((r, b)) = over.get_mut(slot) {
+            *r = r.saturating_add(records);
+            *b = b.saturating_add(bytes);
+        }
+    });
+    let dropped = Count::new(buf.dropped.swap(0, Ordering::Relaxed));
+    drop(buffer);
+    unlocked();
+    dropped
+}
+
 /// A thread that drains every so often into a sink, until stopped.
 #[derive(Debug)]
 pub struct Draining<S> {
@@ -283,5 +297,75 @@ impl<S: Sink + Send + 'static> Draining<S> {
         // A full channel already holds a stop; a closed one means the thread ended.
         let _sent = self.stop.try_send(());
         self.thread.join()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicU64};
+
+    use super::take;
+    use crate::budget::Credits;
+    use crate::thread::{Buffer, ThreadBuf, ThreadId, drop_full, lock};
+
+    /// Bytes the buffers of these tests hold.
+    const HELD: usize = 8;
+
+    /// A thread's buffer, full of `fill`.
+    fn full(fill: u8) -> ThreadBuf {
+        let mut records = Vec::with_capacity(HELD);
+        records.resize(records.capacity(), fill);
+        ThreadBuf {
+            id: ThreadId::new(1).unwrap(),
+            name: "full".to_owned(),
+            buffer: Mutex::new(Buffer {
+                records,
+                credits: Credits::default(),
+            }),
+            dropped: AtomicU64::new(0),
+            ended: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+        }
+    }
+
+    #[test]
+    fn a_drop_is_taken_with_the_full_buffer_it_was_dropped_on() {
+        let buf = full(7);
+        let (mut spare, mut over) = (Vec::new(), Vec::new());
+        let mut with_full = None;
+        // The thread drops on its full buffer; a drain takes the buffer as soon as the thread lets it go.
+        drop_full(&buf, lock(&buf.buffer), || {
+            with_full = Some(take(&buf, &mut spare, &mut over, || ()).get());
+        });
+        assert_eq!(spare.len(), HELD, "the drain took the full buffer");
+        assert_eq!(with_full, Some(1), "and the drop with it");
+        spare.clear();
+        assert_eq!(
+            take(&buf, &mut spare, &mut over, || ()).get(),
+            0,
+            "none with the next buffer"
+        );
+    }
+
+    #[test]
+    fn a_drain_takes_no_drop_of_the_next_buffer() {
+        let buf = full(7);
+        let (mut spare, mut over) = (Vec::with_capacity(HELD), Vec::new());
+        // A drain takes the full buffer; as soon as it lets go, the thread fills the next one and drops on it.
+        let taken = take(&buf, &mut spare, &mut over, || {
+            let mut next = lock(&buf.buffer);
+            let room = next.records.capacity();
+            next.records.resize(room, 9);
+            drop_full(&buf, next, || ());
+        });
+        assert_eq!(spare, [7; HELD], "the drain took the first buffer");
+        assert_eq!(taken.get(), 0, "with no drop: none was dropped on it");
+        spare.clear();
+        assert_eq!(
+            take(&buf, &mut spare, &mut over, || ()).get(),
+            1,
+            "the next buffer's drop comes with it"
+        );
     }
 }
