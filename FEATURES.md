@@ -50,8 +50,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 📋 CORE-3 trace-ids
 - W3C trace context on spans: the trace id, the span's own id and its parent's, stored so that runs of different processes join by value. Uses wire_weaver's `ww_trace_context` types.
 
-### 📋 CORE-4 levels-and-targets
+### 🚧 CORE-4 levels-and-targets
 - Levels, targets and the filter that selects them at run time, the same for the macros and the `tracing` layer.
+- Where: `Level` in `crates/logweaver_core/src/level.rs`.
+- Open: targets, a filter per target, and `Level` as saved data (shrink_wrap) with CORE-1.
 
 ## CAP: capture in the application
 

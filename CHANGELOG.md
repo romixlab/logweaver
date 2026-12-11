@@ -9,3 +9,4 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 ### Added
 
 - The workspace: eight crates in layers, spirit_level checks, just recipes and CI (BUILD-1).
+- `Level` in `logweaver_core`, from error to trace (CORE-4).
