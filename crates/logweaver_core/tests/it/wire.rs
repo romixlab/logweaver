@@ -2,8 +2,9 @@
 
 use exact_units::{Bytes, Count, Nanos, Seq};
 use logweaver_core::{
-    ArgKind, BoostChange, BoostChangeOwned, BoostEnd, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef, FilterChange, FilterChangeOwned, FilterOrigin, Level,
-    Loss, MarkId, MarkItem, MarkItemOwned, MarkKind, Record, RecordOwned, ThreadId, Tick, Value, ValueKind,
+    ArgKind, BoostChange, BoostChangeOwned, BoostEnd, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef,
+    FilterChange, FilterChangeOwned, FilterOrigin, Level, Loss, MarkId, MarkItem, MarkItemOwned, MarkKind, Record,
+    RecordOwned, ThreadId, Tick, Value, ValueKind,
 };
 use shrink_wrap::prelude::*;
 
@@ -277,7 +278,11 @@ fn boost_changes_round_trip() {
     for change in changes {
         let mut buf = [0_u8; 64];
         let bytes = change.to_ww_bytes(&mut buf).unwrap();
-        assert_eq!(BoostChange::from_ww_bytes(bytes).unwrap(), change, "{change:?} reads back");
+        assert_eq!(
+            BoostChange::from_ww_bytes(bytes).unwrap(),
+            change,
+            "{change:?} reads back"
+        );
         let owned = BoostChangeOwned::from_ww_bytes_owned(bytes).unwrap();
         assert_eq!(
             matches!(owned, BoostChangeOwned::Start { .. }),
