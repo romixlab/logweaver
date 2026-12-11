@@ -7,7 +7,7 @@ use std::thread;
 use eventfull_store::MemoryBound;
 use exact_units::{Bytes, Count, units};
 use logweaver::Writer;
-use logweaver_marks::{Callsite, Drain, Filter, Level, counts, set_filter, set_thread_buffer, span};
+use logweaver_marks::{Callsite, Drain, Filter, Level, counts, set_filter, set_target_budget, set_thread_buffer, span};
 use logweaver_testkit::run::{memory_run, options};
 
 use logweaver_benchmarks::latency::{self, Latency};
@@ -45,6 +45,7 @@ fn three_deep() {
 /// writer seals every second, as by default; seals fall in the batches that reach one, the tail.
 pub fn into_run(settings: &Settings) -> io::Result<Option<IntoRun>> {
     set_filter(Filter::up_to(Level::Trace));
+    set_target_budget(None);
     set_thread_buffer(settings.thread_buffer);
     let settings = *settings;
     let measured = thread::spawn(move || measure(&settings))

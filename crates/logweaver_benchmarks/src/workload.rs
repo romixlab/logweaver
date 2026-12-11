@@ -6,7 +6,7 @@ use std::sync::Barrier;
 use std::thread;
 
 use exact_units::{Bytes, Count, Millis, units};
-use logweaver_marks::{Drain, Draining, Filter, Level, counts, set_filter, set_thread_buffer};
+use logweaver_marks::{Drain, Draining, Filter, Level, counts, set_filter, set_target_budget, set_thread_buffer};
 use logweaver_testkit::alloc::allocations;
 
 use crate::latency::{self, Latency, Picos};
@@ -55,6 +55,7 @@ impl Default for Settings {
 /// Each thread runs one untimed batch first, so its buffer and the callsite exist before timing starts.
 pub fn on(settings: &Settings, threads: NonZeroU32, mark: impl Fn() + Sync) -> std::io::Result<Option<Spans>> {
     set_filter(Filter::up_to(Level::Trace));
+    set_target_budget(None);
     set_thread_buffer(settings.thread_buffer);
     let dropped_before = counts().dropped;
     let draining = Draining::start(Tally::default(), settings.drain_every)?;
@@ -93,6 +94,7 @@ pub fn on(settings: &Settings, threads: NonZeroU32, mark: impl Fn() + Sync) -> s
 /// Runs on a thread of its own with the default buffer, whose allocations only this measurement makes.
 pub fn warm_frames(settings: &Settings, frame: fn(u64)) -> Option<Count<units::Item, u64>> {
     set_filter(Filter::up_to(Level::Trace));
+    set_target_budget(None);
     set_thread_buffer(logweaver_marks::THREAD_BUFFER_DEFAULT);
     let frames = settings.frames;
     thread::spawn(move || {
