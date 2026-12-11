@@ -39,6 +39,8 @@ Cargo workspace (`crates/*`), edition 2024, one shared version. The layers and w
 
 - A binary gets a thin crate of its own when it lands; its clap types go into a `*_args` crate.
 - The logging macros are `macro_rules!` wrappers in `logweaver_marks` over the proc macros of `logweaver_macros`; `logweaver_compile_fail` holds the calls they refuse (CAP-1).
+- eventfull's crates take `logweaver_marks` by git, and logweaver takes eventfull's. The workspace's `[patch."https://github.com/romixlab/logweaver"]` points that source at `crates/logweaver_marks`, so a build holds one marks crate (BUILD-2).
+- An application names logweaver and eventfull by the URLs the two repos use for each other (`https://github.com/...`). Another form, such as ssh, makes cargo build two copies, and the writer drains buffers no mark fills.
 - Design notes, open questions and review rounds stay out of this repo. A docs page explains a feature as it is.
 
 ## Design rules

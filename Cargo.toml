@@ -133,3 +133,8 @@ split-debuginfo = "unpacked"
 [profile.deploy]
 inherits = "release"
 incremental = true
+
+# eventfull's crates take logweaver_marks by git; this points that source at the crate here, so a build
+# holds one marks crate and the writer drains the buffers eventfull's marks fill (BUILD-2).
+[patch."https://github.com/romixlab/logweaver"]
+logweaver_marks = { path = "crates/logweaver_marks" }

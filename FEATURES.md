@@ -225,8 +225,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - The workspace, its crate map and layers, spirit_level at the big tier with the ai add-on, the just recipes and CI.
 - Where: `Cargo.toml`, `spirit_level.toml`, `justfile`, `.github/workflows/ci.yml`.
 
-### 📋 BUILD-2 cross-repo-patch
+### ✅ BUILD-2 cross-repo-patch
 - logweaver and eventfull depend on each other by git, crate by crate. logweaver's workspace patches `logweaver_marks` to its own path, and applications name both repos by the same URL form. Otherwise cargo builds two copies, and marks land in a buffer nobody drains.
+- Where: `[patch."https://github.com/romixlab/logweaver"]` in `Cargo.toml`; the URL form for applications in `AGENTS.md`, Layout.
 
 ## Dropped and superseded
 

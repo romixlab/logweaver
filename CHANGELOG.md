@@ -27,6 +27,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Changed
 
+- The workspace patches `logweaver_marks`' git source to its path, so eventfull and logweaver share one marks crate (BUILD-2).
 - `logweaver_core` moves from wire line w0 to w1.0: runs store its types, so changes follow the w1 rules (CORE-1).
 - `Level` is saved data now: shrink_wrap's wire form in 3 bits (CORE-4).
 - `logweaver_tracing` follows the marks' filter; a replace rebuilds `tracing`'s interest cache (CAP-8).
