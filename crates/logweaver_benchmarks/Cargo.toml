@@ -24,17 +24,24 @@ eventfull_store = { workspace = true }
 # The writer whose time a record the marks bench measures
 logweaver = { workspace = true }
 logweaver_tracing = { workspace = true }
-# The span and event macros the tracing bench measures
+# The span and event macros the tracing benches measure
 tracing = { workspace = true, features = ["std"] }
+# The Registry the layer form's bench stacks the marks' layer on
+tracing-subscriber = { workspace = true, features = ["registry", "std"] }
 
 # The cost limits of logweaver_marks (BENCH-1); a report on stdout, a failed limit fails the run
 [[bench]]
 name = "marks"
 harness = false
 
-# The cost limits of logweaver_tracing (BENCH-1); a report on stdout, a failed limit fails the run
+# The cost limits of logweaver_tracing's subscriber (BENCH-1); a report on stdout, a failed limit fails the run
 [[bench]]
 name = "tracing"
+harness = false
+
+# The same limits for logweaver_tracing's layer over a Registry (BENCH-1)
+[[bench]]
+name = "tracing_layer"
 harness = false
 
 [lints]

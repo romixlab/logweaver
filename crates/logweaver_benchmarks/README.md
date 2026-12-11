@@ -11,3 +11,5 @@ Each record a measurement makes must be handed on by the drain thread or dropped
 The benches turn the byte budgets per target off (`set_target_budget(None)`): they measure the cost of a record, and one target makes all of their records.
 
 `cargo bench -p logweaver_benchmarks --bench tracing` measures the same limits for `logweaver_tracing`: an `info_span!` entered and closed with the subscriber off, and on one thread and four at once.
+
+`cargo bench -p logweaver_benchmarks --bench tracing_layer` measures the same spans, frames, and allocations for the layer form of `logweaver_tracing`, on a Registry with the marks' layer alone. Its limits are the subscriber's.

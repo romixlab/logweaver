@@ -1,7 +1,7 @@
 //! Integration tests of `logweaver_tracing`: `tracing`'s spans and events recorded as marks and drained.
 //!
 //! The filter, the default subscriber, the callsites and the threads' buffers belong to the process: each test
-//! installs the subscriber and turns marks on itself, and nextest runs each test in a process of its own.
+//! installs the subscriber or the layer and turns marks on itself, and nextest runs each test in a process of its own.
 
 use logweaver_marks::Drain;
 use logweaver_marks::fakes::{Collect, Kept, Owned};
@@ -10,6 +10,7 @@ use logweaver_tracing::MarksSubscriber;
 
 mod events;
 mod filter;
+mod layer;
 mod spans;
 mod threads;
 mod warm;

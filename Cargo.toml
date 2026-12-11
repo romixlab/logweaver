@@ -57,6 +57,8 @@ tokio = { version = "1.54", default-features = false }
 # The tracing API: its subscriber trait and callsites; the macros only in tests and benches
 tracing = { version = "0.1.44", default-features = false }
 tracing-core = { version = "0.1.36", default-features = false }
+# The layer form of logweaver_tracing: the Registry's span ids and extensions, per-layer filters; fmt in tests
+tracing-subscriber = { version = "0.3.23", default-features = false }
 
 [workspace.lints.rust]
 # Unsafe code only in the crates spirit_level.toml's map marks unsafe; each sets unsafe_code = "deny" in its own [lints]

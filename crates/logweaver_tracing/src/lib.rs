@@ -1,8 +1,9 @@
-//! A `tracing` subscriber that records the spans and events of libraries as logweaver marks.
+//! A `tracing` subscriber and layer that record the spans and events of libraries as logweaver marks.
 //!
 //! Libraries such as `ww_tape` and `wire_weaver` report through `tracing`. [`MarksSubscriber`] records their spans and
 //! events into the same buffers per thread as `logweaver_marks`, so they sit beside the application's own marks on
-//! one timeline and leave through the same [`logweaver_marks::Drain`].
+//! one timeline and leave through the same [`logweaver_marks::Drain`]. [`layer`] records the same within a
+//! `tracing_subscriber` stack over a Registry, beside `fmt` and other layers.
 //!
 //! ```
 //! use logweaver_marks::{Filter, Level};
@@ -49,14 +50,32 @@
 //! the message of an event among them, are formatted into a buffer on the stack, at most [`TEXT_MAX`] bytes; a
 //! longer text is cut and counted ([`Counts::text_cut`]).
 //!
-//! # With other subscribers
+//! # With other layers
 //!
-//! The subscriber owns its span ids, so it does not stack with `tracing_subscriber`'s fmt layer or registry yet. A
-//! process uses it alone, or as the default of the threads that are traced.
+//! [`MarksSubscriber`] owns its span ids, so it does not stack with other subscribers: a process uses it alone, or
+//! as the default of the threads that are traced. [`layer`] gives the same recording as a `tracing_subscriber`
+//! layer over a Registry, which stacks with `fmt` and other layers:
+//!
+//! ```
+//! use tracing_subscriber::layer::SubscriberExt;
+//!
+//! let subscriber = tracing_subscriber::registry()
+//!     .with(tracing_subscriber::fmt::layer())
+//!     .with(logweaver_tracing::layer());
+//! tracing::subscriber::set_global_default(subscriber)?;
+//! # Ok::<(), tracing::subscriber::SetGlobalDefaultError>(())
+//! ```
+//!
+//! The layer's span ids are the Registry's, and each span's extensions hold the id of its state, kept as the
+//! subscriber keeps it. The marks' filter, the byte budgets per target and the level boosts apply as in the
+//! subscriber. The filter is the layer's own ([`MarksFilter`]): each layer of the stack sees what its own filter
+//! selects. The Registry costs a span more than the subscriber does, and its extensions allocate once per span the
+//! layer records; `cargo bench -p logweaver_benchmarks --bench tracing_layer` measures it.
 
 mod callsites;
 mod entered;
 mod ids;
+mod layer;
 mod recorder;
 mod slots;
 mod spans;
@@ -67,6 +86,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use exact_units::{Bytes, Count, units};
 
+pub use layer::{Marks, MarksFilter, MarksLayer, layer};
 pub use logweaver_marks::Level;
 pub use subscriber::MarksSubscriber;
 
