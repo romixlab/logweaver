@@ -5,14 +5,15 @@ use std::num::NonZeroU32;
 use std::sync::Barrier;
 use std::thread;
 
-use exact_units::{Bytes, Count, Millis, Nanos, units};
+use exact_units::{Bytes, Count, Millis, units};
 use logweaver_marks::{
-    ArgKind, Callsite, CallsiteId, Drain, Draining, Field, Level, Records, Sink, ThreadInfo, counts, instant,
-    set_level, set_thread_buffer, span,
+    ArgKind, Callsite, Drain, Draining, Field, Level, counts, instant, set_level, set_thread_buffer, span,
 };
 use logweaver_testkit::alloc::allocations;
 
-use crate::latency::{self, Latency, Picos};
+use logweaver_benchmarks::latency::{self, Latency, Picos};
+use logweaver_benchmarks::report::Spans;
+use logweaver_benchmarks::tally::Tally;
 
 static SPAN: Callsite = Callsite::span("bench.span");
 static FRAME: Callsite = Callsite::span("bench.frame").with_fields(&[Field::new("n", ArgKind::U64)]);
@@ -58,36 +59,6 @@ impl Default for Settings {
             frames: const { nonzero(1_000) },
         }
     }
-}
-
-/// Spans measured with marking on, and what became of their records.
-#[derive(Clone, Copy, Debug)]
-pub struct Spans {
-    /// The time of one span.
-    pub latency: Latency,
-    /// Spans made, the untimed first batch of each thread included.
-    pub made: Count<units::Record, u64>,
-    /// Records the drain thread handed on.
-    pub handed: Count<units::Record, u64>,
-    /// Records dropped on a full buffer while measuring.
-    pub dropped: Count<units::Record, u64>,
-}
-
-/// Counts the records it is handed, allocating nothing.
-#[derive(Default)]
-struct Tally {
-    records: u64,
-}
-
-impl Sink for Tally {
-    fn callsite(&mut self, _id: CallsiteId, _callsite: &'static Callsite) {}
-
-    fn records(&mut self, _thread: ThreadInfo<'_>, records: Records<'_>) {
-        let handed = u64::try_from(records.count()).unwrap_or(u64::MAX);
-        self.records = self.records.saturating_add(handed);
-    }
-
-    fn gauge(&mut self, _at: Nanos<u64>, _name: &'static str, _value: i64) {}
 }
 
 /// How a measured span is written: with a callsite static and `span()`, or with `span!`.

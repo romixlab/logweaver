@@ -10,10 +10,13 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 
-[dev-dependencies]
+[dependencies]
 # Per-call times in ps, buffer sizes in bytes, counts of records and allocations
 exact_units = { workspace = true, features = ["time", "counting", "information"] }
+# The sink that counts drained records
 logweaver_marks = { workspace = true }
+
+[dev-dependencies]
 logweaver_testkit = { workspace = true }
 
 # The cost limits of logweaver_marks (BENCH-1); a report on stdout, a failed limit fails the run
