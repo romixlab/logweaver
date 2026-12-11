@@ -395,8 +395,8 @@ dependencies = [
 
 [[package]]
 name = "eventfull_core"
-version = "0.90.0"
-source = "git+https://github.com/vhrdtech/eventfull#bcc755793aae4f11e8a186b3727fb7c59ffcd80d"
+version = "0.91.0"
+source = "git+https://github.com/vhrdtech/eventfull#028ff376c88afa299d13059ca25189c479937eec"
 dependencies = [
  "eventfull_time",
  "exact_units",
@@ -408,8 +408,8 @@ dependencies = [
 
 [[package]]
 name = "eventfull_store"
-version = "0.90.0"
-source = "git+https://github.com/vhrdtech/eventfull#bcc755793aae4f11e8a186b3727fb7c59ffcd80d"
+version = "0.91.0"
+source = "git+https://github.com/vhrdtech/eventfull#028ff376c88afa299d13059ca25189c479937eec"
 dependencies = [
  "blake3",
  "eventfull_core",
@@ -427,8 +427,8 @@ dependencies = [
 
 [[package]]
 name = "eventfull_time"
-version = "0.90.0"
-source = "git+https://github.com/vhrdtech/eventfull#bcc755793aae4f11e8a186b3727fb7c59ffcd80d"
+version = "0.91.0"
+source = "git+https://github.com/vhrdtech/eventfull#028ff376c88afa299d13059ca25189c479937eec"
 dependencies = [
  "exact_units",
  "shrink_wrap",
@@ -1005,7 +1005,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 [[package]]
 name = "shrink_wrap"
 version = "0.2.0"
-source = "git+https://github.com/romixlab/shrink_wrap#1e8468913abf2a2b5d5db18aa31eb1d13ebfa35a"
+source = "git+https://github.com/romixlab/shrink_wrap#dec8063b5f6c9182f9852fb69578e2e30d0b23e5"
 dependencies = [
  "either",
  "pastey",
@@ -1016,7 +1016,7 @@ dependencies = [
 [[package]]
 name = "shrink_wrap_derive"
 version = "0.2.0"
-source = "git+https://github.com/romixlab/shrink_wrap#1e8468913abf2a2b5d5db18aa31eb1d13ebfa35a"
+source = "git+https://github.com/romixlab/shrink_wrap#dec8063b5f6c9182f9852fb69578e2e30d0b23e5"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
