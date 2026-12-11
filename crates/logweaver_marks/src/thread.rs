@@ -152,9 +152,7 @@ pub(crate) fn push((target, end): (u16, Nanos<u64>), len: usize, write: impl FnO
         let Buffer { records, credits } = &mut *buffer;
         let room = records.capacity().saturating_sub(records.len());
         if len > room {
-            // Counted under the lock: the drain that takes this buffer takes its drops with it.
-            buf.dropped.fetch_add(1, Ordering::Relaxed);
-            drop(buffer);
+            drop_full(buf, buffer, || ());
             count_dropped();
             return true;
         }
@@ -169,6 +167,16 @@ pub(crate) fn push((target, end): (u16, Nanos<u64>), len: usize, write: impl FnO
     if !matches!(pushed, Ok(true)) {
         count_dropped();
     }
+}
+
+/// Drops a record that does not fit in `buffer`, the locked buffer of `buf`, and lets the buffer go.
+///
+/// The drop is counted under the lock, so the drain that takes this buffer takes its drops with it. `unlocked` runs
+/// once the lock is let go, where a drain may take it; [`push`] passes nothing.
+pub(crate) fn drop_full(buf: &ThreadBuf, buffer: MutexGuard<'_, Buffer>, unlocked: impl FnOnce()) {
+    buf.dropped.fetch_add(1, Ordering::Relaxed);
+    drop(buffer);
+    unlocked();
 }
 
 /// Copies the registered threads into `out`, letting go of those a drain released.

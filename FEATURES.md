@@ -75,7 +75,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### ✅ CAP-2 thread-buffers
 - Records go into a buffer of the calling thread: no shared lock on the hot path. The drain swaps a thread's buffer for a spare every 10 ms, so a warm drain allocates nothing. A full buffer drops records and counts them.
 - Where: `crates/logweaver_marks/src/thread.rs` (buffers, their size a setting: `set_thread_buffer`), `src/drain.rs` (`Drain`, `Draining`, `counts`).
-- Tested: `crates/logweaver_marks/tests/it/drain.rs`, `tests/it/warm.rs`; `cargo bench -p logweaver_benchmarks --bench marks` (BENCH-1).
+- Tested: `crates/logweaver_marks/tests/it/drain.rs`, `tests/it/warm.rs`; `src/drain.rs` unit tests place each drop with its buffer; `cargo bench -p logweaver_benchmarks --bench marks` (BENCH-1).
 
 ### 💡 CAP-3 tsc-clock
 - Times are read from the CPU's time-stamp counter where it is invariant. A clock map, kept up to date off the hot path, maps them to the monotonic clock. Elsewhere the monotonic clock is read directly.
