@@ -133,7 +133,7 @@ impl Drain {
         thread::threads(&mut self.threads);
         for buf in &self.threads {
             let ended = buf.ended.load(Ordering::Acquire);
-            {
+            let dropped = {
                 let mut buffer = lock(&buf.buffer);
                 if buffer.records.capacity() > self.spare.capacity() {
                     self.spare.reserve_exact(buffer.records.capacity());
@@ -149,14 +149,15 @@ impl Drain {
                         *b = b.saturating_add(bytes);
                     }
                 });
-            }
+                // Under the lock: the drops of the buffer taken, none of the next one's.
+                Count::new(buf.dropped.swap(0, Ordering::Relaxed))
+            };
             self.callsites.clear();
             callsite::registered_since(self.callsites_seen, &mut self.callsites);
             self.callsites_seen = self.callsites_seen.saturating_add(self.callsites.len());
             for &(id, callsite) in &self.callsites {
                 sink.callsite(id, callsite);
             }
-            let dropped = Count::new(buf.dropped.swap(0, Ordering::Relaxed));
             if !self.spare.is_empty() || dropped.get() != 0 {
                 let info = ThreadInfo {
                     id: buf.id,

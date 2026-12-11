@@ -90,7 +90,7 @@ pub(crate) struct ThreadBuf {
     pub(crate) name: String,
     /// Its records and grants.
     pub(crate) buffer: Mutex<Buffer>,
-    /// Records dropped on a full buffer since the last drain.
+    /// Records dropped on the full buffer since the last drain; changed and read only under the buffer's lock.
     pub(crate) dropped: AtomicU64,
     /// Set when the thread ended: no record is added after.
     pub(crate) ended: AtomicBool,
@@ -152,8 +152,9 @@ pub(crate) fn push((target, end): (u16, Nanos<u64>), len: usize, write: impl FnO
         let Buffer { records, credits } = &mut *buffer;
         let room = records.capacity().saturating_sub(records.len());
         if len > room {
-            drop(buffer);
+            // Counted under the lock: the drain that takes this buffer takes its drops with it.
             buf.dropped.fetch_add(1, Ordering::Relaxed);
+            drop(buffer);
             count_dropped();
             return true;
         }
