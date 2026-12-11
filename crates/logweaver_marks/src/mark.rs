@@ -67,15 +67,19 @@ struct Open {
     depth: u16,
     cause: Option<MarkId>,
     args: ArgBuf,
+    /// The boosts its thread had entered before it, when it entered more: set back as it ends.
+    boosts_before: Option<thread::Entered>,
 }
 
 impl Open {
-    /// Opens a mark of `callsite` on this thread; `None` while the filter does not select it, while the thread
-    /// holds a suppress guard, or once [`crate::CALLSITES_MAX`] callsites are registered.
+    /// Opens a mark of `callsite` on this thread; `None` while neither the filter nor a boost the thread is inside
+    /// selects it, while the thread holds a suppress guard, or once [`crate::CALLSITES_MAX`] callsites are
+    /// registered. A span (`enter`) that opens boosts enters them on the thread and is recorded.
     #[inline]
     fn new(callsite: &'static Callsite, enter: bool) -> Option<Self> {
-        match callsite.interest() {
-            Interest::On => {}
+        let interest = callsite.interest();
+        match interest {
+            Interest::On | Interest::Boosted => {}
             Interest::Off => return None,
             Interest::Lost => {
                 count_unregistered();
@@ -85,11 +89,17 @@ impl Open {
         if thread::suppressed() {
             return None;
         }
+        let (inside, opens) = callsite.boost_slots();
+        let opens = if enter { opens } else { 0 };
+        if interest == Interest::Boosted && opens == 0 && !thread::boosted(inside) {
+            return None;
+        }
         let Some((id, target)) = callsite.registered() else {
             count_unregistered();
             return None;
         };
         Some(Self {
+            boosts_before: (opens != 0).then(|| thread::enter_boosts(opens)),
             callsite: id,
             target,
             depth: thread::depth(enter),
@@ -300,6 +310,9 @@ fn open_span(callsite: &'static Callsite) -> Span {
 fn close_span(open: &Open) {
     let end = now();
     thread::leave(open.depth);
+    if let Some(before) = open.boosts_before {
+        thread::leave_boosts(before);
+    }
     open.record(end);
 }
 

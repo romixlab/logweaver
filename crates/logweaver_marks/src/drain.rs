@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use exact_units::{Bytes, Count, Millis, Nanos, units};
 
+use crate::boost::{self, BoostChange};
 use crate::budget::OverBudget;
 use crate::callsite::{self, Callsite, CallsiteId};
 use crate::clock::now;
@@ -80,6 +81,11 @@ pub trait Sink {
     /// thread; handed after the drain's records, once per target that lost any. A writer records it in the run. The
     /// default does nothing.
     fn over_budget(&mut self, _loss: OverBudget) {}
+
+    /// A boost's start or end since the last drain ([`crate::boost`]), handed after the filter's changes and before
+    /// the drain's records; the first drain hands the start of each boost in force. A writer records it in the run.
+    /// The default does nothing.
+    fn boost(&mut self, _change: &BoostChange) {}
 }
 
 /// Takes the records of every marking thread and hands them to a [`Sink`], with the callsites and gauges.
@@ -99,6 +105,9 @@ pub struct Drain {
     /// The number of the last filter change handed on; `None` before the first.
     filter_seen: Option<u64>,
     filter_changes: Vec<FilterChange>,
+    /// The number of the last boost change handed on; `None` before the first.
+    boost_seen: Option<u64>,
+    boost_changes: Vec<BoostChange>,
     /// Records and bytes each target slot dropped over its budget, gathered from the threads in this drain.
     over: Vec<(u64, u64)>,
 }
@@ -112,11 +121,14 @@ impl Drain {
         }
     }
 
-    /// Hands the filter's changes since the last drain to `sink`, then every thread's records, then the gauges,
-    /// then tells it the drain ended ([`Sink::drained`]); the calling thread's own marks are suppressed meanwhile.
+    /// Ends the boosts due ([`boost::end_boosts_due`]), hands the filter's and the boosts' changes since the last
+    /// drain to `sink`, then every thread's records, then the gauges, then tells it the drain ended
+    /// ([`Sink::drained`]); the calling thread's own marks are suppressed meanwhile.
     pub fn drain(&mut self, sink: &mut impl Sink) {
         let _quiet = suppress();
+        boost::end_boosts_due(now());
         self.filter_changes(sink);
+        self.boost_changes(sink);
         self.threads.clear();
         thread::threads(&mut self.threads);
         for buf in &self.threads {
@@ -185,6 +197,20 @@ impl Drain {
             self.filter_seen = Some(change.seq.get());
         }
         self.filter_changes.clear();
+    }
+
+    fn boost_changes(&mut self, sink: &mut impl Sink) {
+        let latest = boost::latest_change();
+        if self.boost_seen == Some(latest) {
+            return;
+        }
+        self.boost_changes.clear();
+        let latest = boost::changes_since(self.boost_seen, &mut self.boost_changes);
+        for change in &self.boost_changes {
+            sink.boost(change);
+        }
+        self.boost_seen = Some(latest);
+        self.boost_changes.clear();
     }
 
     fn over_budget(&mut self, sink: &mut impl Sink) {

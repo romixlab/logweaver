@@ -25,6 +25,8 @@ fn source_bundle_describes_the_saved_types() {
         "Loss",
         "FilterChange",
         "FilterOrigin",
+        "BoostChange",
+        "BoostEnd",
         "Record",
         "Level",
     ] {

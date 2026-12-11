@@ -11,6 +11,8 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
+# A boost's lasting and number, as the API carries them; the generated server names the crate
+exact_units = { workspace = true, features = ["std", "counting", "time", "shrink_wrap"] }
 logweaver_marks = { workspace = true }
 logweaver_remote_api = { workspace = true }
 # The generated server's runtime

@@ -86,6 +86,13 @@ level = "allow"
 reason = "applications take logweaver's libraries as dependencies; a workspace-hack crate would push its feature union into their builds"
 expires = "2027-06-30"
 
+[[exceptions]]
+lint = "pub-surface"
+crates = ["logweaver_marks"]
+max-per-kloc = 64
+reason = "the macros' expansion names callsite and argument items; past 2000 lines at 64 per 1000 already, the trim is FEATURES BUILD-3"
+expires = "2027-06-30"
+
 [lints.abbreviation-first-use]
 level = "deny"
 reason = "common abbreviations and names stand plain; any other is written out where it is first used"

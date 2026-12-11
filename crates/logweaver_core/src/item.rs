@@ -1,6 +1,6 @@
 //! A run's items: a record on its thread's track at its depth, and what the capture lost.
 
-use exact_units::{Bytes, Count, Seq, units};
+use exact_units::{Bytes, Count, Nanos, Seq, units};
 use shrink_wrap::prelude::*;
 
 use crate::{CallsiteId, MarkId, Record, ThreadId, Tick};
@@ -114,4 +114,52 @@ pub enum FilterOrigin {
     Remote,
     /// An origin the writer did not know.
     Other,
+}
+
+/// A level boost put in force or ended, as an instant of the run's boost track at the time it changed.
+///
+/// A boost raises the filter for a time: everywhere, or inside the spans of one name and their children, on the
+/// thread that opened each. While it is in force, a target's level is the finer of the filter's and the boost's. The
+/// first changes a run holds are the boosts in force at the writer's first drain, so their numbers may be past 1.
+#[derive_shrink_wrap(owned(feature = "std"), derive(Clone, Debug, PartialEq, Eq), ww_repr = u4)]
+pub enum BoostChange<'i> {
+    /// A boost put in force; its number names it in its end.
+    Start {
+        /// Its number in the process, from 1, counted with the ends: a gap means changes the capture lost.
+        seq: Seq<units::Event, u64>,
+        /// The raise, as directives that parse back to it: `ww_tape::read=trace`.
+        filter: &'i str,
+        /// The name of the spans it is in force inside; empty when it is in force everywhere.
+        span: &'i str,
+        /// How long it is in force from this change on, unless ended before.
+        lasting: Nanos<u64>,
+        /// Who put it in force.
+        origin: FilterOrigin,
+    },
+    /// A boost ended: the filter without it is in force again.
+    End {
+        /// Its number in the process, counted with the starts.
+        seq: Seq<units::Event, u64>,
+        /// The number of the boost's start.
+        boost: Seq<units::Event, u64>,
+        /// Why it ended.
+        why: BoostEnd,
+    },
+}
+
+/// Why a boost ended.
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Clone, Copy, Debug, PartialEq, Eq),
+    ww_repr = u4
+)]
+pub enum BoostEnd {
+    /// Its time ran out.
+    Lapsed,
+    /// A call ended it before its time: in the process, or from outside it.
+    Ended {
+        /// Who ended it.
+        origin: FilterOrigin,
+    },
 }

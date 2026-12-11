@@ -2,7 +2,9 @@
 
 use exact_units::{Count, Nanos, units};
 
-use crate::{Callsite, CallsiteId, FilterChange, MarkId, OverBudget, Records, Sink, ThreadId, ThreadInfo, Value};
+use crate::{
+    BoostChange, Callsite, CallsiteId, FilterChange, MarkId, OverBudget, Records, Sink, ThreadId, ThreadInfo, Value,
+};
 
 /// An argument's value, copied out of the drain.
 #[derive(Clone, Debug, PartialEq)]
@@ -70,6 +72,8 @@ pub struct Collect {
     pub filters: Vec<FilterChange>,
     /// What targets lost past their budgets, in the order handed.
     pub over_budget: Vec<OverBudget>,
+    /// The boosts' starts and ends, in the order handed.
+    pub boosts: Vec<BoostChange>,
     /// Hand-overs whose records did not all read back.
     pub broken: usize,
     /// Each callsite handed or record taken, in order: `Ok` a callsite, `Err` a record's callsite.
@@ -135,5 +139,9 @@ impl Sink for Collect {
 
     fn over_budget(&mut self, loss: OverBudget) {
         self.over_budget.push(loss);
+    }
+
+    fn boost(&mut self, change: &BoostChange) {
+        self.boosts.push(change.clone());
     }
 }

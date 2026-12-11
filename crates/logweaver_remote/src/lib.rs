@@ -1,22 +1,27 @@
 //! The filter of logweaver's marks served as a WireWeaver resource ([`logweaver_remote_api`]): tools and agents read
-//! and replace it from outside the process.
+//! and replace it from outside the process, and raise it for a while with boosts that end by themselves.
 //!
 //! # Who may call it
 //!
 //! The resource opens no socket itself: the listener the application serves it on decides who reaches it. Anyone
-//! who reaches it can raise every target to `trace`. The run then holds more data, field values included, until
-//! redaction (CAP-7) lands. It also holds more volume, until target budgets (CAP-16) land.
+//! who reaches it can raise every target to `trace`, by a replace or a boost. The run then holds more data, field
+//! values included, until redaction (CAP-7) lands. Target budgets (CAP-16) cap its volume per target.
 //!
 //! Serve it only on a link the application already trusts, such as a local socket or an authenticated connection.
 
-use logweaver_marks::{Filter, FilterError, FilterOrigin, set_filter_from};
-use logweaver_remote_api::{FILTER_TEXT_MAX, FilterRefused, LogFilter};
+use exact_units::prefix::Milli;
+use exact_units::{Millis, Nanos, Rounding, Seq};
+use logweaver_marks::{ActiveBoost, Boost, BoostError, BoostId, Filter, FilterError, FilterOrigin, set_filter_from};
+use logweaver_remote_api::{
+    BOOSTS_MAX, BoostNumber, BoostRefused, BoostShownOwned, FILTER_TEXT_MAX, FilterRefused, LogFilter, SPAN_NAME_MAX,
+};
 use wire_weaver::CallContext;
 use wire_weaver::call::{CallError, Error};
 use wire_weaver::prelude::MaxLen;
 use wire_weaver_server::{Backend, Connection, Pumps, Serves};
 
-/// The marks' filter of this process behind [`LogFilter`]: a replace is recorded as [`FilterOrigin::Remote`].
+/// The marks' filter of this process behind [`LogFilter`]: a replace, a boost and its early end are recorded as
+/// [`FilterOrigin::Remote`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MarksFilter;
 
@@ -32,6 +37,60 @@ impl LogFilter for MarksFilter {
     ) -> impl Future<Output = Result<FilterTextOwned, CallError<FilterRefused>>> {
         std::future::ready(replace(&directives))
     }
+
+    fn boost(
+        &self,
+        _cx: &CallContext,
+        directives: FilterTextOwned,
+        span: MaxLen<String, SPAN_NAME_MAX>,
+        lasting: Millis<u32>,
+    ) -> impl Future<Output = Result<BoostNumber, CallError<BoostRefused>>> {
+        std::future::ready(start_boost(&directives, &span, lasting).map_err(CallError::Api))
+    }
+
+    fn end_boost(&self, _cx: &CallContext, boost: BoostNumber) -> impl Future<Output = Result<bool, Error>> {
+        let ended = BoostId::new(boost.get()).is_some_and(|id| logweaver_marks::end_boost(id, FilterOrigin::Remote));
+        std::future::ready(Ok(ended))
+    }
+
+    fn boosts(
+        &self,
+        _cx: &CallContext,
+    ) -> impl Future<Output = Result<MaxLen<Vec<BoostShownOwned>, BOOSTS_MAX>, Error>> {
+        let now = logweaver_marks::now();
+        let shown: Result<Vec<_>, _> = logweaver_marks::boosts().iter().map(|b| boost_shown(b, now)).collect();
+        std::future::ready(shown.and_then(MaxLen::new).map_err(Error::internal))
+    }
+}
+
+/// Puts the boost of `directives` in force for `lasting`, inside the spans named `span` unless it is empty, recorded
+/// as [`FilterOrigin::Remote`].
+fn start_boost(directives: &str, span: &str, lasting: Millis<u32>) -> Result<BoostNumber, BoostRefused> {
+    let filter = Filter::parse(directives).map_err(|error| BoostRefused::Filter(refused(&error)))?;
+    let lasting = Millis::new(u64::from(lasting.get()));
+    let boost = if span.is_empty() {
+        Boost::everywhere(filter, lasting)
+    } else {
+        Boost::in_spans(span, filter, lasting)
+    };
+    let id = logweaver_marks::boost_from(boost, FilterOrigin::Remote).map_err(|error| match error {
+        BoostError::TooMany => BoostRefused::TooMany,
+        BoostError::Lasting => BoostRefused::Lasting,
+        BoostError::Span => BoostRefused::Span,
+    })?;
+    Ok(Seq::new(id.get()))
+}
+
+/// `boost` as [`LogFilter::boosts`] shows it at `now`, a time of the marks' clock.
+fn boost_shown(boost: &ActiveBoost, now: Nanos<u64>) -> Result<BoostShownOwned, wire_weaver::shrink_wrap::Error> {
+    let millis = |ns: u64| Nanos::new(ns).to_saturating::<Milli, u32>(Rounding::Truncate);
+    Ok(BoostShownOwned {
+        boost: Seq::new(boost.id.get()),
+        directives: MaxLen::new(boost.filter.to_string())?,
+        span: MaxLen::new(boost.span.as_deref().unwrap_or_default().to_owned())?,
+        lasting: millis(boost.until.get().saturating_sub(boost.since.get())),
+        left: millis(boost.until.get().saturating_sub(now.get())),
+    })
 }
 
 /// Puts the filter of `directives` in force, recorded as [`FilterOrigin::Remote`], and returns its text.
@@ -120,5 +179,18 @@ mod tests {
     #[test]
     fn the_apis_limit_is_the_marks_limit() {
         assert_eq!(FILTER_TEXT_MAX, usize::from(logweaver_marks::FILTER_TEXT_MAX.get()));
+        assert_eq!(BOOSTS_MAX, logweaver_marks::BOOSTS_MAX);
+    }
+
+    #[test]
+    fn a_span_name_the_api_carries_fits_the_marks() {
+        let name = "s".repeat(SPAN_NAME_MAX);
+        let boost = start_boost("a", &name, Millis::new(1)).unwrap();
+        assert!(logweaver_marks::end_boost(
+            BoostId::new(boost.get()).unwrap(),
+            FilterOrigin::Call
+        ));
+        let longer = "s".repeat(SPAN_NAME_MAX + 1);
+        assert_eq!(start_boost("a", &longer, Millis::new(1)), Err(BoostRefused::Span));
     }
 }

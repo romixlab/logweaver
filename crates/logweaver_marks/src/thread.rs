@@ -10,6 +10,7 @@ use exact_units::{Bytes, Count, Seq, units};
 use exact_units::Nanos;
 
 use crate::THREAD_BUFFER_DEFAULT;
+use crate::boost::{BOOSTS_MAX, SLOT_BOOST};
 use crate::budget::Credits;
 use crate::drain::count_dropped;
 
@@ -184,12 +185,23 @@ struct State {
     seq: Cell<Seq<units::Event, u64>>,
     /// Suppress guards held.
     suppressed: Cell<u32>,
+    /// The slots of the boosts inside spans that spans open on the thread entered.
+    boosted: Cell<u16>,
+    /// The boost each slot held when a span entered it: one that ended since, its slot taken by another, is not
+    /// the thread's.
+    entered: [Cell<u64>; BOOSTS_MAX],
 }
 
 // spirit-level: allow(thread-local-state) the calling thread's own marking state: the span guards, marks and suppress guards of that thread change it, nothing else reads it
 thread_local! {
     static STATE: State = const {
-        State { depth: Cell::new(0), seq: Cell::new(Seq::new(0)), suppressed: Cell::new(0) }
+        State {
+            depth: Cell::new(0),
+            seq: Cell::new(Seq::new(0)),
+            suppressed: Cell::new(0),
+            boosted: Cell::new(0),
+            entered: [const { Cell::new(0) }; BOOSTS_MAX],
+        }
     };
 }
 
@@ -237,4 +249,62 @@ pub(crate) fn suppress(hold: bool) {
             held.saturating_sub(1)
         });
     });
+}
+
+/// What a span that enters boosts sets back as it ends ([`leave_boosts`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Entered {
+    /// The slots entered before it.
+    before: u16,
+    /// Slots of `before` it entered again: their boost had ended and another took the slot.
+    stale: u16,
+}
+
+/// Enters the boosts of slots `opens` on the calling thread, as a span that opens them starts.
+pub(crate) fn enter_boosts(opens: u16) -> Entered {
+    STATE.with(|s| {
+        let before = s.boosted.get();
+        let mut stale = 0;
+        for (slot, (entered, boost)) in s.entered.iter().zip(&SLOT_BOOST).enumerate() {
+            let bit = 1 << slot;
+            if opens & bit == 0 {
+                continue;
+            }
+            let current = boost.load(Ordering::Relaxed);
+            if before & bit != 0 && entered.get() != current {
+                stale |= bit;
+            }
+            entered.set(current);
+        }
+        s.boosted.set(before | opens);
+        Entered { before, stale }
+    })
+}
+
+/// Sets the slots the calling thread entered back to those before `entered`, as the span that entered more ends.
+/// An outer span's slot entered again stays out of the boost that took the slot since.
+pub(crate) fn leave_boosts(entered: Entered) {
+    STATE.with(|s| {
+        for (slot, held) in s.entered.iter().enumerate() {
+            if entered.stale & 1 << slot != 0 {
+                held.set(0);
+            }
+        }
+        s.boosted.set(entered.before);
+    });
+}
+
+/// Whether the calling thread is inside a span of a boost of slots `inside` that is still in force.
+pub(crate) fn boosted(inside: u16) -> bool {
+    STATE.with(|s| {
+        let slots = s.boosted.get() & inside;
+        slots != 0
+            && s.entered
+                .iter()
+                .zip(&SLOT_BOOST)
+                .enumerate()
+                .any(|(slot, (entered, boost))| {
+                    slots & 1 << slot != 0 && entered.get() != 0 && entered.get() == boost.load(Ordering::Relaxed)
+                })
+    })
 }

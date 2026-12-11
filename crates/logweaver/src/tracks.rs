@@ -18,6 +18,8 @@ pub const CALLSITES: &str = "logweaver.callsites";
 pub const LOSSES: &str = "logweaver.losses";
 /// The label of the track of the filter's replaces.
 pub const FILTERS: &str = "logweaver.filters";
+/// The label of the track of the level boosts' starts and ends.
+pub const BOOSTS: &str = "logweaver.boosts";
 /// The dimension naming a lane's thread.
 pub const THREAD: &str = "thread";
 /// The dimension naming a lane's depth: how many spans of its thread were open around its records.

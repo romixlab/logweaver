@@ -702,6 +702,7 @@ version = "0.3.0"
 name = "logweaver_remote"
 version = "0.3.0"
 dependencies = [
+ "exact_units",
  "logweaver_marks",
  "logweaver_remote_api",
  "tokio",
@@ -716,6 +717,7 @@ dependencies = [
 name = "logweaver_remote_api"
 version = "0.3.0"
 dependencies = [
+ "exact_units",
  "logweaver_testkit",
  "wire_weaver",
  "ww_api",

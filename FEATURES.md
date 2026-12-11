@@ -159,9 +159,18 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_marks/src/budget.rs`, spent in `src/thread.rs`, handed in `src/drain.rs`; `Loss::Target` in `crates/logweaver_core/src/item.rs`, written in `crates/logweaver/src/writer.rs`.
 - Tested: `crates/logweaver_marks/tests/it/budget.rs` and the unit tests of `budget.rs`: a flood loses past the budget, other targets and threads stay whole. `crates/logweaver/tests/it/losses.rs` finds the drops in the run.
 
-### 📋 CAP-17 level-boosts
-- A raise of the filter that ends by itself: for a target and a time, such as `ww_tape::read=trace` for 30 s. Or inside one span and its children, on the thread that opened it.
-- The filter in force before comes back when the boost ends; a boost is set by the same routes as CAP-15.
+### ✅ CAP-17 level-boosts
+- A raise of the filter that ends by itself: for a target and a time, such as `ww_tape::read=trace` for 30 s. Or inside each span of one name and its children, on the thread that opened it; the span itself is recorded.
+- The filter in force before comes back when the boost ends, also over a replace made meanwhile. At most `BOOSTS_MAX` (16) at once, each for at most `BOOST_LASTING_MAX` (1 h).
+- Routes, as CAP-15's: a call in the process (`boost`, `boost_from`, `end_boost`); the WireWeaver resource (`boost`, `end_boost` and `boosts` calls, recorded as `FilterOrigin::Remote`). The collector's route comes with CAP-15's (RING-1).
+- A drain ends the boosts due at its start. A span boost keeps its slot in each callsite's masks: a mark off and in no boost's raise stays one load and one branch.
+- Each start and end is a record of the run: kept as a `BoostChange`, handed to the sink (`Sink::boost`), saved as `logweaver_core::BoostChange` (wire w1.1) on the track `logweaver.boosts`. The boosts in force at the writer's first drain come first.
+- Where: `crates/logweaver_marks/src/boost.rs` with the masks in `src/filter.rs`, `src/callsite.rs`, `src/thread.rs`; `write_boost` in `crates/logweaver/src/writer.rs`; the calls in `crates/logweaver_remote_api` and `crates/logweaver_remote`.
+- Tested: `crates/logweaver_marks/tests/it/boost.rs` (ends driven by `end_boosts_due` at chosen times, spans on their thread only, nesting, a gap past the max); `crates/logweaver/tests/it/boosts.rs`; `crates/logweaver_remote/tests/it/served.rs`; `crates/logweaver_core/tests/it/wire.rs`.
+
+### 📋 CAP-18 tracing-span-boosts
+- A boost inside spans does not reach `tracing`'s spans and events through the bridge: the subscriber asks `selects`, which knows only the boosts everywhere. A boost everywhere reaches them (the replace hook rebuilds `tracing`'s interest cache).
+- Where: `crates/logweaver_tracing/src/subscriber.rs`.
 
 ## RING: application to collector
 
@@ -265,6 +274,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### ✅ BUILD-2 cross-repo-patch
 - logweaver and eventfull depend on each other by git, crate by crate. logweaver's workspace patches `logweaver_marks` to its own path, and applications name both repos by the same URL form. Otherwise cargo builds two copies, and marks land in a buffer nobody drains.
 - Where: `[patch."https://github.com/romixlab/logweaver"]` in `Cargo.toml`; the URL form for applications in `AGENTS.md`, Layout.
+
+### 📋 BUILD-3 marks-surface
+- `logweaver_marks` offers 64 public items per 1000 code lines, past spirit_level's 50; an exception holds it there until 2027-06-30. Move what only the macros' expansion names behind one hidden module, or out of the crate.
+- Where: `[[exceptions]]` of `pub-surface` in `spirit_level.toml`.
 
 ## Dropped and superseded
 
