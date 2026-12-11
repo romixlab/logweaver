@@ -9,4 +9,6 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 ### Added
 
 - The workspace: eight crates in layers, spirit_level checks, just recipes and CI (BUILD-1).
+- `logweaver_marks`: callsite statics, span guards, instants, gauges, cause links and a suppress guard (CAP-9).
+- Buffers per thread with a swap-out drain; a full buffer drops records and counts them (CAP-2).
 - `Level` in `logweaver_core`, from error to trace (CORE-4).

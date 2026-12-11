@@ -3,6 +3,11 @@
 version = 4
 
 [[package]]
+name = "exact_units"
+version = "0.1.1"
+source = "git+https://github.com/romixlab/exact_units#cf60c926ebec7c6c5358a04e8da05a19546667f5"
+
+[[package]]
 name = "logweaver"
 version = "0.1.0"
 
@@ -19,6 +24,16 @@ name = "logweaver_core"
 version = "0.1.0"
 
 [[package]]
+name = "logweaver_marks"
+version = "0.1.0"
+dependencies = [
+ "exact_units",
+ "logweaver_core",
+ "logweaver_marks",
+ "logweaver_testkit",
+]
+
+[[package]]
 name = "logweaver_query"
 version = "0.1.0"
 
@@ -29,6 +44,9 @@ version = "0.1.0"
 [[package]]
 name = "logweaver_testkit"
 version = "0.1.0"
+dependencies = [
+ "exact_units",
+]
 
 [[package]]
 name = "logweaver_tracing"

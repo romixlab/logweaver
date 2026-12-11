@@ -6,5 +6,7 @@ allow = ["Apache-2.0", "MIT"]
 confidence-threshold = 0.9
 
 [sources]
+# Sibling repos come by git (exact_units); every other crate from crates.io.
 unknown-registry = "deny"
 unknown-git = "deny"
+allow-git = ["https://github.com/romixlab/exact_units"]

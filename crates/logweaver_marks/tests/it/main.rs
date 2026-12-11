@@ -1,0 +1,13 @@
+//! Integration tests of `logweaver_marks`: marks made, drained and handed to a sink.
+//!
+//! The level, the callsites and the threads' buffers belong to the process: each test turns marks on itself, and
+//! nextest runs each test in a process of its own.
+
+use logweaver_testkit::alloc::Counting;
+
+mod drain;
+mod marks;
+mod warm;
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;

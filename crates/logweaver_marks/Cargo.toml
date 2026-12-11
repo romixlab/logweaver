@@ -1,0 +1,27 @@
+[package]
+name = "logweaver_marks"
+description = "The hot path of logweaver: callsite statics, span guards and instants, buffers per thread and their drain"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+# Times in ns, buffer sizes in bytes and counts of records as typed numbers
+exact_units = { workspace = true, features = ["time", "counting", "information"] }
+logweaver_core = { workspace = true }
+
+[dev-dependencies]
+logweaver_marks = { workspace = true, features = ["fakes"] }
+logweaver_testkit = { workspace = true }
+
+[features]
+# A sink that keeps what it is handed, for tests
+fakes = []
+
+[lints]
+workspace = true

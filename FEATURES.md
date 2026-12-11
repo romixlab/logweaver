@@ -30,29 +30,31 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 | Crate | Role |
 |---|---|
 | `logweaver_core` | The contract: callsite definitions, levels, records, trace ids. No I/O, no_std. |
-| `logweaver_marks` (planned) | The hot path: callsite statics, span guards, instants, buffers per thread, the drain. Std only; no ww_tape, no eventfull. |
+| `logweaver_marks` | The hot path: callsite statics, span guards, instants, buffers per thread, the drain. Std only; no ww_tape, no eventfull. |
 | `logweaver_ring` | The shared-memory ring between an application and its collector. |
 | `logweaver` | What an application links: macros, call sites, buffers per thread, writers. |
 | `logweaver_tracing` | A `tracing` layer: libraries' events and spans as logweaver records. |
 | `logweaver_collector` | The collector: rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
 | `logweaver_query` | Queries over runs for people and agents. |
-| `logweaver_testkit` | Tests only: a fixed clock, fake sinks, run builders. |
+| `logweaver_testkit` | Tests only: an allocator that counts each thread's allocations; later a fixed clock and run builders. |
 | `logweaver_benchmarks` | Per-call latency, measured as Quill's logger benchmarks do. |
 
 ## CORE: the contract
 
 ### 📋 CORE-1 callsite-definition
 - A call site's definition: level, target, file and line, message template, field names and their shrink_wrap types. Saved data on wire_weaver's evolution rules, with an API snapshot.
+- Open: its shape follows `logweaver_marks::Callsite` (name, kind, level, target, file, line, message, fields of an `ArgKind`); the writer (CAP-4) converts one into the other.
 
 ### 📋 CORE-2 record-shape
 - A record: the call site's id, a time in ticks of the run's clock, the encoded arguments. The id is the call site's static, numbered without a lookup.
+- Open: its shape follows a mark of `logweaver_marks` (callsite, start, end, thread and number, depth, cause, arguments that carry their own tags).
 
 ### 📋 CORE-3 trace-ids
 - W3C trace context on spans: the trace id, the span's own id and its parent's, stored so that runs of different processes join by value. Uses wire_weaver's `ww_trace_context` types.
 
 ### 🚧 CORE-4 levels-and-targets
 - Levels, targets and the filter that selects them at run time, the same for the macros and the `tracing` layer.
-- Where: `Level` in `crates/logweaver_core/src/level.rs`.
+- Where: `Level` in `crates/logweaver_core/src/level.rs`; `logweaver_marks` filters by one level set at run time.
 - Open: targets, a filter per target, and `Level` as saved data (shrink_wrap) with CORE-1.
 
 ## CAP: capture in the application
@@ -60,9 +62,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 📋 CAP-1 logging-macros
 - `error!` to `trace!`, `span!` and `event!` with named typed fields, on the marks crate's callsite statics (CAP-9). Each call site is a static; its first hit registers the definition, later hits cost one atomic load. They live in a proc-macro crate `logweaver_macros`, which lands with its first macro and a compile-fail test crate.
 
-### 📋 CAP-2 thread-buffers
+### ✅ CAP-2 thread-buffers
 - Records go into a buffer of the calling thread: no shared lock on the hot path. The drain swaps a thread's buffer for a spare every 10 ms, so a warm drain allocates nothing. A full buffer drops records and counts them.
-- Where: `logweaver_marks` (CAP-9).
+- Where: `crates/logweaver_marks/src/thread.rs` (buffers, their size a setting: `set_thread_buffer`), `src/drain.rs` (`Drain`, `Draining`, `counts`).
+- Tested: `crates/logweaver_marks/tests/it/drain.rs`, `tests/it/warm.rs`; `cargo bench -p logweaver_benchmarks --bench marks` (BENCH-1).
 
 ### 💡 CAP-3 tsc-clock
 - Times are read from the CPU's time-stamp counter where it is invariant. A clock map, kept up to date off the hot path, maps them to the monotonic clock. Elsewhere the monotonic clock is read directly.
@@ -89,10 +92,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - `logweaver_tracing`: a `tracing` layer on the marks crate, mapping each callsite's metadata to a definition and its fields to typed arguments.
 - It answers `Interest::never` while off and rebuilds the interest cache when switched on. Span ids come from blocks per thread, not one global counter.
 
-### 📋 CAP-9 marks-crate
-- `logweaver_marks`: callsite statics registered at their first mark, span guards, instants and buffers per thread (CAP-2).
-- Pulled gauges, `cause` links across threads, and a `suppress` guard for the collector's own writes.
-- Std only, plus shrink_wrap if it encodes on the hot path. It never depends on ww_tape or eventfull, so eventfull's store, timeline and player can mark.
+### ✅ CAP-9 marks-crate
+- `logweaver_marks`: callsite statics registered at their first mark, span guards, instants and buffers per thread (CAP-2). Also gauges, `cause` links across threads, a `suppress` guard and a host monotonic clock in ns. Std only: never ww_tape or eventfull.
+- Where: `crates/logweaver_marks` (`mark.rs`, `callsite.rs`, `record.rs` for the record layout, `args.rs` for the arguments' encoding).
+- Tested: `crates/logweaver_marks/tests/it/marks.rs`, `tests/it/drain.rs`, `tests/it/warm.rs`; its cost limits in BENCH-1.
 
 ### 📋 CAP-10 system-sampler
 - The writer samples the process's CPU, RSS, disk, GPU and network into series tracks with a `group` dimension.

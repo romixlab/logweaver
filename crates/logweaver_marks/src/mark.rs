@@ -1,0 +1,351 @@
+//! Marks: span and instant guards, the level that turns them on, and the suppress guard.
+
+use std::marker::PhantomData;
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use exact_units::{Nanos, Seq, units};
+use logweaver_core::Level;
+
+use crate::args::ArgBuf;
+use crate::callsite::{Callsite, CallsiteId};
+use crate::clock::{epoch, now};
+use crate::drain::count_unregistered;
+use crate::record::Header;
+use crate::thread::{self, ThreadId};
+
+/// The rank of the finest level recorded; 0 records nothing.
+static LEVEL: AtomicU8 = AtomicU8::new(0);
+
+/// Turns marks on up to `level`, or off with `None`; marks are off until the first call.
+///
+/// Turning marks on fixes the marks' [`epoch`] if no mark or read of the clock fixed it before.
+pub fn set_level(level: Option<Level>) {
+    if level.is_some() {
+        epoch();
+    }
+    LEVEL.store(level.map_or(0, Level::rank), Ordering::Relaxed);
+}
+
+/// The finest level recorded; `None` while marks are off.
+pub fn level() -> Option<Level> {
+    Level::from_rank(LEVEL.load(Ordering::Relaxed))
+}
+
+/// Whether marks of `callsite` are recorded: one relaxed load and a comparison.
+#[inline(always)]
+fn enabled(callsite: &Callsite) -> bool {
+    callsite.level().rank() <= LEVEL.load(Ordering::Relaxed)
+}
+
+/// A mark's id: its thread and its number there, to name it as the cause of a mark on another thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MarkId {
+    /// The thread that made it.
+    pub thread: ThreadId,
+    /// Its number among its thread's marks, from 1.
+    pub seq: Seq<units::Event, u64>,
+}
+
+/// An open mark: its callsite, start and arguments so far.
+#[derive(Debug)]
+struct Open {
+    callsite: CallsiteId,
+    start: Nanos<u64>,
+    seq: Seq<units::Event, u64>,
+    depth: u16,
+    cause: Option<MarkId>,
+    args: ArgBuf,
+}
+
+impl Open {
+    /// Opens a mark of `callsite` on this thread; `None` while the thread holds a suppress guard, or once
+    /// [`crate::CALLSITES_MAX`] callsites are registered.
+    #[inline]
+    fn new(callsite: &'static Callsite, enter: bool) -> Option<Self> {
+        if thread::suppressed() {
+            return None;
+        }
+        let Some(id) = callsite.id() else {
+            count_unregistered();
+            return None;
+        };
+        Some(Self {
+            callsite: id,
+            depth: thread::depth(enter),
+            seq: thread::next_seq(),
+            cause: None,
+            args: ArgBuf::new(),
+            start: now(),
+        })
+    }
+
+    /// Appends the mark, ended at `end`, to its thread's buffer.
+    #[inline]
+    fn record(&self, end: Nanos<u64>) {
+        let header = Header {
+            start: self.start,
+            end,
+            seq: self.seq,
+            callsite: self.callsite,
+            depth: self.depth,
+            args_lost: self.args.lost(),
+            cause: self.cause,
+        };
+        let args = self.args.encoded();
+        thread::push(header.len(args.len()), |out| header.write(args, out));
+    }
+}
+
+/// The arguments and the cause of an open span or instant, set by field index.
+///
+/// A setter does nothing while the mark is not recorded. An argument that does not fit into [`crate::ARGS_MAX`]
+/// bytes, or names a field past [`crate::FIELDS_MAX`], is left out and counted.
+#[derive(Debug)]
+pub struct Marker {
+    open: Option<Open>,
+}
+
+impl Marker {
+    /// Sets field `field` to an unsigned integer.
+    #[inline]
+    pub fn u64(&mut self, field: u8, value: u64) -> &mut Self {
+        if let Some(open) = &mut self.open {
+            open.args.u64(field, value);
+        }
+        self
+    }
+
+    /// Sets field `field` to a signed integer.
+    #[inline]
+    pub fn i64(&mut self, field: u8, value: i64) -> &mut Self {
+        if let Some(open) = &mut self.open {
+            open.args.i64(field, value);
+        }
+        self
+    }
+
+    /// Sets field `field` to a floating-point number.
+    #[inline]
+    pub fn f64(&mut self, field: u8, value: f64) -> &mut Self {
+        if let Some(open) = &mut self.open {
+            open.args.f64(field, value);
+        }
+        self
+    }
+
+    /// Sets field `field` to true or false.
+    #[inline]
+    pub fn bool(&mut self, field: u8, value: bool) -> &mut Self {
+        if let Some(open) = &mut self.open {
+            open.args.bool(field, value);
+        }
+        self
+    }
+
+    /// Sets field `field` to text.
+    #[inline]
+    pub fn str(&mut self, field: u8, value: &str) -> &mut Self {
+        if let Some(open) = &mut self.open {
+            open.args.str(field, value);
+        }
+        self
+    }
+
+    /// Sets field `field` to bytes.
+    #[inline]
+    pub fn bytes(&mut self, field: u8, value: &[u8]) -> &mut Self {
+        if let Some(open) = &mut self.open {
+            open.args.bytes(field, value);
+        }
+        self
+    }
+
+    /// Names the mark of another thread that caused this one: the work it handed over.
+    #[inline]
+    pub fn caused_by(&mut self, cause: Option<MarkId>) -> &mut Self {
+        if let Some(open) = &mut self.open {
+            open.cause = cause;
+        }
+        self
+    }
+
+    /// Its id, to name it as a cause on another thread; `None` while it is not recorded.
+    pub fn id(&self) -> Option<MarkId> {
+        let open = self.open.as_ref()?;
+        Some(MarkId {
+            thread: thread::current_id()?,
+            seq: open.seq,
+        })
+    }
+
+    /// Whether the mark will be recorded.
+    pub const fn is_on(&self) -> bool {
+        self.open.is_some()
+    }
+}
+
+/// A span: a stretch of one thread's work, from [`span`] until the guard drops.
+///
+/// Spans opened while it is open nest in it: their depth is one more. The guard stays on its thread.
+#[derive(Debug)]
+#[must_use = "a span ends when its guard drops"]
+pub struct Span {
+    marker: Marker,
+    _not_send: PhantomData<*const ()>,
+}
+
+/// Opens a span of `callsite`; it ends when the guard drops.
+///
+/// While marks of `callsite` are off this costs one relaxed load and a comparison, and the guard does nothing.
+///
+/// # Panics
+///
+/// When `callsite` is an instant's callsite, in debug builds.
+#[inline]
+pub fn span(callsite: &'static Callsite) -> Span {
+    debug_assert!(
+        callsite.kind() == crate::MarkKind::Span,
+        "span() takes a span's callsite"
+    );
+    if enabled(callsite) {
+        open_span(callsite)
+    } else {
+        Span {
+            marker: Marker { open: None },
+            _not_send: PhantomData,
+        }
+    }
+}
+
+/// Opens a span while marks of `callsite` are on: out of line, so a mark that is off stays a load and a branch.
+#[inline(never)]
+fn open_span(callsite: &'static Callsite) -> Span {
+    Span {
+        marker: Marker {
+            open: Open::new(callsite, true),
+        },
+        _not_send: PhantomData,
+    }
+}
+
+/// Ends and records an open span.
+#[inline(never)]
+fn close_span(open: &Open) {
+    let end = now();
+    thread::leave(open.depth);
+    open.record(end);
+}
+
+impl Deref for Span {
+    type Target = Marker;
+
+    fn deref(&self) -> &Marker {
+        &self.marker
+    }
+}
+
+impl DerefMut for Span {
+    fn deref_mut(&mut self) -> &mut Marker {
+        &mut self.marker
+    }
+}
+
+impl Drop for Span {
+    #[inline]
+    fn drop(&mut self) {
+        if let Some(open) = &self.marker.open {
+            close_span(open);
+        }
+    }
+}
+
+/// An instant: one point of one thread's work, recorded when the guard drops.
+///
+/// Its time is when [`instant`] made it; setting its arguments takes no time on the record. The guard of a statement
+/// such as `instant(&HIT).u64(0, key);` drops at its end.
+#[derive(Debug)]
+pub struct InstantMark {
+    marker: Marker,
+    _not_send: PhantomData<*const ()>,
+}
+
+/// Marks an instant of `callsite`, recorded when the guard drops.
+///
+/// # Panics
+///
+/// When `callsite` is a span's callsite, in debug builds.
+#[inline]
+pub fn instant(callsite: &'static Callsite) -> InstantMark {
+    debug_assert!(
+        callsite.kind() == crate::MarkKind::Instant,
+        "instant() takes an instant's callsite"
+    );
+    if enabled(callsite) {
+        open_instant(callsite)
+    } else {
+        InstantMark {
+            marker: Marker { open: None },
+            _not_send: PhantomData,
+        }
+    }
+}
+
+/// Opens an instant while marks of `callsite` are on, out of line as [`open_span`] is.
+#[inline(never)]
+fn open_instant(callsite: &'static Callsite) -> InstantMark {
+    InstantMark {
+        marker: Marker {
+            open: Open::new(callsite, false),
+        },
+        _not_send: PhantomData,
+    }
+}
+
+/// Records an instant.
+#[inline(never)]
+fn close_instant(open: &Open) {
+    open.record(open.start);
+}
+
+impl Deref for InstantMark {
+    type Target = Marker;
+
+    fn deref(&self) -> &Marker {
+        &self.marker
+    }
+}
+
+impl DerefMut for InstantMark {
+    fn deref_mut(&mut self) -> &mut Marker {
+        &mut self.marker
+    }
+}
+
+impl Drop for InstantMark {
+    #[inline]
+    fn drop(&mut self) {
+        if let Some(open) = &self.marker.open {
+            close_instant(open);
+        }
+    }
+}
+
+/// While held, the calling thread records no marks: for a writer whose marks would feed its own writes.
+#[derive(Debug)]
+#[must_use = "marks are suppressed while the guard is held"]
+pub struct Suppressed {
+    _not_send: PhantomData<*const ()>,
+}
+
+/// Suppresses the calling thread's marks until the guard drops; guards nest.
+pub fn suppress() -> Suppressed {
+    thread::suppress(true);
+    Suppressed { _not_send: PhantomData }
+}
+
+impl Drop for Suppressed {
+    fn drop(&mut self) {
+        thread::suppress(false);
+    }
+}

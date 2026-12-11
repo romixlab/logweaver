@@ -1,0 +1,220 @@
+//! Buffers per thread: each marking thread appends to its own, a drain swaps it for a spare.
+
+use std::cell::Cell;
+use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use exact_units::{Bytes, Count, Seq, units};
+
+use crate::THREAD_BUFFER_DEFAULT;
+use crate::drain::count_dropped;
+
+/// A thread's number among the marking threads of this process, from 1 in the order they first marked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ThreadId(NonZeroU32);
+
+impl ThreadId {
+    /// Its number.
+    pub const fn get(self) -> u32 {
+        self.0.get()
+    }
+
+    /// The id numbered `id`; `None` for 0.
+    pub(crate) fn new(id: u32) -> Option<Self> {
+        NonZeroU32::new(id).map(Self)
+    }
+}
+
+/// A marking thread as a drain hands it on, with what it lost since the last drain.
+#[derive(Clone, Copy, Debug)]
+pub struct ThreadInfo<'a> {
+    /// Its number.
+    pub id: ThreadId,
+    /// Its name, or `thread N` for a thread without one.
+    pub name: &'a str,
+    /// Records it dropped on a full buffer since the last drain: the gap is between the last record handed on before
+    /// and the first one now.
+    pub dropped: Count<units::Record, u64>,
+}
+
+/// Locks `m`.
+///
+/// # Panics
+///
+/// When a thread panicked while holding it. No code under the marks' locks panics, so that means a broken invariant.
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    #[expect(
+        clippy::expect_used,
+        reason = "a poisoned lock panics: no code under the marks' locks can panic"
+    )]
+    m.lock().expect("no thread panics while it holds a lock of the marks")
+}
+
+static BUFFER_SIZE: AtomicU32 = AtomicU32::new(THREAD_BUFFER_DEFAULT.get());
+
+/// Sets the bytes the buffer of each thread that marks from now on holds between two drains.
+///
+/// Threads that marked before keep their buffers. [`crate::Drain`]s grow their spare to the largest buffer they meet.
+pub fn set_thread_buffer(size: Bytes<u32>) {
+    BUFFER_SIZE.store(size.get(), Ordering::Relaxed);
+}
+
+/// The bytes the buffer of a thread that marks from now on holds: [`THREAD_BUFFER_DEFAULT`] unless set.
+pub fn thread_buffer() -> Bytes<u32> {
+    Bytes::new(BUFFER_SIZE.load(Ordering::Relaxed))
+}
+
+/// [`thread_buffer`] in bytes of memory.
+pub(crate) fn buffer_capacity() -> usize {
+    usize::try_from(thread_buffer().get()).unwrap_or(usize::MAX)
+}
+
+/// One thread's buffer, shared between the thread and the drains.
+#[derive(Debug)]
+pub(crate) struct ThreadBuf {
+    pub(crate) id: ThreadId,
+    pub(crate) name: String,
+    /// Records since the last drain; its capacity is the limit and never grows.
+    pub(crate) bytes: Mutex<Vec<u8>>,
+    /// Records dropped on a full buffer since the last drain.
+    pub(crate) dropped: AtomicU64,
+    /// Set when the thread ended: no record is added after.
+    pub(crate) ended: AtomicBool,
+    /// Set by the drain that took the records left after the thread ended: the list lets it go.
+    pub(crate) released: AtomicBool,
+}
+
+// spirit-level: allow(static-interior-mutability) every marking thread registers here once; drains read the list to visit each thread's buffer
+static THREADS: Mutex<Vec<Arc<ThreadBuf>>> = Mutex::new(Vec::new());
+
+static NEXT_THREAD: AtomicU32 = AtomicU32::new(1);
+
+/// A thread's own handle on its buffer: dropped when the thread ends.
+struct Local(Arc<ThreadBuf>);
+
+impl Drop for Local {
+    fn drop(&mut self) {
+        self.0.ended.store(true, Ordering::Release);
+    }
+}
+
+fn register() -> Option<Local> {
+    let id = ThreadId::new(NEXT_THREAD.fetch_add(1, Ordering::Relaxed))?;
+    let name = std::thread::current()
+        .name()
+        .map_or_else(|| format!("thread {}", id.get()), str::to_owned);
+    let buf = Arc::new(ThreadBuf {
+        id,
+        name,
+        bytes: Mutex::new(Vec::with_capacity(buffer_capacity())),
+        dropped: AtomicU64::new(0),
+        ended: AtomicBool::new(false),
+        released: AtomicBool::new(false),
+    });
+    lock(&THREADS).push(Arc::clone(&buf));
+    Some(Local(buf))
+}
+
+thread_local! {
+    static LOCAL: Option<Local> = register();
+}
+
+/// The calling thread's id, registering the thread; `None` once its thread-locals are gone or ids ran out.
+pub(crate) fn current_id() -> Option<ThreadId> {
+    LOCAL.try_with(|l| l.as_ref().map(|l| l.0.id)).ok().flatten()
+}
+
+/// Appends a record of `len` bytes, written by `write`, to the calling thread's buffer; drops and counts it when the
+/// buffer has no room until the next drain, or the thread's buffer is gone.
+#[inline]
+pub(crate) fn push(len: usize, write: impl FnOnce(&mut Vec<u8>)) {
+    let pushed = LOCAL.try_with(|l| {
+        let Some(Local(buf)) = l else { return false };
+        let mut bytes = lock(&buf.bytes);
+        let room = bytes.capacity().saturating_sub(bytes.len());
+        if len > room {
+            drop(bytes);
+            buf.dropped.fetch_add(1, Ordering::Relaxed);
+            count_dropped();
+            return true;
+        }
+        let capacity = bytes.capacity();
+        write(&mut bytes);
+        debug_assert!(bytes.capacity() == capacity, "a thread's buffer never grows");
+        true
+    });
+    if !matches!(pushed, Ok(true)) {
+        count_dropped();
+    }
+}
+
+/// Copies the registered threads into `out`, letting go of those a drain released.
+pub(crate) fn threads(out: &mut Vec<Arc<ThreadBuf>>) {
+    let mut all = lock(&THREADS);
+    all.retain(|t| !t.released.load(Ordering::Relaxed));
+    out.extend(all.iter().cloned());
+}
+
+/// The calling thread's marking state: only its own marks and guards change it.
+struct State {
+    /// Spans open on the thread.
+    depth: Cell<u16>,
+    /// The number of its last mark.
+    seq: Cell<Seq<units::Event, u64>>,
+    /// Suppress guards held.
+    suppressed: Cell<u32>,
+}
+
+// spirit-level: allow(thread-local-state) the calling thread's own marking state: the span guards, marks and suppress guards of that thread change it, nothing else reads it
+thread_local! {
+    static STATE: State = const {
+        State { depth: Cell::new(0), seq: Cell::new(Seq::new(0)), suppressed: Cell::new(0) }
+    };
+}
+
+/// The depth of the next span on this thread; counts it in when `enter`.
+#[inline]
+pub(crate) fn depth(enter: bool) -> u16 {
+    STATE.with(|s| {
+        let now = s.depth.get();
+        if enter {
+            s.depth.set(now.saturating_add(1));
+        }
+        now
+    })
+}
+
+/// Sets this thread's depth back to `depth`, as a span that started there ends.
+#[inline]
+pub(crate) fn leave(depth: u16) {
+    STATE.with(|s| s.depth.set(depth));
+}
+
+/// The number of the calling thread's next mark, from 1.
+#[inline]
+pub(crate) fn next_seq() -> Seq<units::Event, u64> {
+    STATE.with(|s| {
+        let next = s.seq.get().next();
+        s.seq.set(next);
+        next
+    })
+}
+
+/// Whether the calling thread holds a suppress guard.
+#[inline]
+pub(crate) fn suppressed() -> bool {
+    STATE.with(|s| s.suppressed.get() != 0)
+}
+
+/// Counts a suppress guard in (`hold`) or out on the calling thread.
+pub(crate) fn suppress(hold: bool) {
+    STATE.with(|s| {
+        let held = s.suppressed.get();
+        s.suppressed.set(if hold {
+            held.saturating_add(1)
+        } else {
+            held.saturating_sub(1)
+        });
+    });
+}

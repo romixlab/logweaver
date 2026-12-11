@@ -1,0 +1,250 @@
+//! Callsites: a kind of mark declared once as a `static`, numbered at its first recorded mark.
+
+use std::num::NonZeroU32;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use logweaver_core::Level;
+
+use crate::{CALLSITES_MAX, FIELDS_MAX, thread::lock};
+
+/// Whether a callsite's marks have a duration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MarkKind {
+    /// From a start to an end on one thread ([`crate::span`]).
+    Span,
+    /// One point in time ([`crate::instant`]).
+    Instant,
+}
+
+/// The kind of value a field holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ArgKind {
+    /// An unsigned integer.
+    U64,
+    /// A signed integer.
+    I64,
+    /// A floating-point number.
+    F64,
+    /// True or false.
+    Bool,
+    /// Text.
+    Str,
+    /// Bytes.
+    Bytes,
+    /// Any of the above, known only when the mark is made: a field of a `tracing` callsite.
+    Any,
+}
+
+/// A field of a callsite: the name of one argument and the kind of its value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Field {
+    /// Its name, a Rust identifier as the code writes it.
+    pub name: &'static str,
+    /// The kind of its values.
+    pub kind: ArgKind,
+}
+
+impl Field {
+    /// A field named `name` holding values of `kind`.
+    pub const fn new(name: &'static str, kind: ArgKind) -> Self {
+        Self { name, kind }
+    }
+}
+
+/// A callsite's number in this process, from 1 in the order of first recorded marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CallsiteId(NonZeroU32);
+
+impl CallsiteId {
+    /// Its number.
+    pub const fn get(self) -> u32 {
+        self.0.get()
+    }
+
+    /// The id numbered `id`; `None` for 0.
+    pub(crate) const fn new(id: u32) -> Option<Self> {
+        match NonZeroU32::new(id) {
+            Some(id) => Some(Self(id)),
+            None => None,
+        }
+    }
+}
+
+/// A kind of mark: what a span or an instant is, declared once as a `static`.
+///
+/// ```
+/// use logweaver_marks::{ArgKind, Callsite, Field, Level};
+///
+/// static SEAL: Callsite = Callsite::span("store.seal")
+///     .with_fields(&[Field::new("items", ArgKind::U64)])
+///     .with_level(Level::Debug)
+///     .at(module_path!(), file!(), line!());
+/// ```
+#[derive(Debug)]
+pub struct Callsite {
+    name: &'static str,
+    kind: MarkKind,
+    level: Level,
+    target: &'static str,
+    file: &'static str,
+    line: u32,
+    message: &'static str,
+    fields: &'static [Field],
+    /// 0 until the first recorded mark, then its [`CallsiteId`].
+    id: AtomicU32,
+}
+
+impl Callsite {
+    /// A span named `name`, at [`Level::Info`] with no fields and no place.
+    pub const fn span(name: &'static str) -> Self {
+        Self::new(name, MarkKind::Span)
+    }
+
+    /// An instant named `name`, at [`Level::Info`] with no fields and no place.
+    pub const fn instant(name: &'static str) -> Self {
+        Self::new(name, MarkKind::Instant)
+    }
+
+    const fn new(name: &'static str, kind: MarkKind) -> Self {
+        Self {
+            name,
+            kind,
+            level: Level::Info,
+            target: "",
+            file: "",
+            line: 0,
+            message: "",
+            fields: &[],
+            id: AtomicU32::new(0),
+        }
+    }
+
+    /// The same with its fields, at most [`FIELDS_MAX`].
+    ///
+    /// # Panics
+    ///
+    /// Past [`FIELDS_MAX`] fields: at compile time where the callsite is a `static`.
+    #[must_use]
+    #[expect(
+        clippy::as_conversions,
+        reason = "a u8 widens to usize, and `usize::from` is not const"
+    )]
+    pub const fn with_fields(mut self, fields: &'static [Field]) -> Self {
+        assert!(
+            fields.len() <= FIELDS_MAX as usize,
+            "a callsite declares at most FIELDS_MAX fields"
+        );
+        self.fields = fields;
+        self
+    }
+
+    /// The same at `level`.
+    #[must_use]
+    pub const fn with_level(mut self, level: Level) -> Self {
+        self.level = level;
+        self
+    }
+
+    /// The same with its place: the module path, the file and the line, as `module_path!()`, `file!()` and `line!()`
+    /// give them.
+    #[must_use]
+    pub const fn at(mut self, target: &'static str, file: &'static str, line: u32) -> Self {
+        self.target = target;
+        self.file = file;
+        self.line = line;
+        self
+    }
+
+    /// The same with a message: text with the fields' names in braces, put together when the record is read.
+    #[must_use]
+    pub const fn with_message(mut self, message: &'static str) -> Self {
+        self.message = message;
+        self
+    }
+
+    /// Its name, dotted with the area first: `store.read`.
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Whether its marks are spans or instants.
+    #[inline]
+    pub const fn kind(&self) -> MarkKind {
+        self.kind
+    }
+
+    /// Its level.
+    #[inline]
+    pub const fn level(&self) -> Level {
+        self.level
+    }
+
+    /// The module it is declared in; empty when not given.
+    pub const fn target(&self) -> &'static str {
+        self.target
+    }
+
+    /// The file it is declared in; empty when not given.
+    pub const fn file(&self) -> &'static str {
+        self.file
+    }
+
+    /// The line it is declared at; 0 when not given.
+    pub const fn line(&self) -> u32 {
+        self.line
+    }
+
+    /// Its message; empty when it has none.
+    pub const fn message(&self) -> &'static str {
+        self.message
+    }
+
+    /// Its fields, in the order of their indices.
+    pub const fn fields(&self) -> &'static [Field] {
+        self.fields
+    }
+
+    /// Its number, registering it at the first call; `None` once [`CALLSITES_MAX`] are registered.
+    #[inline]
+    pub fn id(&'static self) -> Option<CallsiteId> {
+        match CallsiteId::new(self.id.load(Ordering::Relaxed)) {
+            Some(id) => Some(id),
+            None => register(self),
+        }
+    }
+}
+
+// spirit-level: allow(static-interior-mutability) K: callsites register at their first mark, drains read them
+static CALLSITES: Mutex<Vec<&'static Callsite>> = Mutex::new(Vec::new());
+
+#[cold]
+fn register(callsite: &'static Callsite) -> Option<CallsiteId> {
+    let mut all = lock(&CALLSITES);
+    if let Some(id) = CallsiteId::new(callsite.id.load(Ordering::Relaxed)) {
+        return Some(id);
+    }
+    if all.len() >= CALLSITES_MAX {
+        return None;
+    }
+    all.push(callsite);
+    let id = CallsiteId::new(u32::try_from(all.len()).ok()?)?;
+    callsite.id.store(id.get(), Ordering::Relaxed);
+    Some(id)
+}
+
+/// The callsite numbered `id`; `None` for a number not given yet.
+pub fn callsite(id: CallsiteId) -> Option<&'static Callsite> {
+    let index = usize::try_from(id.get()).ok()?.checked_sub(1)?;
+    lock(&CALLSITES).get(index).copied()
+}
+
+/// Copies the callsites registered past the first `seen` into `out`, with their ids.
+pub(crate) fn registered_since(seen: usize, out: &mut Vec<(CallsiteId, &'static Callsite)>) {
+    let all = lock(&CALLSITES);
+    let new = all.get(seen..).unwrap_or_default();
+    out.extend(new.iter().zip(seen..).filter_map(|(c, index)| {
+        let id = CallsiteId::new(u32::try_from(index.checked_add(1)?).ok()?)?;
+        Some((id, *c))
+    }));
+}

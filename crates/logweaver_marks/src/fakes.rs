@@ -1,0 +1,121 @@
+//! A sink that keeps everything it is handed, for tests.
+
+use exact_units::{Count, Nanos, units};
+
+use crate::{Callsite, CallsiteId, MarkId, Records, Sink, ThreadId, ThreadInfo, Value};
+
+/// An argument's value, copied out of the drain.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Owned {
+    /// An unsigned integer.
+    U64(u64),
+    /// A signed integer.
+    I64(i64),
+    /// A floating-point number.
+    F64(f64),
+    /// True or false.
+    Bool(bool),
+    /// Text.
+    Str(String),
+    /// Bytes.
+    Bytes(Vec<u8>),
+}
+
+impl From<Value<'_>> for Owned {
+    fn from(value: Value<'_>) -> Self {
+        match value {
+            Value::U64(v) => Self::U64(v),
+            Value::I64(v) => Self::I64(v),
+            Value::F64(v) => Self::F64(v),
+            Value::Bool(v) => Self::Bool(v),
+            Value::Str(v) => Self::Str(v.to_owned()),
+            Value::Bytes(v) => Self::Bytes(v.to_vec()),
+        }
+    }
+}
+
+/// A recorded mark, copied out of the drain.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+    /// Its callsite.
+    pub callsite: CallsiteId,
+    /// When it started.
+    pub start: Nanos<u64>,
+    /// When it ended.
+    pub end: Nanos<u64>,
+    /// Its id.
+    pub id: MarkId,
+    /// Its depth.
+    pub depth: u16,
+    /// Its cause.
+    pub cause: Option<MarkId>,
+    /// Whether an argument was left out.
+    pub args_lost: bool,
+    /// Its arguments: field index and value.
+    pub args: Vec<(u8, Owned)>,
+}
+
+/// A sink that keeps what it is handed, in order.
+#[derive(Debug, Default)]
+pub struct Collect {
+    /// The callsites, in the order handed.
+    pub callsites: Vec<(CallsiteId, &'static Callsite)>,
+    /// The marks of every thread, in the order handed.
+    pub marks: Vec<Kept>,
+    /// Each hand-over of a thread's records: its id, name and the records it dropped.
+    pub threads: Vec<(ThreadId, String, Count<units::Record, u64>)>,
+    /// The gauges: time, name and value.
+    pub gauges: Vec<(Nanos<u64>, &'static str, i64)>,
+    /// Hand-overs whose records did not all read back.
+    pub broken: usize,
+    /// Each callsite handed or record taken, in order: `Ok` a callsite, `Err` a record's callsite.
+    pub order: Vec<Result<CallsiteId, CallsiteId>>,
+}
+
+impl Collect {
+    /// The marks of thread `thread`.
+    pub fn of(&self, thread: ThreadId) -> impl Iterator<Item = &Kept> {
+        self.marks.iter().filter(move |m| m.id.thread == thread)
+    }
+
+    /// The marks of callsite `callsite`, once it was handed.
+    pub fn of_callsite(&self, callsite: &'static Callsite) -> impl Iterator<Item = &Kept> {
+        let id = self
+            .callsites
+            .iter()
+            .find(|(_, c)| std::ptr::eq(*c, callsite))
+            .map(|(id, _)| *id);
+        self.marks.iter().filter(move |m| Some(m.callsite) == id)
+    }
+}
+
+impl Sink for Collect {
+    fn callsite(&mut self, id: CallsiteId, callsite: &'static Callsite) {
+        self.callsites.push((id, callsite));
+        self.order.push(Ok(id));
+    }
+
+    fn records(&mut self, thread: ThreadInfo<'_>, mut records: Records<'_>) {
+        self.threads.push((thread.id, thread.name.to_owned(), thread.dropped));
+        for mark in records.by_ref() {
+            self.order.push(Err(mark.callsite));
+            self.marks.push(Kept {
+                callsite: mark.callsite,
+                start: mark.start,
+                end: mark.end,
+                id: mark.id,
+                depth: mark.depth,
+                cause: mark.cause,
+                args_lost: mark.args_lost,
+                args: mark.args.map(|a| (a.field, a.value.into())).collect(),
+            });
+        }
+        if records.broken() {
+            self.broken = self.broken.saturating_add(1);
+        }
+    }
+
+    fn gauge(&mut self, at: Nanos<u64>, name: &'static str, value: i64) {
+        self.gauges.push((at, name, value));
+    }
+}

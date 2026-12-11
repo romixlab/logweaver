@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_core", "crates/logweaver_query", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
+members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_core", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,12 @@ repository = "https://github.com/romixlab/logweaver"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+logweaver_core = { path = "crates/logweaver_core" }
+logweaver_marks = { path = "crates/logweaver_marks" }
+logweaver_testkit = { path = "crates/logweaver_testkit" }
+
+# A sibling repo by git, unpinned: Cargo.lock fixes the commit and `cargo update -p exact_units` moves it
+exact_units = { git = "https://github.com/romixlab/exact_units", default-features = false }
 
 [workspace.lints.rust]
 # Unsafe code only in the crates spirit_level.toml's map marks unsafe; each sets unsafe_code = "deny" in its own [lints]
