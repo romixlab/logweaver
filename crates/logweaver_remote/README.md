@@ -9,4 +9,10 @@ let server = wire_weaver_server::Server::new(clock);
 server.serve(logweaver_remote::link_config(), listener, logweaver_remote::FilterServer::new, shutdown).await?;
 ```
 
+## Who may call it
+
+The resource opens no socket itself: the listener the application serves it on decides who reaches it. Anyone who reaches it can raise every target to `trace`. The run then holds more data, field values included, until redaction (CAP-7) lands. It also holds more volume, until target budgets (CAP-16) land.
+
+Serve it only on a link the application already trusts, such as a local socket or an authenticated connection.
+
 Part of [logweaver](https://github.com/romixlab/logweaver); see its README for the whole picture.

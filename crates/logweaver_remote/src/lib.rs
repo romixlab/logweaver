@@ -1,5 +1,13 @@
 //! The filter of logweaver's marks served as a WireWeaver resource ([`logweaver_remote_api`]): tools and agents read
 //! and replace it from outside the process.
+//!
+//! # Who may call it
+//!
+//! The resource opens no socket itself: the listener the application serves it on decides who reaches it. Anyone
+//! who reaches it can raise every target to `trace`. The run then holds more data, field values included, until
+//! redaction (CAP-7) lands. It also holds more volume, until target budgets (CAP-16) land.
+//!
+//! Serve it only on a link the application already trusts, such as a local socket or an authenticated connection.
 
 use logweaver_marks::{Filter, FilterError, FilterOrigin, set_filter_from};
 use logweaver_remote_api::{FILTER_TEXT_MAX, FilterRefused, LogFilter};
