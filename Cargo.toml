@@ -15,6 +15,7 @@ logweaver_core = { path = "crates/logweaver_core" }
 logweaver_macros = { path = "crates/logweaver_macros" }
 logweaver_marks = { path = "crates/logweaver_marks" }
 logweaver_testkit = { path = "crates/logweaver_testkit" }
+logweaver_tracing = { path = "crates/logweaver_tracing" }
 
 # The proc macros: their input parsed, their output written
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["proc-macro"] }

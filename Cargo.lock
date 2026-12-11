@@ -186,6 +186,8 @@ dependencies = [
  "exact_units",
  "logweaver_marks",
  "logweaver_testkit",
+ "logweaver_tracing",
+ "tracing",
 ]
 
 [[package]]

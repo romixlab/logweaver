@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use logweaver_testkit::alloc::Counting;
 
 use logweaver_benchmarks::latency::Picos;
-use logweaver_benchmarks::report::{Line, allocations, missing, spans, timed};
+use logweaver_benchmarks::report::{Line, allocations, missing, render, spans, timed};
 
 use logweaver_benchmarks::workload::{self as shared, Settings};
 
@@ -58,37 +58,8 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
 }
 
 #[expect(clippy::print_stdout, reason = "the report is the bench's output")]
-fn print(lines: &[Line]) {
-    let width = lines.iter().map(|l| l.what.len()).max().unwrap_or(0);
-    println!("logweaver_marks cost limits (BENCH-1)");
-    for line in lines {
-        let verdict = if line.kept { "kept" } else { "MISSED" };
-        println!(
-            "  {:width$}  {:44}  limit {:>9}  {verdict}",
-            line.what, line.measured, line.limit
-        );
-    }
-}
-
 fn main() -> ExitCode {
-    let settings = Settings::default();
-    match measure(&settings) {
-        Ok(lines) => {
-            print(&lines);
-            if lines.iter().all(|l| l.kept) {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            }
-        }
-        Err(error) => {
-            print(&[Line {
-                what: "the bench".to_owned(),
-                measured: error.to_string(),
-                limit: String::new(),
-                kept: false,
-            }]);
-            ExitCode::FAILURE
-        }
-    }
+    let (report, code) = render("logweaver_marks cost limits (BENCH-1)", measure(&Settings::default()));
+    print!("{report}");
+    code
 }

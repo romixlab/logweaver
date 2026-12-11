@@ -18,9 +18,19 @@ logweaver_marks = { workspace = true }
 # The allocations of warm frames
 logweaver_testkit = { workspace = true }
 
+[dev-dependencies]
+logweaver_tracing = { workspace = true }
+# The span and event macros the tracing bench measures
+tracing = { workspace = true, features = ["std"] }
+
 # The cost limits of logweaver_marks (BENCH-1); a report on stdout, a failed limit fails the run
 [[bench]]
 name = "marks"
+harness = false
+
+# The cost limits of logweaver_tracing (BENCH-1); a report on stdout, a failed limit fails the run
+[[bench]]
+name = "tracing"
 harness = false
 
 [lints]

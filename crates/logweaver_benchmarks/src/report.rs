@@ -1,5 +1,7 @@
 //! The report of a bench: one line per measurement, with its limit and whether it was kept.
 
+use std::process::ExitCode;
+
 use exact_units::{Count, units};
 
 use crate::latency::{Latency, Ns, Picos};
@@ -84,4 +86,31 @@ pub fn allocations(what: String, allocated: Option<Count<units::Item, u64>>) -> 
             kept: false,
         },
     }
+}
+
+/// The report of a bench titled `title`, and its exit code: a failure when a limit was missed or the bench failed.
+pub fn render(title: &str, measured: std::io::Result<Vec<Line>>) -> (String, ExitCode) {
+    let lines = measured.unwrap_or_else(|error| {
+        vec![Line {
+            what: "the bench".to_owned(),
+            measured: error.to_string(),
+            limit: String::new(),
+            kept: false,
+        }]
+    });
+    let width = lines.iter().map(|l| l.what.len()).max().unwrap_or(0);
+    let rows = lines.iter().map(|line| {
+        let verdict = if line.kept { "kept" } else { "MISSED" };
+        format!(
+            "  {:width$}  {:44}  limit {:>9}  {verdict}\n",
+            line.what, line.measured, line.limit
+        )
+    });
+    let text = format!("{title}\n{}", rows.collect::<String>());
+    let code = if lines.iter().all(|l| l.kept) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    };
+    (text, code)
 }
