@@ -1,6 +1,8 @@
 //! Warm paths allocate nothing: a mark once its thread marked, a drain once it saw every thread.
 
-use logweaver_marks::{ArgKind, Callsite, Drain, Field, Level, Records, Sink, ThreadInfo, instant, set_level, span};
+use logweaver_marks::{
+    ArgKind, Callsite, Drain, Field, Filter, Level, Records, Sink, ThreadInfo, instant, set_filter, span,
+};
 use logweaver_testkit::alloc::allocations;
 
 static FRAME: Callsite = Callsite::span("test.frame").with_fields(&[Field::new("n", ArgKind::U64)]);
@@ -32,7 +34,7 @@ fn frame(n: u64) {
 
 #[test]
 fn a_warm_frame_and_a_warm_drain_allocate_nothing() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let mut drain = Drain::new();
     let mut tally = Tally::default();
     frame(0);

@@ -1,41 +1,21 @@
-//! Marks: span and instant guards, the level that turns them on, and the suppress guard.
+//! Marks: span and instant guards and the suppress guard.
 
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::{AtomicU8, Ordering};
 
 use exact_units::{Fixed, Nanos, Seq, prefix, units};
-use logweaver_core::Level;
 
 use crate::args::ArgBuf;
-use crate::callsite::{Callsite, CallsiteId};
-use crate::clock::{epoch, now};
+use crate::callsite::{Callsite, CallsiteId, Interest};
+use crate::clock::now;
 use crate::drain::count_unregistered;
 use crate::record::Header;
 use crate::thread::{self, ThreadId};
 
-/// The rank of the finest level recorded; 0 records nothing.
-static LEVEL: AtomicU8 = AtomicU8::new(0);
-
-/// Turns marks on up to `level`, or off with `None`; marks are off until the first call.
-///
-/// Turning marks on fixes the marks' [`epoch`] if no mark or read of the clock fixed it before.
-pub fn set_level(level: Option<Level>) {
-    if level.is_some() {
-        epoch();
-    }
-    LEVEL.store(level.map_or(0, Level::rank), Ordering::Relaxed);
-}
-
-/// The finest level recorded; `None` while marks are off.
-pub fn level() -> Option<Level> {
-    Level::from_rank(LEVEL.load(Ordering::Relaxed))
-}
-
-/// Whether marks of `callsite` are recorded: one relaxed load and a comparison.
+/// Whether marks of `callsite` may be recorded: one relaxed load and a comparison.
 #[inline(always)]
 fn enabled(callsite: &Callsite) -> bool {
-    callsite.level().rank() <= LEVEL.load(Ordering::Relaxed)
+    callsite.maybe_on()
 }
 
 /// A mark's id: its thread and its number there, to name it as the cause of a mark on another thread.
@@ -88,10 +68,18 @@ struct Open {
 }
 
 impl Open {
-    /// Opens a mark of `callsite` on this thread; `None` while the thread holds a suppress guard, or once
-    /// [`crate::CALLSITES_MAX`] callsites are registered.
+    /// Opens a mark of `callsite` on this thread; `None` while the filter does not select it, while the thread
+    /// holds a suppress guard, or once [`crate::CALLSITES_MAX`] callsites are registered.
     #[inline]
     fn new(callsite: &'static Callsite, enter: bool) -> Option<Self> {
+        match callsite.interest() {
+            Interest::On => {}
+            Interest::Off => return None,
+            Interest::Lost => {
+                count_unregistered();
+                return None;
+            }
+        }
         if thread::suppressed() {
             return None;
         }
@@ -226,7 +214,7 @@ pub struct Span {
 
 /// Opens a span of `callsite`; it ends when the guard drops.
 ///
-/// While marks of `callsite` are off this costs one relaxed load and a comparison, and the guard does nothing.
+/// While the filter does not select `callsite` this costs one relaxed load and a comparison, and the guard does nothing.
 ///
 /// # Panics
 ///

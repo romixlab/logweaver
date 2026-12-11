@@ -8,13 +8,13 @@
 //! cause.
 //!
 //! ```
-//! use logweaver_marks::{ArgKind, Callsite, Field, Level};
+//! use logweaver_marks::{ArgKind, Callsite, Field, Filter, Level};
 //!
 //! static READ: Callsite = Callsite::span("store.read")
 //!     .with_fields(&[Field::new("piece", ArgKind::U64), Field::new("bytes", ArgKind::U64)])
 //!     .at(module_path!(), file!(), line!());
 //!
-//! logweaver_marks::set_level(Some(Level::Trace));
+//! logweaver_marks::set_filter(Filter::up_to(Level::Trace));
 //! let mut read = logweaver_marks::span(&READ);
 //! read.u64(0, 7);
 //! // ... the read ...
@@ -29,9 +29,9 @@
 //! evaluated only while the mark is recorded, and are encoded, never formatted.
 //!
 //! ```
-//! use logweaver_marks::Level;
+//! use logweaver_marks::{Filter, Level};
 //!
-//! logweaver_marks::set_level(Some(Level::Trace));
+//! logweaver_marks::set_filter(Filter::up_to(Level::Trace));
 //! let piece = 7_u64;
 //! let read = logweaver_marks::span!("store.read", piece, bytes: u64 = 4096);
 //! logweaver_marks::debug!("read {piece}", lane = "3");
@@ -58,10 +58,29 @@
 //! A message is text with fields' names in braces, `"read {bytes} bytes"`, and `{{` and `}}` for braces. It is put
 //! together when the record is read: a placeholder names a field and has no position or format.
 //!
+//! # Filtering
+//!
+//! A [`Filter`] selects the marks recorded by their callsite's target, the module path, and level. It is written as
+//! `RUST_LOG` writes directives: `info,ww_tape::read=trace,eventfull_store=off`. Nothing is selected until
+//! [`set_filter`] is first called; an application reads its filter from [`FILTER_ENV`] at start and may replace it
+//! at any time after:
+//!
+//! ```no_run
+//! use logweaver_marks::Filter;
+//!
+//! logweaver_marks::set_filter(Filter::from_env()?);
+//! // ... later, from the application's own settings ...
+//! logweaver_marks::set_filter("debug,ww_tape=warn".parse()?);
+//! # Ok::<(), logweaver_marks::FilterError>(())
+//! ```
+//!
+//! Each callsite keeps whether the filter selects it, decided at its first mark. [`set_filter`] decides it again for
+//! every callsite seen so far, then runs the hooks of bridges with caches of their own ([`on_replace`]).
+//!
 //! # Cost
 //!
-//! Off ([`set_level`] `None`, the default, or the callsite's level above the one set), a mark costs one relaxed load
-//! and a comparison. On, a span reads the clock twice and appends one record to its thread's buffer under a lock no
+//! Off (the filter does not select the callsite), a mark costs one relaxed load of the callsite's own decision
+//! and a comparison. The first mark of a callsite takes the filter's lock once to decide it. On, a span reads the clock twice and appends one record to its thread's buffer under a lock no
 //! other thread takes but a drain, about once every [`DRAIN_EVERY`]. A mark allocates nothing once its thread has marked
 //! once. A callsite registers itself at its first recorded mark and costs one relaxed load afterwards.
 //!
@@ -91,6 +110,7 @@ mod clock;
 mod drain;
 #[cfg(feature = "fakes")]
 pub mod fakes;
+mod filter;
 mod fit;
 mod gauge;
 mod macros;
@@ -104,12 +124,16 @@ pub use args::{Arg, Value};
 pub use callsite::{ArgKind, Callsite, CallsiteId, Field, MarkKind, callsite};
 pub use clock::{epoch, now};
 pub use drain::{Counts, Drain, Draining, Sink, counts};
+pub use filter::{
+    DIRECTIVES_MAX, FILTER_ENV, FILTER_TEXT_MAX, Filter, FilterError, HOOKS_MAX, filter, max_level, on_replace,
+    selects, set_filter,
+};
 pub use fit::{FieldValue, kind};
 pub use gauge::{Gauge, Pulled, pull};
 pub use logweaver_core::Level;
 pub use mark::{
-    InstantMark, MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Marker, Span, Suppressed, instant, level, set_level,
-    span, span_with, suppress,
+    InstantMark, MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Marker, Span, Suppressed, instant, span, span_with,
+    suppress,
 };
 pub use record::{Args, Mark, Records};
 pub use thread::{ThreadId, ThreadInfo, set_thread_buffer, thread_buffer};

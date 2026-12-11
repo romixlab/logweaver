@@ -2,11 +2,11 @@
 
 use std::num::NonZeroU32;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
 use logweaver_core::Level;
 
-use crate::{CALLSITES_MAX, FIELDS_MAX, thread::lock};
+use crate::{CALLSITES_MAX, FIELDS_MAX, filter, thread::lock};
 
 /// Whether a callsite's marks have a duration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -93,6 +93,28 @@ pub struct Callsite {
     fields: &'static [Field],
     /// 0 until the first recorded mark, then its [`CallsiteId`].
     id: AtomicU32,
+    /// Whether the filter selects it: [`UNSEEN`] until its first mark, then an [`Interest`].
+    interest: AtomicU8,
+}
+
+/// A callsite's interest before its first mark: no filter decided it yet.
+const UNSEEN: u8 = 0;
+/// [`Interest::Off`] as a callsite keeps it.
+const OFF: u8 = 1;
+/// [`Interest::On`] as a callsite keeps it.
+const ON: u8 = 2;
+/// [`Interest::Lost`] as a callsite keeps it.
+const LOST: u8 = 3;
+
+/// Whether a callsite's marks are recorded, as the filter in force decided it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Interest {
+    /// The filter does not select it.
+    Off,
+    /// The filter selects it.
+    On,
+    /// It came past [`CALLSITES_MAX`] callsites: its marks are lost and counted.
+    Lost,
 }
 
 impl Callsite {
@@ -117,6 +139,7 @@ impl Callsite {
             message: "",
             fields: &[],
             id: AtomicU32::new(0),
+            interest: AtomicU8::new(UNSEEN),
         }
     }
 
@@ -203,6 +226,46 @@ impl Callsite {
     /// Its fields, in the order of their indices.
     pub const fn fields(&self) -> &'static [Field] {
         self.fields
+    }
+
+    /// Whether its marks may be on: one relaxed load and a comparison. `false` means off; `true` means on, or not
+    /// decided yet ([`Callsite::interest`] says which).
+    #[inline(always)]
+    pub(crate) fn maybe_on(&self) -> bool {
+        self.interest.load(Ordering::Relaxed) != OFF
+    }
+
+    /// Whether the filter in force selects it, decided at the first call and again at each [`crate::set_filter`].
+    #[inline]
+    pub fn is_on(&'static self) -> bool {
+        self.interest() == Interest::On
+    }
+
+    /// Its interest, decided at the first call.
+    #[inline]
+    pub(crate) fn interest(&'static self) -> Interest {
+        self.interest_seen().unwrap_or_else(|| filter::see(self))
+    }
+
+    /// Its interest; `None` before its first mark.
+    #[inline]
+    pub(crate) fn interest_seen(&self) -> Option<Interest> {
+        match self.interest.load(Ordering::Relaxed) {
+            OFF => Some(Interest::Off),
+            ON => Some(Interest::On),
+            LOST => Some(Interest::Lost),
+            _ => None,
+        }
+    }
+
+    /// Keeps the filter's decision.
+    pub(crate) fn set_interest(&self, interest: Interest) {
+        let value = match interest {
+            Interest::Off => OFF,
+            Interest::On => ON,
+            Interest::Lost => LOST,
+        };
+        self.interest.store(value, Ordering::Relaxed);
     }
 
     /// Its number, registering it at the first call; `None` once [`CALLSITES_MAX`] are registered.

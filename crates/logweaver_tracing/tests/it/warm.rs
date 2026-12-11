@@ -1,8 +1,8 @@
 //! Warm spans and events allocate nothing.
 
 use logweaver_marks::{CallsiteId, Drain, Records, Sink, ThreadInfo};
+use logweaver_marks::{Filter, Level, set_filter};
 use logweaver_testkit::alloc::allocations;
-use logweaver_tracing::{Level, set_level};
 
 use crate::install;
 
@@ -33,7 +33,7 @@ fn frame(n: u64) {
 #[test]
 fn warm_spans_events_and_drains_allocate_nothing() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let mut drain = Drain::new();
     let mut tally = Tally::default();
     frame(0);

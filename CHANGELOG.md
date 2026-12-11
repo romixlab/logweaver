@@ -18,10 +18,17 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_tracing`: a `tracing` subscriber that records spans and events as marks, free while off (CAP-8).
 - A bench of `logweaver_tracing`'s cost limits: `info_span!` off, and on 1 and 4 threads (BENCH-1).
 - `MarkId::to_bits` and `from_bits`: a mark id packed in one `u64` for an atomic, `None` past its widths (CAP-8).
+- `Filter`: marks selected by target and level, as `RUST_LOG` directives, read from `LOGWEAVER_LOG` (CORE-4).
+- `set_filter` replaces the filter at run time; each callsite caches its decision, recomputed on a replace (CORE-4).
 
 ### Changed
 
 - `Level` is saved data now: shrink_wrap's wire form in 3 bits, in the API snapshot (CORE-4).
+- `logweaver_tracing` follows the marks' filter; a replace rebuilds `tracing`'s interest cache (CAP-8).
+
+### Removed
+
+- `set_level` and `level` of `logweaver_marks` and `logweaver_tracing`: `set_filter` and `max_level` replace them (CORE-4).
 
 ## [0.2.0] - 2026-12-11
 

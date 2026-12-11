@@ -1,6 +1,6 @@
 //! What is measured: marks with marking off, spans with marking on, and a warm frame.
 
-use logweaver_marks::{ArgKind, Callsite, Field, instant, set_level, span};
+use logweaver_marks::{ArgKind, Callsite, Field, Filter, instant, set_filter, span};
 
 use logweaver_benchmarks::latency::{self, Latency};
 use logweaver_benchmarks::workload::Settings;
@@ -29,17 +29,17 @@ impl Written {
     }
 }
 
-/// One span with marking off: a level check and nothing else.
+/// One span with marking off: the check of its callsite's cached decision and nothing else.
 pub fn off(settings: &Settings, written: Written) -> Option<Latency> {
-    set_level(None);
+    set_filter(Filter::OFF);
     let samples = latency::sample(settings.batches, settings.calls_off, || written.mark());
     Latency::of(samples)
 }
 
 /// One span as code marks it: of a static callsite, the guard dropped at the end of its scope.
 ///
-/// Nothing hides the callsite or the guard from the compiler, as in an application: the level of `SPAN` folds into
-/// the code, and the relaxed load of the level set stays in every call.
+/// Nothing hides the callsite or the guard from the compiler, as in an application: the relaxed load of `SPAN`'s
+/// decision stays in every call.
 #[inline(always)]
 fn one_span() {
     let _guard = span(&SPAN);

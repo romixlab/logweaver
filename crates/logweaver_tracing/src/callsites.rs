@@ -107,11 +107,10 @@ thread_local! {
 /// The marks callsite of `meta`, made at the first call; `None` once [`CALLSITES_MAX`] are made.
 #[inline]
 pub(crate) fn of(meta: &'static Metadata<'static>) -> Option<Made> {
-    let key = std::ptr::from_ref(meta).addr();
-    let seen = SEEN.try_with(|seen| seen.try_borrow().ok()?.get(&key).copied());
-    if let Ok(Some(made)) = seen {
+    if let Some(made) = cached(meta) {
         return Some(made);
     }
+    let key = std::ptr::from_ref(meta).addr();
     let made = made(meta)?;
     // A thread being torn down, or a value's `Debug` that marks while the cache is borrowed, goes without the cache.
     let _cached = SEEN.try_with(|seen| {
@@ -120,6 +119,15 @@ pub(crate) fn of(meta: &'static Metadata<'static>) -> Option<Made> {
         }
     });
     Some(made)
+}
+
+/// The marks callsite of `meta` from the calling thread's cache; `None` when this thread has not met it yet.
+#[inline]
+pub(crate) fn cached(meta: &Metadata<'_>) -> Option<Made> {
+    let key = std::ptr::from_ref(meta).addr();
+    SEEN.try_with(|seen| seen.try_borrow().ok()?.get(&key).copied())
+        .ok()
+        .flatten()
 }
 
 /// The made callsite at `index` of the table.
@@ -180,10 +188,4 @@ pub(crate) fn level(level: tracing_core::Level) -> Level {
         tracing_core::Level::DEBUG => Level::Debug,
         _ => Level::Trace,
     }
-}
-
-/// Whether marks of `meta`'s level are recorded now.
-#[inline]
-pub(crate) fn on(meta: &Metadata<'_>) -> bool {
-    logweaver_marks::level().is_some_and(|set| level(*meta.level()) <= set)
 }

@@ -56,11 +56,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 📋 CORE-3 trace-ids
 - W3C trace context on spans: the trace id, the span's own id and its parent's, stored so that runs of different processes join by value. Uses wire_weaver's `ww_trace_context` types.
 
-### 🚧 CORE-4 levels-and-targets
+### ✅ CORE-4 levels-and-targets
 - Levels, targets and the filter that selects them at run time, the same for the macros and the `tracing` layer.
-- Where: `Level` in `crates/logweaver_core/src/level.rs`, saved in 3 bits; `logweaver_marks` filters by one level set at run time.
-- Open: targets and a filter per target, as directives in `RUST_LOG`'s form (`eventfull_store=debug,ww_tape::read=trace`), read from the environment at start and replaced at run time.
-- Each callsite caches whether the filter selects it, so a mark that is off stays one load and one branch. Replacing the filter recomputes the cache of every registered callsite, as `tracing`'s interest cache does.
+- A filter is directives in `RUST_LOG`'s form (`eventfull_store=debug,ww_tape::read=trace`): a default level and a level per target. The longest target that covers a callsite's target decides. An application reads it from `LOGWEAVER_LOG` at start (`Filter::from_env`) and replaces it at run time (`set_filter`). Span and regular-expression filters are refused.
+- Each callsite caches whether the filter selects it, decided at its first mark: a mark that is off stays one load and one branch. Replacing the filter recomputes the cache of every callsite seen, then runs the hooks of bridges; `logweaver_tracing`'s rebuilds `tracing`'s interest cache.
+- Where: `Level` in `crates/logweaver_core/src/level.rs`, saved in 3 bits; `Filter`, `set_filter` and the hooks in `crates/logweaver_marks/src/filter.rs`, the cache in `src/callsite.rs`.
+- Tested: `crates/logweaver_marks/src/filter.rs` (directives), `tests/it/filter.rs` and `crates/logweaver_tracing/tests/it/filter.rs` (targets, replaces, a replace while threads mark); a mark off in BENCH-1.
 
 ## CAP: capture in the application
 
@@ -97,7 +98,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ CAP-8 tracing-subscriber
 - `logweaver_tracing`: a `tracing` subscriber on the marks crate. Each callsite becomes one marks callsite, its fields arguments of any kind. Each enter to exit of a span is a span mark, each event an instant.
-- Off, it answers `Interest::never` and a level hint of off; `set_level` rebuilds the interest cache. On, a span's state sits in atomics in its thread's slab. Making, entering, leaving, cloning and closing it take no lock, on any thread. A span past its thread's slab is kept under a lock instead.
+- Off, it answers `Interest::never`, and a level hint of off while the filter selects nothing (CORE-4). Each `set_filter` rebuilds the interest cache. On, a span's state sits in atomics in its thread's slab. Making, entering, leaving, cloning and closing it take no lock, on any thread. A span past its thread's slab is kept under a lock instead.
 - A parent that encloses a span on its thread shows in its depth; any other parent is its cause. Long text is cut at `TEXT_MAX` and counted.
 - Where: `crates/logweaver_tracing` (`subscriber.rs`, `values.rs` for the fields, `slots.rs` for span state, `ids.rs` and `spans.rs` for spans past a slab).
 - Tested: `crates/logweaver_tracing/tests/it/spans.rs`, `tests/it/events.rs`, `tests/it/threads.rs`, `tests/it/warm.rs`; its cost limits in BENCH-1.
@@ -204,7 +205,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - a frame's marks: under 1% of the frame;
   - a warm frame: no extra allocation.
 - Where: `crates/logweaver_benchmarks/benches/marks` (`cargo bench -p logweaver_benchmarks --bench marks`): a mark off, a span on 1 and 4 threads, `span!` with a field off and on, records lost, a warm frame's allocations. `benches/tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads, records lost, a warm frame's allocations.
-- Tested: on an M1 Max (Linux) a mark off takes 0.33 ns, and so does `span!` off. A span on takes 68 ns on 1 thread and 73 ns on 4; `span!` with a field on takes 81 ns. A warm frame allocates nothing. Through `logweaver_tracing`, `info_span!` off takes 1.12 ns. On, it takes 99 ns on 1 thread and 99 to 101 ns on 4; a clock read there is 19.5 ns.
+- Tested on an M1 Max (Linux):
+  - marks: a mark off and `span!` off take 0.33 ns. A span on takes 68 ns on 1 thread and 73 ns on 4; `span!` with a field on takes 81 ns. A warm frame allocates nothing.
+  - `logweaver_tracing`: `info_span!` off takes 1.12 ns. On, it takes 99 ns on 1 thread and 99 to 101 ns on 4; a clock read there is 19.5 ns.
+  - with the filter (CORE-4), on the performance cores: a mark off takes 0.33 ns, `info_span!` on 98 to 99 ns.
 - Open: a record into the run (CAP-4), a frame's share, and Quill's message through `info!`.
 
 ## BUILD: build and tooling
