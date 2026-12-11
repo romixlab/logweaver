@@ -32,9 +32,9 @@ pub use args::{Arg, Args, ArgsError, Value, ValueKind};
 pub use callsite::{ArgKind, CallsiteDef, CallsiteId, FIELDS_MAX, FieldDef, MarkKind};
 #[cfg(feature = "std")]
 pub use callsite::{CallsiteDefOwned, FieldDefOwned};
-pub use item::{FilterChange, FilterOrigin, Loss, MarkItem};
+pub use item::{BoostChange, BoostEnd, FilterChange, FilterOrigin, Loss, MarkItem};
 #[cfg(feature = "std")]
-pub use item::{FilterChangeOwned, LossOwned, MarkItemOwned};
+pub use item::{BoostChangeOwned, FilterChangeOwned, LossOwned, MarkItemOwned};
 pub use level::Level;
 #[cfg(feature = "std")]
 pub use record::RecordOwned;

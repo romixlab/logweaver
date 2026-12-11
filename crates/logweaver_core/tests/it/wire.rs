@@ -1,8 +1,8 @@
 //! Callsite definitions, records and levels written and read back, borrowed and owned.
 
-use exact_units::{Bytes, Count, Seq};
+use exact_units::{Bytes, Count, Nanos, Seq};
 use logweaver_core::{
-    ArgKind, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef, FilterChange, FilterChangeOwned, FilterOrigin, Level,
+    ArgKind, BoostChange, BoostChangeOwned, BoostEnd, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef, FilterChange, FilterChangeOwned, FilterOrigin, Level,
     Loss, MarkId, MarkItem, MarkItemOwned, MarkKind, Record, RecordOwned, ThreadId, Tick, Value, ValueKind,
 };
 use shrink_wrap::prelude::*;
@@ -240,6 +240,49 @@ fn filter_changes_round_trip() {
             (back.seq, back.filter.as_str(), back.origin),
             (change.seq, change.filter, origin),
             "{change:?} reads back"
+        );
+    }
+}
+
+#[test]
+fn boost_changes_round_trip() {
+    let changes = [
+        BoostChange::Start {
+            seq: Seq::new(1),
+            filter: "ww_tape::read=trace",
+            span: "",
+            lasting: Nanos::new(30_000_000_000),
+            origin: FilterOrigin::Remote,
+        },
+        BoostChange::Start {
+            seq: Seq::new(2),
+            filter: "store=debug",
+            span: "request",
+            lasting: Nanos::new(1),
+            origin: FilterOrigin::Call,
+        },
+        BoostChange::End {
+            seq: Seq::new(3),
+            boost: Seq::new(1),
+            why: BoostEnd::Lapsed,
+        },
+        BoostChange::End {
+            seq: Seq::new(4),
+            boost: Seq::new(2),
+            why: BoostEnd::Ended {
+                origin: FilterOrigin::Remote,
+            },
+        },
+    ];
+    for change in changes {
+        let mut buf = [0_u8; 64];
+        let bytes = change.to_ww_bytes(&mut buf).unwrap();
+        assert_eq!(BoostChange::from_ww_bytes(bytes).unwrap(), change, "{change:?} reads back");
+        let owned = BoostChangeOwned::from_ww_bytes_owned(bytes).unwrap();
+        assert_eq!(
+            matches!(owned, BoostChangeOwned::Start { .. }),
+            matches!(change, BoostChange::Start { .. }),
+            "{change:?} reads back owned"
         );
     }
 }

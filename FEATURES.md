@@ -159,9 +159,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_marks/src/budget.rs`, spent in `src/thread.rs`, handed in `src/drain.rs`; `Loss::Target` in `crates/logweaver_core/src/item.rs`, written in `crates/logweaver/src/writer.rs`.
 - Tested: `crates/logweaver_marks/tests/it/budget.rs` and the unit tests of `budget.rs`: a flood loses past the budget, other targets and threads stay whole. `crates/logweaver/tests/it/losses.rs` finds the drops in the run.
 
-### 📋 CAP-17 level-boosts
+### 🚧 CAP-17 level-boosts
 - A raise of the filter that ends by itself: for a target and a time, such as `ww_tape::read=trace` for 30 s. Or inside one span and its children, on the thread that opened it.
 - The filter in force before comes back when the boost ends; a boost is set by the same routes as CAP-15.
+- Each start and end is saved as a `logweaver_core::BoostChange` (wire w1.1); tested in `crates/logweaver_core/tests/it/wire.rs`.
+- Open: the boosts in the marks crate, the writer's track and the remote calls.
 
 ## RING: application to collector
 
