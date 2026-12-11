@@ -22,6 +22,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `set_filter` replaces the filter at run time; each callsite caches its decision, recomputed on a replace (CORE-4).
 - `MarkItem` and `Loss`: a record as its track's item and the capture's losses, as saved data (CAP-4).
 - `Args::encoded`: a mark's arguments as encoded, which a writer saves as they are (CAP-4).
+- `Sink::drained`: a sink is told when a drain ends, so it writes in batches (CAP-4).
 
 ### Changed
 

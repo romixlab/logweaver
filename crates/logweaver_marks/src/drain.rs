@@ -64,6 +64,10 @@ pub trait Sink {
 
     /// The value of a gauge at time `at`.
     fn gauge(&mut self, at: Nanos<u64>, name: &'static str, value: i64);
+
+    /// The end of a drain: every thread's records and the gauges were handed on. A sink that writes in batches
+    /// writes its batch here; the default does nothing.
+    fn drained(&mut self) {}
 }
 
 /// Takes the records of every marking thread and hands them to a [`Sink`], with the callsites and gauges.
@@ -91,8 +95,8 @@ impl Drain {
         }
     }
 
-    /// Hands every thread's records since the last drain to `sink`, then the gauges; the calling thread's own
-    /// marks are suppressed meanwhile.
+    /// Hands every thread's records since the last drain to `sink`, then the gauges, then tells it the drain ended
+    /// ([`Sink::drained`]); the calling thread's own marks are suppressed meanwhile.
     pub fn drain(&mut self, sink: &mut impl Sink) {
         let _quiet = suppress();
         self.threads.clear();
@@ -127,6 +131,7 @@ impl Drain {
             }
         }
         self.gauges(sink);
+        sink.drained();
     }
 
     /// The threads the last drain visited: those marking, and those ended whose records it took.

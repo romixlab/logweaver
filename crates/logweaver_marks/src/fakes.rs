@@ -70,6 +70,8 @@ pub struct Collect {
     pub broken: usize,
     /// Each callsite handed or record taken, in order: `Ok` a callsite, `Err` a record's callsite.
     pub order: Vec<Result<CallsiteId, CallsiteId>>,
+    /// Drains ended ([`Sink::drained`]), and how many records and gauges were handed before the last one ended.
+    pub drained: Vec<(usize, usize)>,
 }
 
 impl Collect {
@@ -117,5 +119,9 @@ impl Sink for Collect {
 
     fn gauge(&mut self, at: Nanos<u64>, name: &'static str, value: i64) {
         self.gauges.push((at, name, value));
+    }
+
+    fn drained(&mut self) {
+        self.drained.push((self.marks.len(), self.gauges.len()));
     }
 }

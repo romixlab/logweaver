@@ -108,6 +108,11 @@ fn gauges_are_read_at_each_drain() {
     drain.drain(&mut sink);
     let got: Vec<(&str, i64)> = sink.gauges.iter().map(|(_, name, value)| (*name, *value)).collect();
     assert_eq!(got, [("test.queued", 3), ("test.depth", 7)], "set and pulled");
+    assert_eq!(
+        sink.drained,
+        [(sink.marks.len(), 2)],
+        "the drain's end is told once, after the records and gauges"
+    );
 
     depth.store(9, Ordering::Relaxed);
     drop(pulled);
