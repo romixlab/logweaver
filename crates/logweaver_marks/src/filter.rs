@@ -10,6 +10,7 @@ use exact_units::{Bytes, Nanos, Seq, units};
 use logweaver_core::Level;
 
 use crate::CALLSITES_MAX;
+use crate::boost::Boosts;
 use crate::callsite::{Callsite, Interest};
 use crate::clock::now;
 use crate::thread::lock;
@@ -174,6 +175,33 @@ impl Filter {
     pub fn max_level(&self) -> Option<Level> {
         self.directives.iter().map(|d| d.level).fold(self.default, Option::max)
     }
+
+    /// This filter raised by `by`: each target's level is the finer of the two filters' levels for it.
+    ///
+    /// It may hold more than [`DIRECTIVES_MAX`] directives, and its text more than [`FILTER_TEXT_MAX`] bytes.
+    pub(crate) fn raised(&self, by: &Self) -> Self {
+        let mut targets: Vec<&str> = self
+            .directives
+            .iter()
+            .chain(&by.directives)
+            .map(|d| &*d.target)
+            .collect();
+        targets.sort_unstable_by(|a, b| (b.len(), *b).cmp(&(a.len(), *a)));
+        targets.dedup();
+        // The longest target of either filter that covers a callsite's target covers no other target of either:
+        // each filter's level for the callsite is its level for that target.
+        let directives = targets
+            .into_iter()
+            .map(|target| Directive {
+                target: target.into(),
+                level: self.level_of(target).max(by.level_of(target)),
+            })
+            .collect();
+        Self {
+            default: self.default.max(by.default),
+            directives,
+        }
+    }
 }
 
 impl FromStr for Filter {
@@ -301,17 +329,34 @@ pub struct FilterChange {
     pub origin: FilterOrigin,
 }
 
-/// The filter in force, every callsite whose interest it decided, and the latest changes.
+/// The filter set, the boosts on it, every callsite whose interest they decided, and the latest changes.
 struct Selection {
+    /// The filter [`set_filter`] put in force.
     filter: Filter,
+    /// `filter` raised by every boost in force everywhere: what decides a callsite outside boosted spans.
+    in_force: Filter,
+    boosts: Boosts,
     seen: Vec<&'static Callsite>,
     /// The latest changes, oldest first, at most [`FILTER_CHANGES_MAX`].
     changes: VecDeque<FilterChange>,
 }
 
-// spirit-level: allow(static-interior-mutability) the one filter of the process: replaced by set_filter, read by a callsite's first mark
+impl Selection {
+    /// Raises the filter by the boosts again and decides every callsite seen so far again.
+    fn reselect(&mut self) {
+        self.in_force = self.boosts.raise(&self.filter);
+        for callsite in &self.seen {
+            decide(&self.in_force, &self.boosts, callsite);
+        }
+        MAX_RANK.store(self.in_force.max_level().map_or(0, Level::rank), Ordering::Relaxed);
+    }
+}
+
+// spirit-level: allow(static-interior-mutability) the one filter of the process: replaced by set_filter, raised by boosts, read by a callsite's first mark
 static SELECTION: Mutex<Selection> = Mutex::new(Selection {
     filter: Filter::OFF,
+    in_force: Filter::OFF,
+    boosts: Boosts::new(),
     seen: Vec::new(),
     changes: VecDeque::new(),
 });
@@ -327,6 +372,8 @@ static HOOKS: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
 
 /// Puts `filter` in force: every callsite seen so far turns on or off at once, then the [`on_replace`] hooks run.
 ///
+/// Boosts in force ([`crate::boost`]) stay in force over it, each until its end.
+///
 /// The change is kept, with its time on the marks' clock, for the next drain to hand to its sink: a writer records
 /// it in the run. Reading that time fixes the marks' [`epoch`](crate::epoch) if no mark or read of the clock fixed
 /// it before. A thread that marks while the filter is replaced may record a mark or two by the old filter; a mark
@@ -337,12 +384,8 @@ pub fn set_filter(filter: Filter) {
 
 /// Puts `filter` in force as [`set_filter`] does, the change recorded as coming from `origin`.
 pub fn set_filter_from(filter: Filter, origin: FilterOrigin) {
-    let max = filter.max_level();
     {
         let mut selection = lock(&SELECTION);
-        for callsite in &selection.seen {
-            callsite.set_interest(interest(&filter, callsite));
-        }
         let seq = Seq::new(CHANGE_SEQ.load(Ordering::Relaxed)).next();
         if selection.changes.len() >= FILTER_CHANGES_MAX {
             selection.changes.pop_front();
@@ -354,10 +397,37 @@ pub fn set_filter_from(filter: Filter, origin: FilterOrigin) {
             origin,
         });
         selection.filter = filter;
-        MAX_RANK.store(max.map_or(0, Level::rank), Ordering::Relaxed);
+        selection.reselect();
         CHANGE_SEQ.store(seq.get(), Ordering::Release);
     }
-    // Copied out and run without a lock: a hook calls back into the filter, as `tracing`'s cache rebuild does.
+    run_hooks();
+}
+
+/// Runs `change` on the boosts; when it returns `Ok`, decides every callsite seen so far again and runs the
+/// [`on_replace`] hooks.
+pub(crate) fn reselect<R, E>(change: impl FnOnce(&mut Boosts) -> Result<R, E>) -> Result<R, E> {
+    let changed = {
+        let mut selection = lock(&SELECTION);
+        let changed = change(&mut selection.boosts);
+        if changed.is_ok() {
+            selection.reselect();
+        }
+        changed
+    };
+    if changed.is_ok() {
+        run_hooks();
+    }
+    changed
+}
+
+/// What `read` reads of the boosts.
+pub(crate) fn with_boosts<R>(read: impl FnOnce(&Boosts) -> R) -> R {
+    read(&lock(&SELECTION).boosts)
+}
+
+/// Runs the [`on_replace`] hooks, copied out and run without a lock: a hook calls back into the filter, as
+/// `tracing`'s cache rebuild does.
+fn run_hooks() {
     let hooks = lock(&HOOKS).clone();
     for hook in hooks {
         hook();
@@ -385,25 +455,26 @@ pub(crate) fn changes_since(seen: Option<u64>, into: &mut Vec<FilterChange>) {
     }
 }
 
-/// The filter in force.
+/// The filter in force, as [`set_filter`] put it: without the boosts on it.
 pub fn filter() -> Filter {
     lock(&SELECTION).filter.clone()
 }
 
-/// The finest level the filter in force selects for any target; `None` when it selects nothing.
+/// The finest level the filter in force, raised by the boosts everywhere, selects for any target; `None` when it
+/// selects nothing.
 pub fn max_level() -> Option<Level> {
     Level::from_rank(MAX_RANK.load(Ordering::Relaxed))
 }
 
-/// Whether the filter in force selects marks of `target` at `level`.
+/// Whether the filter in force, raised by the boosts everywhere, selects marks of `target` at `level`.
 ///
 /// It takes the filter's lock: for a cache's first look at a callsite, as `tracing`'s `register_callsite`, never
 /// for each mark.
 pub fn selects(target: &str, level: Level) -> bool {
-    lock(&SELECTION).filter.selects(target, level)
+    lock(&SELECTION).in_force.selects(target, level)
 }
 
-/// Adds `hook`, called after each [`set_filter`]: for a bridge that keeps a cache of its own, as `tracing` does.
+/// Adds `hook`, called after each [`set_filter`] and each start and end of a boost: for a bridge that keeps a cache of its own, as `tracing` does.
 ///
 /// # Panics
 ///
@@ -414,13 +485,20 @@ pub fn on_replace(hook: fn()) {
     hooks.push(hook);
 }
 
-/// The interest of `callsite` under `filter`.
-fn interest(filter: &Filter, callsite: &Callsite) -> Interest {
-    if filter.selects(callsite.target(), callsite.level()) {
+/// Decides and keeps the interest of `callsite` under the filter `in_force` and the boosts inside spans.
+fn decide(in_force: &Filter, boosts: &Boosts, callsite: &Callsite) -> Interest {
+    let on = in_force.selects(callsite.target(), callsite.level());
+    let (inside, opens) = boosts.masks(callsite, on);
+    callsite.set_boosts(inside, opens);
+    let interest = if on {
         Interest::On
+    } else if inside != 0 || opens != 0 {
+        Interest::Boosted
     } else {
         Interest::Off
-    }
+    };
+    callsite.set_interest(interest);
+    interest
 }
 
 /// Decides the interest of a callsite not seen before, and keeps it so that [`set_filter`] decides it again;
@@ -431,14 +509,12 @@ pub(crate) fn see(callsite: &'static Callsite) -> Interest {
     if let Some(known) = callsite.interest_seen() {
         return known;
     }
-    let decided = if selection.seen.len() >= CALLSITES_MAX {
-        Interest::Lost
-    } else {
-        selection.seen.push(callsite);
-        interest(&selection.filter, callsite)
-    };
-    callsite.set_interest(decided);
-    decided
+    if selection.seen.len() >= CALLSITES_MAX {
+        callsite.set_interest(Interest::Lost);
+        return Interest::Lost;
+    }
+    selection.seen.push(callsite);
+    decide(&selection.in_force, &selection.boosts, callsite)
 }
 
 #[cfg(test)]
@@ -512,6 +588,25 @@ mod tests {
         assert_eq!(parse("warn,a=debug,b=off").max_level(), Some(Level::Debug));
         assert_eq!(parse("a=error").max_level(), Some(Level::Error));
         assert_eq!(Filter::up_to(Level::Info).max_level(), Some(Level::Info));
+    }
+
+    #[test]
+    fn a_raise_takes_the_finer_level_of_each_target() {
+        let raised =
+            parse("info,ww_tape=warn,ww_tape::read::piece=off").raised(&parse("ww_tape::read=trace,app=error"));
+        for (target, level) in [
+            ("ww_tape::read::piece", Some(Level::Trace)),
+            ("ww_tape::read", Some(Level::Trace)),
+            ("ww_tape::write", Some(Level::Warn)),
+            ("app", Some(Level::Info)),
+            ("other", Some(Level::Info)),
+        ] {
+            assert_eq!(raised.level_of(target), level, "{target}");
+        }
+        assert_eq!(parse("warn").raised(&parse("debug")), parse("debug"), "the default too");
+        assert_eq!(Filter::OFF.raised(&Filter::OFF), Filter::OFF);
+        let shown = raised.to_string();
+        assert_eq!(parse(&shown), raised, "{shown:?} parses back");
     }
 
     #[test]

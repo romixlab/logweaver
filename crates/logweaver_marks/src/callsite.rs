@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 
 use logweaver_core::Level;
 
@@ -97,6 +97,8 @@ pub struct Callsite {
     id: AtomicU64,
     /// Whether the filter selects it: [`UNSEEN`] until its first mark, then an [`Interest`].
     interest: AtomicU8,
+    /// The slots of the boosts inside spans that select it in the low 16 bits, of those it opens above.
+    boosts: AtomicU32,
 }
 
 /// A callsite's interest before its first mark: no filter decided it yet.
@@ -107,6 +109,8 @@ const OFF: u8 = 1;
 const ON: u8 = 2;
 /// [`Interest::Lost`] as a callsite keeps it.
 const LOST: u8 = 3;
+/// [`Interest::Boosted`] as a callsite keeps it.
+const BOOSTED: u8 = 4;
 
 /// Whether a callsite's marks are recorded, as the filter in force decided it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +121,9 @@ pub(crate) enum Interest {
     On,
     /// It came past [`CALLSITES_MAX`] callsites: its marks are lost and counted.
     Lost,
+    /// The filter does not select it, but a boost inside spans does, or it opens such a boost: its masks say which
+    /// ([`Callsite::boost_slots`]).
+    Boosted,
 }
 
 impl Callsite {
@@ -142,6 +149,7 @@ impl Callsite {
             fields: &[],
             id: AtomicU64::new(0),
             interest: AtomicU8::new(UNSEEN),
+            boosts: AtomicU32::new(0),
         }
     }
 
@@ -256,6 +264,7 @@ impl Callsite {
             OFF => Some(Interest::Off),
             ON => Some(Interest::On),
             LOST => Some(Interest::Lost),
+            BOOSTED => Some(Interest::Boosted),
             _ => None,
         }
     }
@@ -266,8 +275,23 @@ impl Callsite {
             Interest::Off => OFF,
             Interest::On => ON,
             Interest::Lost => LOST,
+            Interest::Boosted => BOOSTED,
         };
         self.interest.store(value, Ordering::Relaxed);
+    }
+
+    /// The slots of the boosts inside spans that select it while the filter in force does not, and of those it
+    /// opens.
+    #[inline]
+    pub(crate) fn boost_slots(&self) -> (u16, u16) {
+        let [a, b, c, d] = self.boosts.load(Ordering::Relaxed).to_le_bytes();
+        (u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d]))
+    }
+
+    /// Keeps the slots of the boosts inside spans that select it, and of those it opens.
+    pub(crate) fn set_boosts(&self, inside: u16, opens: u16) {
+        self.boosts
+            .store(u32::from(opens) << 16 | u32::from(inside), Ordering::Relaxed);
     }
 
     /// Its number, registering it at the first call; `None` once [`CALLSITES_MAX`] are registered.

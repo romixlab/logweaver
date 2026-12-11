@@ -79,6 +79,28 @@
 //! replace is kept as a [`FilterChange`] for the next drain to hand to its sink ([`Sink::filter`]), so that a
 //! writer records it in the run.
 //!
+//! # Boosts
+//!
+//! A [`Boost`] raises the filter for a time and then ends by itself: the filter in force before comes back. A boost
+//! everywhere raises it on every thread; a boost inside spans raises it only inside each span of one name and its
+//! children, on the thread that opened the span, and records the span itself.
+//!
+//! ```
+//! use exact_units::Millis;
+//! use logweaver_marks::{Boost, Filter};
+//!
+//! logweaver_marks::set_filter("info".parse()?);
+//! // ww_tape's reads at trace for 30 s, everywhere.
+//! logweaver_marks::boost(Boost::everywhere("ww_tape::read=trace".parse()?, Millis::new(30_000)))?;
+//! // The store at debug inside each `tape.read` span, for a minute.
+//! logweaver_marks::boost(Boost::in_spans("tape.read", "eventfull_store=debug".parse()?, Millis::new(60_000)))?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A boost ends at the first drain at or after its end ([`end_boosts_due`]), or at [`end_boost`]; at most
+//! [`BOOSTS_MAX`] are in force at once. Each start and end is kept as a [`BoostChange`] for the next drain to hand to
+//! its sink ([`Sink::boost`]). A callsite off by the filter and in no boost's raise costs what it cost before.
+//!
 //! # Cost
 //!
 //! Off (the filter does not select the callsite), a mark costs one relaxed load of the callsite's own decision
@@ -115,6 +137,7 @@
 //! guard; [`Drain::drain`] holds one while it runs.
 
 mod args;
+mod boost;
 mod budget;
 mod callsite;
 mod clock;
@@ -132,6 +155,10 @@ mod thread;
 use exact_units::{Bytes, Millis};
 
 pub use args::{Arg, Value};
+pub use boost::{
+    ActiveBoost, BOOST_CHANGES_MAX, BOOST_LASTING_MAX, BOOSTS_MAX, Boost, BoostChange, BoostError, BoostId, boost,
+    boost_from, boosts, end_boost, end_boosts_due,
+};
 pub use budget::{
     BUDGET_INTERVAL, OTHER_TARGETS, OverBudget, TARGET_BUDGET_DEFAULT, TARGETS_MAX, set_target_budget, target_budget,
 };

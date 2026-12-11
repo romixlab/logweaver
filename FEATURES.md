@@ -163,7 +163,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - A raise of the filter that ends by itself: for a target and a time, such as `ww_tape::read=trace` for 30 s. Or inside one span and its children, on the thread that opened it.
 - The filter in force before comes back when the boost ends; a boost is set by the same routes as CAP-15.
 - Each start and end is saved as a `logweaver_core::BoostChange` (wire w1.1); tested in `crates/logweaver_core/tests/it/wire.rs`.
-- Open: the boosts in the marks crate, the writer's track and the remote calls.
+- `logweaver_marks::boost` and `boost_from` start one, `end_boost` ends one early, a drain ends those due. A span boost keeps its slot in each callsite's masks: off marks stay one load and one branch.
+- Where: `crates/logweaver_marks/src/boost.rs`; tested in `crates/logweaver_marks/tests/it/boost.rs`.
+- Open: the writer's track and the remote calls.
 
 ## RING: application to collector
 
@@ -267,6 +269,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### ✅ BUILD-2 cross-repo-patch
 - logweaver and eventfull depend on each other by git, crate by crate. logweaver's workspace patches `logweaver_marks` to its own path, and applications name both repos by the same URL form. Otherwise cargo builds two copies, and marks land in a buffer nobody drains.
 - Where: `[patch."https://github.com/romixlab/logweaver"]` in `Cargo.toml`; the URL form for applications in `AGENTS.md`, Layout.
+
+### 📋 BUILD-3 marks-surface
+- `logweaver_marks` offers 64 public items per 1000 code lines, past spirit_level's 50; an exception holds it there until 2027-06-30. Move what only the macros' expansion names behind one hidden module, or out of the crate.
+- Where: `[[exceptions]]` of `pub-surface` in `spirit_level.toml`.
 
 ## Dropped and superseded
 
