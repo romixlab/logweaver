@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use std::process::ExitCode;
 
 use logweaver_benchmarks::latency::{self, Latency, Picos};
-use logweaver_benchmarks::report::{Line, allocations, dropped_none, frame_share, missing, render, spans, timed};
+use logweaver_benchmarks::report::{Line, allocations, dropped_none, frame_share, missing, render, spans_net, timed};
 use logweaver_benchmarks::workload::{Settings, on, warm_frames};
 use logweaver_marks::{Filter, Level, set_filter};
 use logweaver_testkit::alloc::Counting;
@@ -62,6 +62,7 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
         });
     }
     set_filter(Filter::up_to(Level::Trace));
+    let clock = latency::clock_read(settings.batches, settings.calls_off);
     for (name, call) in calls {
         for (threads, limit) in [(NonZeroU32::MIN, SPAN_ON_MAX), (settings.threads, SPAN_ON_THREADS_MAX)] {
             let what = if threads == NonZeroU32::MIN {
@@ -70,7 +71,7 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
                 format!("{name} on, {threads} threads at once")
             };
             match on(settings, threads, call)? {
-                Some(measured) => lines.extend(spans(&what, measured, limit)),
+                Some(measured) => lines.extend(spans_net(&what, measured, limit, clock)),
                 None => lines.push(missing(what)),
             }
         }

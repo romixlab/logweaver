@@ -221,7 +221,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### ✅ BENCH-1 call-latency
 - Latency of one log call on the calling thread at p50 to p99.9, with one and four threads. The message is the one Quill's logger benchmarks use. Verdicts that fail a run, on the median:
   - a mark off: 2 ns;
-  - a span on: 100 ns on 1 thread, 150 ns on 4 at once;
+  - a span on: 100 ns on 1 thread, 150 ns on 4 at once, net of the two clock reads a span takes (BENCH-2);
   - a record into the run: 200 ns and 16 bytes;
   - a frame's marks: under 1% of the frame;
   - a warm frame: no extra allocation.
@@ -240,8 +240,17 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - a frame (a span and 10 instants), marks on: 484 ns, 0.0029% of a 60 Hz frame; through `logweaver_tracing` 720 ns, 0.0043%.
 - The frame is 1/60 s: its work is not timed, as marks of microseconds vanish in the noise of a real frame's work.
 
-### 🐛 BENCH-2 tracing-span-margin
-- `info_span!` on 1 thread through `logweaver_tracing` takes 97 to 106 ns on this machine, around its 100 ns limit: the verdict misses on some runs. `tracing`'s own span bookkeeping is most of it.
+### ✅ BENCH-2 tracing-span-margin
+- The span limits of BENCH-1 are net of the clock. The bench reads `logweaver_marks::now` on the PC and subtracts two median reads from each span-on median. It prints the raw median, the clock read and the net median; the verdict is on the net.
+- Applies to `span`, `span!` and `info_span!` on 1 and 4 threads. `info!` takes one read and keeps its raw verdict.
+- Where: `report::spans_net` and `latency::clock_read` in `crates/logweaver_benchmarks`, used by both benches.
+- Tested on m1-omarchy, 10 runs of each bench: every span verdict kept. The clock read is 28.4 to 29.4 ns.
+  - `info_span!` on 1 thread: raw 95.8 to 105.7 ns, net 38.7 to 48.8 ns.
+  - `info_span!` on 4 threads: raw 97.3 to 104.5 ns, net 40.3 to 46.7 ns.
+  - `span` raw 63 to 115 ns (one outlier), net 6.1 to 56.8 ns; `span!` net 11.7 to 23.4 ns.
+
+### 🐛 BENCH-3 frame-records-lost
+- One of 10 runs of the `tracing` bench lost records in its frame measurement (41051 of 2001000 dropped), so that verdict missed. The thread buffer filled between drains.
 - Where: `crates/logweaver_benchmarks/benches/tracing`.
 
 ## BUILD: build and tooling

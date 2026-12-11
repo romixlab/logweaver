@@ -39,6 +39,16 @@ pub fn per_call(calls: NonZeroU32, run: impl FnOnce()) -> Picos {
     Picos::new(u64::try_from(per_call).unwrap_or(u64::MAX))
 }
 
+/// The median time of one read of the marks' clock, `logweaver_marks::now`, on this machine.
+///
+/// A span reads that clock twice, so its limit is checked net of two of these.
+pub fn clock_read(batches: NonZeroU32, calls: NonZeroU32) -> Option<Picos> {
+    Latency::of(sample(batches, calls, || {
+        black_box(logweaver_marks::now());
+    }))
+    .map(|latency| latency.p50)
+}
+
 /// The time of one call at the median and the tail.
 #[derive(Clone, Copy, Debug)]
 pub struct Latency {

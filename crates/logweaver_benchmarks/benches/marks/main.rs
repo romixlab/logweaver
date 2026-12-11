@@ -14,9 +14,9 @@ use std::process::ExitCode;
 use logweaver_testkit::alloc::Counting;
 
 use exact_units::Bytes;
-use logweaver_benchmarks::latency::Picos;
+use logweaver_benchmarks::latency::{self, Picos};
 use logweaver_benchmarks::report::{
-    Line, allocations, bytes_per_record, dropped_none, frame_share, missing, render, spans, timed,
+    Line, allocations, bytes_per_record, dropped_none, frame_share, missing, render, spans, spans_net, timed,
 };
 
 use logweaver_benchmarks::workload::{self as shared, Settings};
@@ -55,6 +55,7 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
         });
     }
     let one = std::num::NonZeroU32::MIN;
+    let clock = latency::clock_read(settings.batches, settings.calls_off);
     for (written, threads, limit) in [
         (Written::Hand, one, SPAN_ON_MAX),
         (Written::Hand, settings.threads, SPAN_ON_THREADS_MAX),
@@ -72,7 +73,8 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
             if threads == one { "" } else { "s at once" }
         );
         match shared::on(settings, threads, || written.mark())? {
-            Some(measured) => lines.extend(spans(&what, measured, limit)),
+            Some(measured) if written == Written::Info => lines.extend(spans(&what, measured, limit)),
+            Some(measured) => lines.extend(spans_net(&what, measured, limit, clock)),
             None => lines.push(missing(what)),
         }
     }

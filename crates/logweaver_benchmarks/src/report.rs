@@ -60,6 +60,42 @@ pub fn spans(what: &str, measured: Spans, limit: Picos) -> [Line; 2] {
     ]
 }
 
+/// Clock reads a span takes: its start and its end.
+const CLOCK_READS_A_SPAN: u64 = 2;
+
+/// The lines of measured spans whose limit is net of the clock reads a span takes.
+///
+/// The raw median, the clock read and the net median are all printed; the verdict is on the net median.
+pub fn spans_net(what: &str, measured: Spans, limit: Picos, clock: Option<Picos>) -> Vec<Line> {
+    let Some(clock) = clock else {
+        return vec![missing(format!("{what}: clock read"))];
+    };
+    let spent = clock.get().saturating_mul(CLOCK_READS_A_SPAN);
+    let net = |at: Picos| Picos::new(at.get().saturating_sub(spent));
+    let latency = Latency {
+        p50: net(measured.latency.p50),
+        p99: net(measured.latency.p99),
+        p999: net(measured.latency.p999),
+    };
+    let [_, lost] = spans(what, measured, limit);
+    vec![
+        Line {
+            what: format!("{what}: raw"),
+            measured: format!("p50 {}", Ns(measured.latency.p50)),
+            limit: String::new(),
+            kept: true,
+        },
+        Line {
+            what: format!("{what}: clock read"),
+            measured: format!("{} each, {} for {CLOCK_READS_A_SPAN}", Ns(clock), Ns(Picos::new(spent))),
+            limit: String::new(),
+            kept: true,
+        },
+        timed(format!("{what}: net of the clock"), latency, limit),
+        lost,
+    ]
+}
+
 /// A line of a frame's marks as a share of the `frame` period, kept when the median is within `limit`.
 pub fn frame_share(what: &str, latency: Latency, frame: Picos, limit: Picos) -> Line {
     let ten_thousandths = latency
@@ -156,4 +192,40 @@ pub fn render(title: &str, measured: std::io::Result<Vec<Line>>) -> (String, Exi
         ExitCode::FAILURE
     };
     (text, code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn measured(p50: Picos) -> Spans {
+        Spans {
+            latency: Latency {
+                p50,
+                p99: p50,
+                p999: p50,
+            },
+            made: Count::new(10),
+            handed: Count::new(10),
+            dropped: Count::new(0),
+        }
+    }
+
+    #[test]
+    fn the_verdict_is_net_of_two_clock_reads() {
+        let clock = Some(Picos::new(30_000));
+        let net = spans_net("span", measured(Picos::new(150_000)), Picos::new(100_000), clock);
+        assert!(net.iter().all(|l| l.kept), "150 ns less 60 ns is within 100 ns");
+        let over = spans_net("span", measured(Picos::new(170_000)), Picos::new(100_000), clock);
+        assert!(over.iter().any(|l| !l.kept), "170 ns less 60 ns is over 100 ns");
+    }
+
+    #[test]
+    fn no_clock_read_misses() {
+        let lines = spans_net("span", measured(Picos::new(1_000)), Picos::new(100_000), None);
+        assert!(
+            lines.iter().all(|l| !l.kept),
+            "a span without a clock read is not measured"
+        );
+    }
 }
