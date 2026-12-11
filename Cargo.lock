@@ -80,6 +80,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "darling"
+version = "0.24.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed17f5901b6630b993ca003def43f2f8ef4014fc13b047b57aad617ff32bc2ec"
+dependencies = [
+ "darling_core",
+ "darling_macro",
+]
+
+[[package]]
+name = "darling_core"
+version = "0.24.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6837e2cf7485aaae18f86181d2f0e9a7ed297a025e220aeabf63fdebd3a2ddff"
+dependencies = [
+ "ident_case",
+ "proc-macro2",
+ "quote",
+ "strsim",
+ "syn",
+]
+
+[[package]]
+name = "darling_macro"
+version = "0.24.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ac7135c3ef02b2f7833bbeb1be5ba7f966dcde8a87c6b87f65a778d71a02785"
+dependencies = [
+ "darling_core",
+ "quote",
+ "syn",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -148,6 +182,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ident_case"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
+
+[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -210,6 +250,8 @@ dependencies = [
  "logweaver_core",
  "shrink_wrap",
  "wire_weaver_evolution",
+ "ww_api",
+ "ww_version",
 ]
 
 [[package]]
@@ -281,6 +323,16 @@ name = "pastey"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
+
+[[package]]
+name = "pathsearch"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da983bc5e582ab17179c190b4b66c7d76c5943a69c6d34df2a2b6bf8a2977b05"
+dependencies = [
+ "anyhow",
+ "libc",
+]
 
 [[package]]
 name = "pin-project-lite"
@@ -463,6 +515,22 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "strsim"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "subprocess"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357bfac1d7af31600c3d45744ac453a4a25fc0f8b2ebe22db07d147745711cff"
+dependencies = [
+ "libc",
+ "windows-sys",
+]
 
 [[package]]
 name = "syn"
@@ -656,6 +724,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "wire_weaver_derive"
+version = "0.7.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#9bc8b79629dba33400dabf5fa90eca851fe92b7c"
+dependencies = [
+ "anyhow",
+ "cargo_toml",
+ "convert_case",
+ "darling",
+ "pathsearch",
+ "proc-macro2",
+ "quote",
+ "subprocess",
+ "syn",
+ "wire_weaver_core",
+ "ww_global",
+ "ww_snapshots",
+]
+
+[[package]]
 name = "wire_weaver_evolution"
 version = "0.7.0"
 source = "git+https://github.com/vhrdtech/wire_weaver#9bc8b79629dba33400dabf5fa90eca851fe92b7c"
@@ -668,6 +755,18 @@ dependencies = [
  "ww_numeric",
  "ww_self",
  "ww_snapshots",
+ "ww_version",
+]
+
+[[package]]
+name = "ww_api"
+version = "0.7.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#9bc8b79629dba33400dabf5fa90eca851fe92b7c"
+dependencies = [
+ "exact_units",
+ "shrink_wrap",
+ "wire_weaver_derive",
+ "ww_error",
  "ww_version",
 ]
 

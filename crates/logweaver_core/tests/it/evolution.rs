@@ -14,3 +14,26 @@ fn api_evolution() {
         .any(|e| e.unwrap().path().extension().is_some_and(|x| x == "ron"));
     wire_weaver_evolution::Check::new(dir).strict(released).assert();
 }
+
+/// The bundle a run carries: made from this source on wire line w1, every saved type in it, nothing of the machine.
+#[test]
+fn source_bundle_describes_the_saved_types() {
+    let wire = logweaver_core::SOURCE_WIRE.unwrap();
+    assert_eq!(
+        (wire.line.0, wire.revision.0),
+        (1, 0),
+        "wire line w1.0, as Cargo.toml declares"
+    );
+    let text = String::from_utf8_lossy(logweaver_core::SOURCE_BUNDLE);
+    for name in ["CallsiteDef", "MarkItem", "Loss", "Record", "Level"] {
+        assert!(text.contains(name), "{name} is in the bundle");
+    }
+    for leak in [env!("CARGO_MANIFEST_DIR"), "/home/", "/tmp/", ".cargo"] {
+        assert!(!text.contains(leak), "the bundle names {leak}");
+    }
+    assert_eq!(
+        logweaver_core::CRATE.crate_id,
+        "logweaver_core",
+        "the crate the type references name"
+    );
+}

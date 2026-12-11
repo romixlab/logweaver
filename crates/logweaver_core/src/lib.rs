@@ -39,3 +39,11 @@ pub use level::Level;
 #[cfg(feature = "std")]
 pub use record::RecordOwned;
 pub use record::{MarkId, Record, ThreadId, Tick};
+
+// SOURCE_BUNDLE, the saved types' API bundle made from the source with the definitions of other crates in-line,
+// SOURCE_API_HASH, its hash, and SOURCE_WIRE, the wire version of Cargo.toml: a run carries the bundle, so it decodes
+// without this crate, and its tracks name the types by the hash, this crate's version and the wire version
+ww_api::source_bundle!();
+
+/// This crate and its version, as a run names it in each reference to one of its types.
+pub const CRATE: ww_version::FullVersion<'static> = ww_api::full_version!();
