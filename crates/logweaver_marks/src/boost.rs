@@ -11,7 +11,7 @@ use std::fmt;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use exact_units::{Bytes, Millis, Nanos, Seq, units};
+use exact_units::{Bytes, Millis, Nanos, Rounding, Seq, units};
 
 use crate::callsite::{Callsite, MarkKind};
 use crate::clock::now;
@@ -321,8 +321,8 @@ pub fn boost(boost: Boost) -> Result<BoostId, BoostError> {
 ///
 /// As [`boost`].
 pub fn boost_from(boost: Boost, origin: FilterOrigin) -> Result<BoostId, BoostError> {
-    let lasting_ns = boost.lasting.get().saturating_mul(1_000_000);
-    if lasting_ns == 0 || boost.lasting > BOOST_LASTING_MAX {
+    let lasting: Nanos<u64> = boost.lasting.to_saturating(Rounding::Truncate);
+    if lasting.get() == 0 || boost.lasting > BOOST_LASTING_MAX {
         return Err(BoostError::Lasting);
     }
     if let Some(name) = &boost.span
@@ -339,7 +339,7 @@ pub fn boost_from(boost: Boost, origin: FilterOrigin) -> Result<BoostId, BoostEr
             filter: boost.filter,
             span: boost.span,
             since,
-            until: Nanos::new(since.get().saturating_add(lasting_ns)),
+            until: Nanos::new(since.get().saturating_add(lasting.get())),
             origin,
         };
         if boosts.start(active) {

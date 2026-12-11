@@ -9,7 +9,8 @@
 //!
 //! Serve it only on a link the application already trusts, such as a local socket or an authenticated connection.
 
-use exact_units::{Millis, Nanos, Seq};
+use exact_units::prefix::Milli;
+use exact_units::{Millis, Nanos, Rounding, Seq};
 use logweaver_marks::{ActiveBoost, Boost, BoostError, BoostId, Filter, FilterError, FilterOrigin, set_filter_from};
 use logweaver_remote_api::{
     BOOSTS_MAX, BoostNumber, BoostRefused, BoostShownOwned, FILTER_TEXT_MAX, FilterRefused, LogFilter, SPAN_NAME_MAX,
@@ -82,7 +83,7 @@ fn start_boost(directives: &str, span: &str, lasting: Millis<u32>) -> Result<Boo
 
 /// `boost` as [`LogFilter::boosts`] shows it at `now`, a time of the marks' clock.
 fn boost_shown(boost: &ActiveBoost, now: Nanos<u64>) -> Result<BoostShownOwned, wire_weaver::shrink_wrap::Error> {
-    let millis = |ns: u64| Millis::new(u32::try_from(ns / 1_000_000).unwrap_or(u32::MAX));
+    let millis = |ns: u64| Nanos::new(ns).to_saturating::<Milli, u32>(Rounding::Truncate);
     Ok(BoostShownOwned {
         boost: Seq::new(boost.id.get()),
         directives: MaxLen::new(boost.filter.to_string())?,

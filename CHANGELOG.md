@@ -13,7 +13,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - Byte budgets per target: past 16 MiB a second, a target's records are dropped and counted (CAP-16).
 - `Loss::Target` in the run: a target's records dropped past its budget, per drain, on wire w1.1 (CAP-16).
 - `BoostChange` and `BoostEnd`: a level boost's start and end as saved data, on wire w1.1 (CAP-17).
-- Level boosts: raise the filter for a time, everywhere or inside spans of one name; the filter returns by itself (CAP-17).
+- Level boosts: raise the filter for a time, everywhere or inside spans of one name, then return (CAP-17).
 - The run's `logweaver.boosts` track: each boost's start and end, at the time it took effect (CAP-17).
 - Remote filter calls `boost`, `end_boost` and `boosts`: tools raise the filter for a while (CAP-17).
 
