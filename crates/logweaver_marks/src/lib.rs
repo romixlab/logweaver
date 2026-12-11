@@ -75,7 +75,9 @@
 //! ```
 //!
 //! Each callsite keeps whether the filter selects it, decided at its first mark. [`set_filter`] decides it again for
-//! every callsite seen so far, then runs the hooks of bridges with caches of their own ([`on_replace`]).
+//! every callsite seen so far, then runs the hooks of bridges with caches of their own ([`on_replace`]). Each
+//! replace is kept as a [`FilterChange`] for the next drain to hand to its sink ([`Sink::filter`]), so that a
+//! writer records it in the run.
 //!
 //! # Cost
 //!
@@ -125,8 +127,8 @@ pub use callsite::{ArgKind, Callsite, CallsiteId, Field, MarkKind, callsite};
 pub use clock::{epoch, now};
 pub use drain::{Counts, Drain, Draining, Sink, counts};
 pub use filter::{
-    DIRECTIVES_MAX, FILTER_ENV, FILTER_TEXT_MAX, Filter, FilterError, HOOKS_MAX, filter, max_level, on_replace,
-    selects, set_filter,
+    DIRECTIVES_MAX, FILTER_CHANGES_MAX, FILTER_ENV, FILTER_TEXT_MAX, Filter, FilterChange, FilterError, FilterOrigin,
+    HOOKS_MAX, filter, max_level, on_replace, selects, set_filter, set_filter_from,
 };
 pub use fit::{FieldValue, kind};
 pub use gauge::{Gauge, Pulled, pull};

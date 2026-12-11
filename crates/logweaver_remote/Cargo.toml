@@ -1,0 +1,32 @@
+[package]
+name = "logweaver_remote"
+description = "The filter of logweaver's marks served as a WireWeaver resource, read and replaced by tools and agents"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+logweaver_marks = { workspace = true }
+logweaver_remote_api = { workspace = true }
+# The generated server's runtime
+wire_weaver = { workspace = true, features = ["std"] }
+# The server of many connections that FilterServer is a backend of
+wire_weaver_server = { workspace = true }
+# Link setup: the compact protocol version and the link configuration
+ww_client_server = { workspace = true, features = ["std"] }
+ww_device = { workspace = true }
+
+[dev-dependencies]
+logweaver_marks = { workspace = true, features = ["fakes"] }
+# tests/it: the server and the generated client in the same process, on tokio
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
+wire_weaver_client = { workspace = true, features = ["in_process"] }
+wire_weaver_server = { workspace = true, features = ["in_process"] }
+
+[lints]
+workspace = true

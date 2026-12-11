@@ -27,6 +27,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - A record into the run in the marks bench: the writer's time and the bytes held a record (BENCH-1).
 - `logweaver_testkit::run`: deterministic runs in memory for tests and benches (BENCH-1).
 - `Writer::sample`: the process's CPU, memory, disk, GPU and network as grouped series tracks (CAP-10).
+- Each filter replace reaches the drain's sink as a `FilterChange` with its time and origin (CAP-15).
+- `logweaver_remote_api` and `logweaver_remote`: the filter read and replaced over WireWeaver by tools and agents (CAP-15).
 
 ### Changed
 

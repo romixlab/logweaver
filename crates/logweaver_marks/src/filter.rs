@@ -1,16 +1,17 @@
 //! The filter: which callsites are on, by target and level, as directives in `RUST_LOG`'s form.
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::str::FromStr;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
-use exact_units::Bytes;
+use exact_units::{Bytes, Nanos, Seq, units};
 use logweaver_core::Level;
 
 use crate::CALLSITES_MAX;
 use crate::callsite::{Callsite, Interest};
-use crate::clock::epoch;
+use crate::clock::now;
 use crate::thread::lock;
 
 /// The environment variable [`Filter::from_env`] reads: directives such as `info,ww_tape::read=trace`.
@@ -24,6 +25,9 @@ pub const DIRECTIVES_MAX: usize = 64;
 
 /// Hooks [`on_replace`] keeps at most.
 pub const HOOKS_MAX: usize = 8;
+
+/// Changes of the filter kept for drains that have not handed them on yet; an older one is lost to such a drain.
+pub const FILTER_CHANGES_MAX: usize = 64;
 
 /// One target's level: `None` turns the target off.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -273,46 +277,111 @@ impl std::error::Error for FilterError {
     }
 }
 
-/// The filter in force and every callsite whose interest it decided.
+/// Who replaced the filter.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilterOrigin {
+    /// A call of [`set_filter`] in the process: its start, or the application's own settings.
+    Call,
+    /// A tool or an agent from outside the process, through a resource such as `logweaver_remote`'s.
+    Remote,
+}
+
+/// One replace of the filter, as a drain hands it to its sink ([`crate::Sink::filter`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FilterChange {
+    /// Its number in the process, from 1: a gap between two changes a sink is handed means changes it lost, more
+    /// than [`FILTER_CHANGES_MAX`] between two drains.
+    pub seq: Seq<units::Event, u64>,
+    /// When it was put in force, on the marks' clock.
+    pub at: Nanos<u64>,
+    /// The filter put in force.
+    pub filter: Filter,
+    /// Who put it in force.
+    pub origin: FilterOrigin,
+}
+
+/// The filter in force, every callsite whose interest it decided, and the latest changes.
 struct Selection {
     filter: Filter,
     seen: Vec<&'static Callsite>,
+    /// The latest changes, oldest first, at most [`FILTER_CHANGES_MAX`].
+    changes: VecDeque<FilterChange>,
 }
 
 // spirit-level: allow(static-interior-mutability) the one filter of the process: replaced by set_filter, read by a callsite's first mark
 static SELECTION: Mutex<Selection> = Mutex::new(Selection {
     filter: Filter::OFF,
     seen: Vec::new(),
+    changes: VecDeque::new(),
 });
 
 /// The rank of the finest level the filter selects anywhere; 0 for none.
 static MAX_RANK: AtomicU8 = AtomicU8::new(0);
+
+/// The number of the latest change; 0 before the first.
+static CHANGE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 // spirit-level: allow(static-interior-mutability) the hooks bridges add once, called after each replace
 static HOOKS: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
 
 /// Puts `filter` in force: every callsite seen so far turns on or off at once, then the [`on_replace`] hooks run.
 ///
-/// A filter that selects anything fixes the marks' [`epoch`] if no mark or read of the clock fixed it before. A
-/// thread that marks while the filter is replaced may record a mark or two by the old filter; a mark that starts
-/// after `set_filter` returns, on a thread that has synchronized with the caller, follows the new one.
+/// The change is kept, with its time on the marks' clock, for the next drain to hand to its sink: a writer records
+/// it in the run. Reading that time fixes the marks' [`epoch`](crate::epoch) if no mark or read of the clock fixed
+/// it before. A thread that marks while the filter is replaced may record a mark or two by the old filter; a mark
+/// that starts after `set_filter` returns, on a thread that has synchronized with the caller, follows the new one.
 pub fn set_filter(filter: Filter) {
+    set_filter_from(filter, FilterOrigin::Call);
+}
+
+/// Puts `filter` in force as [`set_filter`] does, the change recorded as coming from `origin`.
+pub fn set_filter_from(filter: Filter, origin: FilterOrigin) {
     let max = filter.max_level();
-    if max.is_some() {
-        epoch();
-    }
     {
         let mut selection = lock(&SELECTION);
         for callsite in &selection.seen {
             callsite.set_interest(interest(&filter, callsite));
         }
+        let seq = Seq::new(CHANGE_SEQ.load(Ordering::Relaxed)).next();
+        if selection.changes.len() >= FILTER_CHANGES_MAX {
+            selection.changes.pop_front();
+        }
+        selection.changes.push_back(FilterChange {
+            seq,
+            at: now(),
+            filter: filter.clone(),
+            origin,
+        });
         selection.filter = filter;
         MAX_RANK.store(max.map_or(0, Level::rank), Ordering::Relaxed);
+        CHANGE_SEQ.store(seq.get(), Ordering::Release);
     }
     // Copied out and run without a lock: a hook calls back into the filter, as `tracing`'s cache rebuild does.
     let hooks = lock(&HOOKS).clone();
     for hook in hooks {
         hook();
+    }
+}
+
+/// The number of the latest change of the filter; 0 before the first. One relaxed load: a drain's check for news.
+pub(crate) fn latest_change() -> u64 {
+    CHANGE_SEQ.load(Ordering::Acquire)
+}
+
+/// Appends to `into` the changes after number `seen`, oldest first, as far as they are kept; with `seen` `None`, the
+/// latest change only: the filter in force when a drain first looks.
+pub(crate) fn changes_since(seen: Option<u64>, into: &mut Vec<FilterChange>) {
+    let selection = lock(&SELECTION);
+    match seen {
+        None => into.extend(selection.changes.back().cloned()),
+        Some(seen) => into.extend(
+            selection
+                .changes
+                .iter()
+                .filter(|change| change.seq.get() > seen)
+                .cloned(),
+        ),
     }
 }
 

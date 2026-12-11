@@ -10,6 +10,7 @@ use exact_units::{Count, Millis, Nanos, units};
 
 use crate::callsite::{self, Callsite, CallsiteId};
 use crate::clock::now;
+use crate::filter::{self, FilterChange};
 use crate::gauge::{self, Gauge, PulledGauge};
 use crate::mark::suppress;
 use crate::record::Records;
@@ -68,6 +69,11 @@ pub trait Sink {
     /// The end of a drain: every thread's records and the gauges were handed on. A sink that writes in batches
     /// writes its batch here; the default does nothing.
     fn drained(&mut self) {}
+
+    /// A replace of the filter since the last drain, handed before the drain's records; the first drain hands the
+    /// filter in force, unless the filter was never set. A writer records it in the run, so that a reader sees
+    /// which records were selected when. The default does nothing.
+    fn filter(&mut self, _change: &FilterChange) {}
 }
 
 /// Takes the records of every marking thread and hands them to a [`Sink`], with the callsites and gauges.
@@ -84,6 +90,9 @@ pub struct Drain {
     callsites: Vec<(CallsiteId, &'static Callsite)>,
     gauges: Vec<&'static Gauge>,
     pulled: Vec<Arc<PulledGauge>>,
+    /// The number of the last filter change handed on; `None` before the first.
+    filter_seen: Option<u64>,
+    filter_changes: Vec<FilterChange>,
 }
 
 impl Drain {
@@ -95,10 +104,11 @@ impl Drain {
         }
     }
 
-    /// Hands every thread's records since the last drain to `sink`, then the gauges, then tells it the drain ended
-    /// ([`Sink::drained`]); the calling thread's own marks are suppressed meanwhile.
+    /// Hands the filter's changes since the last drain to `sink`, then every thread's records, then the gauges,
+    /// then tells it the drain ended ([`Sink::drained`]); the calling thread's own marks are suppressed meanwhile.
     pub fn drain(&mut self, sink: &mut impl Sink) {
         let _quiet = suppress();
+        self.filter_changes(sink);
         self.threads.clear();
         thread::threads(&mut self.threads);
         for buf in &self.threads {
@@ -137,6 +147,25 @@ impl Drain {
     /// The threads the last drain visited: those marking, and those ended whose records it took.
     pub fn threads(&self) -> usize {
         self.threads.len()
+    }
+
+    fn filter_changes(&mut self, sink: &mut impl Sink) {
+        let latest = filter::latest_change();
+        if self.filter_seen == Some(latest) {
+            return;
+        }
+        if latest == 0 {
+            // Never set: every change from the first is news.
+            self.filter_seen = Some(0);
+            return;
+        }
+        self.filter_changes.clear();
+        filter::changes_since(self.filter_seen, &mut self.filter_changes);
+        for change in &self.filter_changes {
+            sink.filter(change);
+            self.filter_seen = Some(change.seq.get());
+        }
+        self.filter_changes.clear();
     }
 
     fn gauges(&mut self, sink: &mut impl Sink) {
