@@ -164,8 +164,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - The filter in force before comes back when the boost ends; a boost is set by the same routes as CAP-15.
 - Each start and end is saved as a `logweaver_core::BoostChange` (wire w1.1); tested in `crates/logweaver_core/tests/it/wire.rs`.
 - `logweaver_marks::boost` and `boost_from` start one, `end_boost` ends one early, a drain ends those due. A span boost keeps its slot in each callsite's masks: off marks stay one load and one branch.
-- Where: `crates/logweaver_marks/src/boost.rs`; tested in `crates/logweaver_marks/tests/it/boost.rs`.
-- Open: the writer's track and the remote calls.
+- The writer records each start and end on the track `logweaver.boosts`, the boosts in force at its first drain first.
+- Where: `crates/logweaver_marks/src/boost.rs`, `write_boost` in `crates/logweaver/src/writer.rs`; tested in `crates/logweaver_marks/tests/it/boost.rs` and `crates/logweaver/tests/it/boosts.rs`.
+- Open: the remote calls.
 
 ## RING: application to collector
 

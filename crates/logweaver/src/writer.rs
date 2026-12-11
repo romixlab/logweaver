@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use eventfull_store::{EventsWriter, RunFile, RunOptions};
-use exact_units::{Bytes, Count, Millis, Nanos, units};
-use logweaver_core::{CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem};
-use logweaver_marks::{Callsite, CallsiteId, FilterChange, Mark, OverBudget, Records, Sink, ThreadInfo};
+use exact_units::{Bytes, Count, Millis, Nanos, Seq, units};
+use logweaver_core::{BoostEnd, CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem};
+use logweaver_marks::{BoostChange, Callsite, CallsiteId, FilterChange, Mark, OverBudget, Records, Sink, ThreadInfo};
 use shrink_wrap::prelude::*;
 
 use crate::clock::{self, Epoch};
@@ -21,6 +21,8 @@ const DEF_BYTES_FIXED: usize = 64;
 const FIELD_BYTES_FIXED: usize = 8;
 /// Bytes of a filter change's fixed fields, past its directives.
 const FILTER_BYTES_FIXED: usize = 32;
+/// Bytes of a boost change's fixed fields, past its directives and its spans' name.
+const BOOST_BYTES_FIXED: usize = 48;
 /// Bytes of a loss's fixed fields, past a target's name.
 const LOSS_BYTES_FIXED: usize = 64;
 
@@ -73,7 +75,9 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 /// - the track [`tracks::LOSSES`] on the marks' clock: a `Loss` at the drain that saw records lost, and one per target
 ///   whose records a drain found dropped past its byte budget ([`logweaver_marks::set_target_budget`]);
 /// - the track [`tracks::FILTERS`] on the marks' clock: a `FilterChange` at each replace of the filter, the first the
-///   filter in force when the writer's first drain ran.
+///   filter in force when the writer's first drain ran;
+/// - the track [`tracks::BOOSTS`] on the marks' clock: a `BoostChange` at each start and end of a level boost
+///   ([`logweaver_marks::boost`]), the first the boosts in force when the writer's first drain ran.
 ///
 /// What a crash loses:
 /// - of the process: the records not drained yet, and those in chunks not sealed yet ([`Settings::seal_every`])
@@ -94,6 +98,7 @@ pub struct Writer {
     callsites: EventsWriter,
     losses: EventsWriter,
     filters: EventsWriter,
+    boosts: EventsWriter,
     item: Vec<u8>,
     def: Vec<u8>,
     marks_lost: (u64, u64, u64),
@@ -133,6 +138,7 @@ impl Writer {
         let callsites = instants(&mut run, marks, (tracks::CALLSITES, "CallsiteDef"))?;
         let losses = instants(&mut run, marks, (tracks::LOSSES, "Loss"))?;
         let filters = instants(&mut run, marks, (tracks::FILTERS, "FilterChange"))?;
+        let boosts = instants(&mut run, marks, (tracks::BOOSTS, "BoostChange"))?;
         Ok(Self {
             run,
             settings,
@@ -145,6 +151,7 @@ impl Writer {
             callsites,
             losses,
             filters,
+            boosts,
             item: vec![0; usize::from(ITEM_MAX.get())],
             def: Vec::new(),
             marks_lost: (0, 0, 0),
@@ -189,6 +196,7 @@ impl Writer {
         self.callsites.seal()?;
         self.losses.seal()?;
         self.filters.seal()?;
+        self.boosts.seal()?;
         if let Some(sampler) = &mut self.sampler {
             sampler.seal()?;
         }
@@ -304,19 +312,12 @@ impl Writer {
 
     /// Writes `change` at the time it was put in force, its filter as directives.
     fn write_filter(&mut self, change: &FilterChange) -> Result<(), WriteError> {
-        let at = i64::try_from(change.at.get())
-            .ok()
-            .map(eventfull_time::Tick)
-            .ok_or(WriteError::Time { at: change.at })?;
+        let at = tick(change.at)?;
         let filter = change.filter.to_string();
         let item = logweaver_core::FilterChange {
             seq: change.seq,
             filter: &filter,
-            origin: match change.origin {
-                logweaver_marks::FilterOrigin::Call => FilterOrigin::Call,
-                logweaver_marks::FilterOrigin::Remote => FilterOrigin::Remote,
-                _ => FilterOrigin::Other,
-            },
+            origin: core_origin(change.origin),
         };
         let size = filter.len().saturating_add(FILTER_BYTES_FIXED);
         if self.def.len() < size {
@@ -324,6 +325,53 @@ impl Writer {
         }
         let bytes = item.to_ww_bytes(&mut self.def)?;
         self.filters.push(at, at, 0, bytes)?;
+        Ok(())
+    }
+
+    /// Writes `change` at the time it took effect: a start with its raise as directives and how long it lasts.
+    fn write_boost(&mut self, change: &BoostChange) -> Result<(), WriteError> {
+        let filter = match change {
+            BoostChange::Start(active) => active.filter.to_string(),
+            BoostChange::End { .. } => String::new(),
+        };
+        let (at, item) = match change {
+            BoostChange::Start(active) => (
+                active.since,
+                logweaver_core::BoostChange::Start {
+                    seq: Seq::new(active.id.get()),
+                    filter: &filter,
+                    span: active.span.as_deref().unwrap_or(""),
+                    lasting: Nanos::new(active.until.get().saturating_sub(active.since.get())),
+                    origin: core_origin(active.origin),
+                },
+            ),
+            BoostChange::End {
+                seq,
+                at,
+                boost,
+                ended_by,
+            } => (
+                *at,
+                logweaver_core::BoostChange::End {
+                    seq: *seq,
+                    boost: Seq::new(boost.get()),
+                    why: ended_by.map_or(BoostEnd::Lapsed, |origin| BoostEnd::Ended {
+                        origin: core_origin(origin),
+                    }),
+                },
+            ),
+        };
+        let span = match change {
+            BoostChange::Start(active) => active.span.as_deref().map_or(0, str::len),
+            BoostChange::End { .. } => 0,
+        };
+        let size = filter.len().saturating_add(span).saturating_add(BOOST_BYTES_FIXED);
+        if self.def.len() < size {
+            self.def.resize(size, 0);
+        }
+        let bytes = item.to_ww_bytes(&mut self.def)?;
+        let at = tick(at)?;
+        self.boosts.push(at, at, 0, bytes)?;
         Ok(())
     }
 
@@ -425,6 +473,23 @@ fn write_mark(
     Ok(())
 }
 
+/// `at`, ns of the marks' clock, as a tick of it.
+fn tick(at: Nanos<u64>) -> Result<eventfull_time::Tick, WriteError> {
+    i64::try_from(at.get())
+        .ok()
+        .map(eventfull_time::Tick)
+        .ok_or(WriteError::Time { at })
+}
+
+/// Who changed the filter, as the run saves it.
+fn core_origin(origin: logweaver_marks::FilterOrigin) -> FilterOrigin {
+    match origin {
+        logweaver_marks::FilterOrigin::Call => FilterOrigin::Call,
+        logweaver_marks::FilterOrigin::Remote => FilterOrigin::Remote,
+        _ => FilterOrigin::Other,
+    }
+}
+
 fn core_callsite(id: CallsiteId) -> Result<logweaver_core::CallsiteId, WriteError> {
     logweaver_core::CallsiteId::new(id.get()).ok_or(WriteError::Broken)
 }
@@ -493,6 +558,12 @@ impl Sink for Writer {
 
     fn filter(&mut self, change: &FilterChange) {
         if let Err(e) = self.write_filter(change) {
+            self.fail(e, 0);
+        }
+    }
+
+    fn boost(&mut self, change: &BoostChange) {
+        if let Err(e) = self.write_boost(change) {
             self.fail(e, 0);
         }
     }

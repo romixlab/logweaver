@@ -4,6 +4,8 @@
 //! process of its own. The modules are `cfg(test)`, so their helpers may unwrap as the tests do.
 
 #[cfg(test)]
+mod boosts;
+#[cfg(test)]
 mod common;
 #[cfg(test)]
 mod contract;
