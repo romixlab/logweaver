@@ -6,3 +6,11 @@
 //! The bench `marks` checks the cost limits of `logweaver_marks` (BENCH-1): a mark with marking off, a span with
 //! marking on, on one thread and on four at once, and the allocations of a warm frame. It prints a report and fails
 //! when a limit is missed: `cargo bench -p logweaver_benchmarks --bench marks`.
+//!
+//! The bench `tracing` checks the same limits for `logweaver_tracing`: an `info_span!` entered and closed with the
+//! subscriber off, and on one thread and on four at once: `cargo bench -p logweaver_benchmarks --bench tracing`.
+
+pub mod latency;
+pub mod report;
+pub mod tally;
+pub mod workload;

@@ -10,15 +10,27 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 
-[dev-dependencies]
+[dependencies]
 # Per-call times in ps, buffer sizes in bytes, counts of records and allocations
 exact_units = { workspace = true, features = ["time", "counting", "information"] }
+# The sink that counts drained records, the drain thread and the level while spans are measured
 logweaver_marks = { workspace = true }
+# The allocations of warm frames
 logweaver_testkit = { workspace = true }
+
+[dev-dependencies]
+logweaver_tracing = { workspace = true }
+# The span and event macros the tracing bench measures
+tracing = { workspace = true, features = ["std"] }
 
 # The cost limits of logweaver_marks (BENCH-1); a report on stdout, a failed limit fails the run
 [[bench]]
 name = "marks"
+harness = false
+
+# The cost limits of logweaver_tracing (BENCH-1); a report on stdout, a failed limit fails the run
+[[bench]]
+name = "tracing"
 harness = false
 
 [lints]

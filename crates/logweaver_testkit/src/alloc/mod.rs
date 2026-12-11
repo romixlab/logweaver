@@ -44,7 +44,6 @@ unsafe impl GlobalAlloc for Counting {
 }
 
 /// Allocations this thread made so far; a `realloc` counts as one.
-// spirit-level: allow(dead-pub) read by the tests and benches of other crates, and dead-pub reads no test code
 pub fn allocations() -> Count<units::Item, u64> {
     Count::new(ALLOCATIONS.with(Cell::get))
 }
