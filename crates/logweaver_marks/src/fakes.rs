@@ -2,7 +2,7 @@
 
 use exact_units::{Count, Nanos, units};
 
-use crate::{Callsite, CallsiteId, MarkId, Records, Sink, ThreadId, ThreadInfo, Value};
+use crate::{Callsite, CallsiteId, FilterChange, MarkId, Records, Sink, ThreadId, ThreadInfo, Value};
 
 /// An argument's value, copied out of the drain.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,6 +66,8 @@ pub struct Collect {
     pub threads: Vec<(ThreadId, String, Count<units::Record, u64>)>,
     /// The gauges: time, name and value.
     pub gauges: Vec<(Nanos<u64>, &'static str, i64)>,
+    /// The changes of the filter, in the order handed.
+    pub filters: Vec<FilterChange>,
     /// Hand-overs whose records did not all read back.
     pub broken: usize,
     /// Each callsite handed or record taken, in order: `Ok` a callsite, `Err` a record's callsite.
@@ -117,5 +119,9 @@ impl Sink for Collect {
 
     fn gauge(&mut self, at: Nanos<u64>, name: &'static str, value: i64) {
         self.gauges.push((at, name, value));
+    }
+
+    fn filter(&mut self, change: &FilterChange) {
+        self.filters.push(change.clone());
     }
 }

@@ -7,8 +7,8 @@ use std::thread;
 use exact_units::Bytes;
 use logweaver_marks::fakes::Collect;
 use logweaver_marks::{
-    CALLSITES_MAX, Callsite, Drain, Filter, Level, counts, debug, filter, instant, max_level, on_replace, set_filter,
-    set_thread_buffer, span,
+    CALLSITES_MAX, Callsite, Drain, FILTER_CHANGES_MAX, Filter, FilterOrigin, Level, counts, debug, filter, instant,
+    max_level, on_replace, set_filter, set_filter_from, set_thread_buffer, span,
 };
 
 static READ: Callsite = Callsite::span("tape.read").at("ww_tape::read", file!(), line!());
@@ -196,4 +196,72 @@ fn a_callsite_past_callsites_max_is_lost_and_counted() {
     set_filter(Filter::up_to(Level::Trace));
     instant(last);
     assert_eq!(counts().unregistered.get(), 2, "lost after a replace too");
+}
+
+#[test]
+fn each_replace_reaches_the_sink_once_with_its_time_and_origin() {
+    let mut drain = Drain::new();
+    let mut sink = Collect::default();
+    drain.drain(&mut sink);
+    assert!(sink.filters.is_empty(), "nothing while the filter was never set");
+
+    let first: Filter = "info".parse().unwrap();
+    let second: Filter = "warn,ww_tape=trace".parse().unwrap();
+    set_filter(first.clone());
+    set_filter_from(second.clone(), FilterOrigin::Remote);
+    drain.drain(&mut sink);
+    let handed: Vec<_> = sink
+        .filters
+        .iter()
+        .map(|c| (c.seq.get(), c.filter.clone(), c.origin))
+        .collect();
+    assert_eq!(
+        handed,
+        [(1, first, FilterOrigin::Call), (2, second, FilterOrigin::Remote)],
+        "both changes, in order"
+    );
+    let [a, b] = [&sink.filters[0], &sink.filters[1]];
+    assert!(a.at <= b.at, "times in order: {:?} then {:?}", a.at, b.at);
+
+    drain.drain(&mut sink);
+    assert_eq!(sink.filters.len(), 2, "a change is handed once");
+}
+
+#[test]
+fn a_new_drain_is_handed_the_filter_in_force() {
+    set_filter("info".parse().unwrap());
+    set_filter("debug".parse().unwrap());
+    let sink = drained();
+    let handed: Vec<_> = sink
+        .filters
+        .iter()
+        .map(|c| (c.seq.get(), c.filter.to_string()))
+        .collect();
+    assert_eq!(handed, [(2, "debug".to_owned())], "the latest only");
+}
+
+#[test]
+fn changes_past_the_max_between_drains_leave_a_gap() {
+    let mut drain = Drain::new();
+    set_filter(Filter::up_to(Level::Info));
+    drain.drain(&mut Collect::default());
+    let past = FILTER_CHANGES_MAX + 2;
+    for i in 0..past {
+        set_filter(if i % 2 == 0 {
+            Filter::up_to(Level::Debug)
+        } else {
+            Filter::OFF
+        });
+    }
+    let mut sink = Collect::default();
+    drain.drain(&mut sink);
+    assert_eq!(sink.filters.len(), FILTER_CHANGES_MAX, "the latest kept");
+    let seqs: Vec<u64> = sink.filters.iter().map(|c| c.seq.get()).collect();
+    let last = u64::try_from(past).unwrap() + 1;
+    assert_eq!(seqs.last(), Some(&last), "up to the latest");
+    assert_eq!(
+        seqs.first(),
+        Some(&(last + 1 - u64::try_from(FILTER_CHANGES_MAX).unwrap())),
+        "a gap after 1"
+    );
 }

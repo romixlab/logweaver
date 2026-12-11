@@ -124,12 +124,15 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 📋 CAP-14 tracing-layer-form
 - CAP-8's subscriber as a `tracing_subscriber` layer over a registry, so that it stacks with the fmt layer. Span ids then come from the registry.
 
-### 📋 CAP-15 remote-filter
+### 🚧 CAP-15 remote-filter
 - The filter (CORE-4) is replaced while the process runs, without a rebuild or a restart, by three routes:
-  - a call in the process, for an application with its own settings;
+  - a call in the process (`set_filter`), for an application with its own settings;
   - the collector, which hands a new filter to the processes it serves through the ring's control area (RING-1);
   - an optional WireWeaver resource of the application, for tools and agents over the network.
-- Every change of the filter is a record of the run, so a reader sees which records were selected when.
+- Every change of the filter is a record of the run, so a reader sees which records were selected when. Each replace is kept as a `FilterChange` (number, time, filter, origin), and the drain hands it to its sink before its records (`Sink::filter`).
+- Where: `set_filter_from`, `FilterChange` and the last `FILTER_CHANGES_MAX` changes in `crates/logweaver_marks/src/filter.rs`; handed on in `src/drain.rs`.
+- Tested: `crates/logweaver_marks/tests/it/filter.rs` (each change once, a new drain, a gap past the max).
+- Open: the writer records each change in the run (CAP-4); the collector's route (RING-1).
 
 ### 📋 CAP-16 target-budgets
 - A byte budget per target per second, a setting. Past it, the target's records are dropped and counted: one verbose target cannot flood the run.
