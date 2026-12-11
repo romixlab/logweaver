@@ -20,6 +20,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `MarkId::to_bits` and `from_bits`: a mark id packed in one `u64` for an atomic, `None` past its widths (CAP-8).
 - `Filter`: marks selected by target and level, as `RUST_LOG` directives, read from `LOGWEAVER_LOG` (CORE-4).
 - `set_filter` replaces the filter at run time; each callsite caches its decision, recomputed on a replace (CORE-4).
+- Each filter replace reaches the drain's sink as a `FilterChange` with its time and origin (CAP-15).
+- `logweaver_remote_api` and `logweaver_remote`: the filter read and replaced over WireWeaver by tools and agents (CAP-15).
 
 ### Changed
 

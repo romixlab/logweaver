@@ -1,0 +1,29 @@
+[package]
+name = "logweaver_remote_api"
+description = "The WireWeaver API of logweaver's remote filter: what tools and agents link to read and replace a process's filter"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+# Wire version of the API (wire_weaver's docs/evolution/versions.md): w0, the design line, for a call API with no
+# saved data. tests/it/evolution.rs checks the source against api_snapshots/
+[package.metadata.wire_weaver]
+wire = "w0.0"
+
+[dependencies]
+# The local trait's runtime: call errors and contexts
+wire_weaver = { workspace = true, features = ["std"] }
+# The API's macros and the wire format's prelude
+ww_api = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# tests/it/evolution.rs: the source against the snapshot in api_snapshots/
+wire_weaver_evolution = { workspace = true }
+
+[lints]
+workspace = true
