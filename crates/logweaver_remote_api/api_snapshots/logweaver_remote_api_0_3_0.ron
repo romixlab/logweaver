@@ -1,0 +1,49 @@
+// logweaver_remote_api 0.3.0 traits and types, saved by `ww api save`.
+// Do not edit, bump the crate version and save a new snapshot instead.
+// shrink_wrap sha256: d8625a36b48b596130e6a4b0ec5b18a8bbe813a4f792e527f04b817e1d725015
+(magic: 2837124336, ww_self_version: (major: 0, minor: 10, patch: 0), root: (docs: [
+    "The WireWeaver API of logweaver\'s remote filter: what a tool or an agent links to read and replace the filter of a",
+    "process\'s marks.",
+    "",
+    "The process serves it with `logweaver_remote`; a tool generates its client from [`LogFilterApi`]. The API is on",
+    "wire line w0, the design line: calls only, no saved data.",
+], crate_idx: 0, trait_name: "logweaver_remote_api", items: [
+    (id: 0, kind: Trait(trait_idx: 0, omitted: None), multiplicity: Flat, since: None, ident: "LogFilterApi", docs: [], optional: None, meta: None, identity: None),
+], compact_id: None, meta: None), types: [
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "Why a filter\'s text was refused.",
+    ], ident: "FilterRefused", generics: [], variants: [
+        (docs: [
+            "It is longer than [`FILTER_TEXT_MAX`].",
+        ], ident: "TooLong", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "It holds more directives than the process takes.",
+        ], ident: "TooMany", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "A directive\'s level is not `off`, `error`, `warn`, `info`, `debug` or `trace`.",
+        ], ident: "Level", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "A directive has no target before its `=`.",
+        ], ident: "Target", fields: Unit, discriminant: 3, since: None),
+        (docs: [
+            "A directive is a span or regular-expression filter of `RUST_LOG`, which the filter does not hold.",
+        ], ident: "Unsupported", fields: Unit, discriminant: 4, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+], traits: [
+    InLine(level: (docs: [
+        "The filter of a process\'s marks.",
+    ], crate_idx: 0, trait_name: "LogFilterApi", items: [
+        (id: 0, kind: Method(args: [], return_ty: Some(MaxLen(max_len: Fixed(4096), ty: String)), errors: None), multiplicity: Flat, since: None, ident: "filter", docs: [
+            "The filter in force, as directives: the default level first, then the longest target first.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None)), identity: None),
+        (id: 1, kind: Method(args: [
+            (ident: "directives", ty: MaxLen(max_len: Fixed(4096), ty: String), default: Some("Default::default()"), flatten: false),
+        ], return_ty: Some(Result(ok_ty: MaxLen(max_len: Fixed(4096), ty: String), err_ty: OutOfLine(type_idx: 0))), errors: None), multiplicity: Flat, since: None, ident: "set_filter", docs: [
+            "Puts the filter of `directives` in force and returns it as [`LogFilterApi::filter`] shows it.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None)), identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+], ext_crates: [
+    (crate_id: "logweaver_remote_api", version: (major: 0, minor: 3, patch: 0, pre: None, build: None)),
+], root_omitted: None, wire: Some((line: 0, revision: 0)), ext_wire: Some([
+    Some((line: 0, revision: 0)),
+]), settings: None, moved_types: None)
