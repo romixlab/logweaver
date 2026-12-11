@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
 ### Added
 
 - `logweaver_view`: eventfull's timeline names a run's spans, messages and fields from that run's own callsites (CAP-13).
