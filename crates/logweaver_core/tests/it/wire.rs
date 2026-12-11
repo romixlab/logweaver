@@ -2,8 +2,8 @@
 
 use exact_units::{Count, Seq};
 use logweaver_core::{
-    ArgKind, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef, Level, Loss, MarkId, MarkItem, MarkItemOwned,
-    MarkKind, Record, RecordOwned, ThreadId, Tick, Value, ValueKind,
+    ArgKind, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef, FilterChange, FilterChangeOwned, FilterOrigin, Level,
+    Loss, MarkId, MarkItem, MarkItemOwned, MarkKind, Record, RecordOwned, ThreadId, Tick, Value, ValueKind,
 };
 use shrink_wrap::prelude::*;
 
@@ -217,5 +217,24 @@ fn losses_round_trip() {
         let mut buf = [0_u8; 64];
         let bytes = loss.to_ww_bytes(&mut buf).unwrap();
         assert_eq!(Loss::from_ww_bytes(bytes).unwrap(), loss, "{loss:?} reads back");
+    }
+}
+
+#[test]
+fn filter_changes_round_trip() {
+    for origin in [FilterOrigin::Call, FilterOrigin::Remote, FilterOrigin::Other] {
+        let change = FilterChange {
+            seq: Seq::new(2),
+            filter: "info,store=trace",
+            origin,
+        };
+        let mut buf = [0_u8; 64];
+        let bytes = change.to_ww_bytes(&mut buf).unwrap();
+        let back = FilterChangeOwned::from_ww_bytes_owned(bytes).unwrap();
+        assert_eq!(
+            (back.seq, back.filter.as_str(), back.origin),
+            (change.seq, change.filter, origin),
+            "{change:?} reads back"
+        );
     }
 }

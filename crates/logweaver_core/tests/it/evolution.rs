@@ -25,7 +25,15 @@ fn source_bundle_describes_the_saved_types() {
         "wire line w1.0, as Cargo.toml declares"
     );
     let text = String::from_utf8_lossy(logweaver_core::SOURCE_BUNDLE);
-    for name in ["CallsiteDef", "MarkItem", "Loss", "Record", "Level"] {
+    for name in [
+        "CallsiteDef",
+        "MarkItem",
+        "Loss",
+        "FilterChange",
+        "FilterOrigin",
+        "Record",
+        "Level",
+    ] {
         assert!(text.contains(name), "{name} is in the bundle");
     }
     for leak in [env!("CARGO_MANIFEST_DIR"), "/home/", "/tmp/", ".cargo"] {

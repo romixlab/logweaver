@@ -73,3 +73,33 @@ pub enum Loss {
         records: Count<units::Record, u64>,
     },
 }
+
+/// A replace of the filter, as an instant of the run's filter track at the time it was put in force.
+///
+/// The first one a run holds is the filter in force when the writer started, unless the filter was never set.
+#[derive_shrink_wrap(owned(feature = "std"), derive(Clone, Debug, PartialEq, Eq))]
+pub struct FilterChange<'i> {
+    /// Its number in the process, from 1: a gap between two changes of a run means changes the capture lost.
+    pub seq: Seq<units::Event, u64>,
+    /// The filter put in force, as directives that parse back to it: `info,store=trace`.
+    pub filter: &'i str,
+    /// Who put it in force.
+    pub origin: FilterOrigin,
+}
+
+/// Who replaced the filter.
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Clone, Copy, Debug, PartialEq, Eq),
+    sized,
+    ww_repr = u4
+)]
+pub enum FilterOrigin {
+    /// A call in the process: its start, or the application's own settings.
+    Call,
+    /// A tool or an agent from outside the process.
+    Remote,
+    /// An origin the writer did not know.
+    Other,
+}
