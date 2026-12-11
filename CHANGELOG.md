@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
 ### Fixed
 
 - A drain reports each thread's drops with the buffer they came from, never a drain early (CAP-2).

@@ -622,7 +622,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "logweaver"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "eventfull_core",
  "eventfull_store",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_benchmarks"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "eventfull_store",
  "exact_units",
@@ -652,11 +652,11 @@ dependencies = [
 
 [[package]]
 name = "logweaver_collector"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "logweaver_compile_fail"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "logweaver_marks",
  "trybuild",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "exact_units",
  "logweaver_core",
@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_macros"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_marks"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "exact_units",
  "logweaver_core",
@@ -696,11 +696,11 @@ dependencies = [
 
 [[package]]
 name = "logweaver_query"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "logweaver_remote"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "exact_units",
  "logweaver_marks",
@@ -715,7 +715,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_remote_api"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "exact_units",
  "logweaver_testkit",
@@ -725,11 +725,11 @@ dependencies = [
 
 [[package]]
 name = "logweaver_ring"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "logweaver_testkit"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "eventfull_core",
  "eventfull_store",
@@ -741,7 +741,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_tracing"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "exact_units",
  "logweaver_marks",
