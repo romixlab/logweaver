@@ -60,6 +60,35 @@ pub fn spans(what: &str, measured: Spans, limit: Picos) -> [Line; 2] {
     ]
 }
 
+/// A line of a frame's marks as a share of the `frame` period, kept when the median is within `limit`.
+pub fn frame_share(what: &str, latency: Latency, frame: Picos, limit: Picos) -> Line {
+    let ten_thousandths = latency
+        .p50
+        .get()
+        .saturating_mul(1_000_000)
+        .checked_div(frame.get())
+        .unwrap_or(u64::MAX);
+    Line {
+        what: format!("{what}: share of a frame of {}", Ns(frame)),
+        measured: format!(
+            "{}.{:04} % (p50 {}  p99 {}  p99.9 {})",
+            ten_thousandths / 10_000,
+            ten_thousandths % 10_000,
+            Ns(latency.p50),
+            Ns(latency.p99),
+            Ns(latency.p999)
+        ),
+        limit: format!("{} (1 %)", Ns(limit)),
+        kept: latency.p50 <= limit,
+    }
+}
+
+/// A line of the records lost by measured spans, which must be none.
+pub fn dropped_none(what: &str, measured: Spans) -> Line {
+    let [_, lost] = spans(what, measured, Picos::new(0));
+    lost
+}
+
 /// A line of the bytes held per record, kept when they are within `limit`.
 pub fn bytes_per_record(what: String, held: Bytes<u64>, records: Count<units::Record, u64>, limit: Bytes<u64>) -> Line {
     let hundredths = held.get().saturating_mul(100).checked_div(records.get());

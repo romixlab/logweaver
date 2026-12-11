@@ -1,5 +1,7 @@
 //! What is measured: marks with marking off, spans with marking on, and a warm frame.
 
+use std::hint::black_box;
+
 use logweaver_marks::{ArgKind, Callsite, Field, Filter, instant, set_filter, span};
 
 use logweaver_benchmarks::latency::{self, Latency};
@@ -9,13 +11,15 @@ static SPAN: Callsite = Callsite::span("bench.span");
 static FRAME: Callsite = Callsite::span("bench.frame").with_fields(&[Field::new("n", ArgKind::U64)]);
 static PIXEL: Callsite = Callsite::instant("bench.pixel").with_fields(&[Field::new("name", ArgKind::Str)]);
 
-/// How a measured span is written: with a callsite static and `span()`, or with `span!`.
+/// How a measured mark is written: with a callsite static and `span()`, with `span!`, or Quill's message with `info!`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Written {
     /// A `static` callsite and [`span`](fn@span): [`one_span`].
-    ByHand,
+    Hand,
     /// The `span!` macro with a field: [`one_macro_span`].
-    ByMacro,
+    Macro,
+    /// Quill's logger benchmark message through `info!`: a string, an integer and a double: [`one_info`].
+    Info,
 }
 
 impl Written {
@@ -23,8 +27,9 @@ impl Written {
     #[inline(always)]
     pub fn mark(self) {
         match self {
-            Self::ByHand => one_span(),
-            Self::ByMacro => one_macro_span(),
+            Self::Hand => one_span(),
+            Self::Macro => one_macro_span(),
+            Self::Info => one_info(),
         }
     }
 }
@@ -49,6 +54,19 @@ fn one_span() {
 #[inline(always)]
 fn one_macro_span() {
     let _guard = logweaver_marks::span!("bench.macro_span", n: u64 = 7);
+}
+
+/// Quill's message, `"Logging str: {}, int: {}, double: {}"`, as `info!` writes it: the values are encoded, never
+/// formatted.
+#[inline(always)]
+fn one_info() {
+    logweaver_marks::info!(
+        name: "bench.info",
+        "Logging str: {s}, int: {i}, double: {d}",
+        s: str = black_box("Lorem ipsum dolor sit amet"),
+        i: u64 = black_box(1_234_567_u64),
+        d: f64 = black_box(1.234_567_8)
+    );
 }
 
 /// A frame: a span with an argument and ten instants with text.

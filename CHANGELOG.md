@@ -6,6 +6,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- Marks bench: Quill's message through `info!`, and a frame's share of a 60 Hz frame; the tracing bench too (BENCH-1).
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

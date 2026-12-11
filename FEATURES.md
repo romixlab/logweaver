@@ -218,20 +218,31 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ## BENCH: benchmarks
 
-### 🚧 BENCH-1 call-latency
+### ✅ BENCH-1 call-latency
 - Latency of one log call on the calling thread at p50 to p99.9, with one and four threads. The message is the one Quill's logger benchmarks use. Verdicts that fail a run, on the median:
   - a mark off: 2 ns;
   - a span on: 100 ns on 1 thread, 150 ns on 4 at once;
   - a record into the run: 200 ns and 16 bytes;
   - a frame's marks: under 1% of the frame;
   - a warm frame: no extra allocation.
-- Where: `crates/logweaver_benchmarks/benches/marks` (`cargo bench -p logweaver_benchmarks --bench marks`). It measures a mark off, a span on 1 and 4 threads, `span!` with a field off and on, and records lost. It also measures a warm frame's allocations, and a record into the run with the bytes it holds. `benches/tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads, records lost, a warm frame's allocations.
+- Where: `crates/logweaver_benchmarks/benches`.
+  - `marks` (`cargo bench -p logweaver_benchmarks --bench marks`): a mark off, a span on 1 and 4 threads, `span!` with a field off and on, and records lost.
+  - `marks` also: Quill's message through `info!` (a string, an integer, a double), off and on 1 and 4 threads; a frame's share of 1/60 s.
+  - `marks` also: a warm frame's allocations, and a record into the run with the bytes it holds.
+  - `tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads.
+  - `tracing` also: a frame's share, records lost and a warm frame's allocations.
 - Tested on an M1 Max (Linux):
   - marks: a mark off and `span!` off take 0.33 ns. A span on takes 68 ns on 1 thread and 73 ns on 4; `span!` with a field on takes 81 ns. A warm frame allocates nothing.
   - `logweaver_tracing`: `info_span!` off takes 1.12 ns. On, it takes 99 ns on 1 thread and 99 to 101 ns on 4; a clock read there is 19.5 ns.
   - with the filter (CORE-4), on the performance cores: a mark off takes 0.33 ns, `info_span!` on 98 to 99 ns.
   - the writer: a record of spans 3 deep into a run in memory takes 68 ns on the drain's thread. It holds 7.2 bytes, sealed.
-- Open: a frame's share, and Quill's message through `info!`.
+  - `info!` with Quill's message: off 0.33 ns; on 56 ns on 1 thread and 56 ns on 4 (p99.9 up to 259 ns).
+  - a frame (a span and 10 instants), marks on: 484 ns, 0.0029% of a 60 Hz frame; through `logweaver_tracing` 720 ns, 0.0043%.
+- The frame is 1/60 s: its work is not timed, as marks of microseconds vanish in the noise of a real frame's work.
+
+### 🐛 BENCH-2 tracing-span-margin
+- `info_span!` on 1 thread through `logweaver_tracing` takes 97 to 106 ns on this machine, around its 100 ns limit: the verdict misses on some runs. `tracing`'s own span bookkeeping is most of it.
+- Where: `crates/logweaver_benchmarks/benches/tracing`.
 
 ## BUILD: build and tooling
 

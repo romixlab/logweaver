@@ -8,13 +8,16 @@
 mod run;
 mod workload;
 
+use std::hint::black_box;
 use std::process::ExitCode;
 
 use logweaver_testkit::alloc::Counting;
 
 use exact_units::Bytes;
 use logweaver_benchmarks::latency::Picos;
-use logweaver_benchmarks::report::{Line, allocations, bytes_per_record, missing, render, spans, timed};
+use logweaver_benchmarks::report::{
+    Line, allocations, bytes_per_record, dropped_none, frame_share, missing, render, spans, timed,
+};
 
 use logweaver_benchmarks::workload::{self as shared, Settings};
 
@@ -29,6 +32,10 @@ const MARK_OFF_MAX: Picos = Picos::new(2_000);
 const SPAN_ON_MAX: Picos = Picos::new(100_000);
 /// A span with marking on, on several threads at once.
 const SPAN_ON_THREADS_MAX: Picos = Picos::new(150_000);
+/// A frame at 60 Hz: 1/60 s.
+const FRAME_PERIOD: Picos = Picos::new(16_666_667_000);
+/// What a frame's marks may take: 1% of the frame.
+const FRAME_MARKS_MAX: Picos = Picos::new(166_666_670);
 /// The writer's time of a record into the run, on the drain's thread.
 const INTO_RUN_MAX: Picos = Picos::new(200_000);
 /// The bytes a run holds for a record, sealed.
@@ -36,7 +43,11 @@ const RECORD_HELD_MAX: Bytes<u64> = Bytes::new(16);
 
 fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
     let mut lines = Vec::new();
-    for (what, written) in [("mark off", Written::ByHand), ("span! off", Written::ByMacro)] {
+    for (what, written) in [
+        ("mark off", Written::Hand),
+        ("span! off", Written::Macro),
+        ("info! off", Written::Info),
+    ] {
         let what = what.to_owned();
         lines.push(match workload::off(settings, written) {
             Some(latency) => timed(what, latency, MARK_OFF_MAX),
@@ -45,19 +56,33 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
     }
     let one = std::num::NonZeroU32::MIN;
     for (written, threads, limit) in [
-        (Written::ByHand, one, SPAN_ON_MAX),
-        (Written::ByHand, settings.threads, SPAN_ON_THREADS_MAX),
-        (Written::ByMacro, one, SPAN_ON_MAX),
+        (Written::Hand, one, SPAN_ON_MAX),
+        (Written::Hand, settings.threads, SPAN_ON_THREADS_MAX),
+        (Written::Macro, one, SPAN_ON_MAX),
+        (Written::Info, one, SPAN_ON_MAX),
+        (Written::Info, settings.threads, SPAN_ON_THREADS_MAX),
     ] {
+        let name = match written {
+            Written::Hand => "span",
+            Written::Macro => "span!",
+            Written::Info => "info!",
+        };
         let what = format!(
-            "{} on, {threads} thread{}",
-            if written == Written::ByHand { "span" } else { "span!" },
+            "{name} on, {threads} thread{}",
             if threads == one { "" } else { "s at once" }
         );
         match shared::on(settings, threads, || written.mark())? {
             Some(measured) => lines.extend(spans(&what, measured, limit)),
             None => lines.push(missing(what)),
         }
+    }
+    let what = "frame: a span and 10 instants, marks on";
+    match shared::on(settings, one, || workload::frame(black_box(7)))? {
+        Some(measured) => {
+            lines.push(frame_share(what, measured.latency, FRAME_PERIOD, FRAME_MARKS_MAX));
+            lines.push(dropped_none(what, measured));
+        }
+        None => lines.push(missing(what.to_owned())),
     }
     let what = "a record into the run, 3 depths";
     match run::into_run(settings)? {
