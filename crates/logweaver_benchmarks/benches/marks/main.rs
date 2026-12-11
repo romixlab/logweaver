@@ -45,13 +45,13 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
             if written == Written::ByHand { "span" } else { "span!" },
             if threads == one { "" } else { "s at once" }
         );
-        match workload::on(settings, threads, written)? {
+        match workload::on(settings, threads, || written.mark())? {
             Some(measured) => lines.extend(spans(&what, measured, limit)),
             None => lines.push(missing(what)),
         }
     }
     let what = format!("allocations of {} warm frames and drains", settings.frames);
-    lines.push(allocations(what, workload::warm_frames(settings)));
+    lines.push(allocations(what, workload::warm_frames(settings, workload::frame)));
     Ok(lines)
 }
 

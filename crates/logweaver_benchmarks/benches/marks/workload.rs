@@ -73,7 +73,7 @@ pub enum Written {
 impl Written {
     /// One span written this way.
     #[inline(always)]
-    fn mark(self) {
+    pub fn mark(self) {
         match self {
             Self::ByHand => one_span(),
             Self::ByMacro => one_macro_span(),
@@ -88,10 +88,11 @@ pub fn off(settings: &Settings, written: Written) -> Option<Latency> {
     Latency::of(samples)
 }
 
-/// One span with marking on, on `threads` threads at once, while a drain thread empties their buffers.
+/// One span with marking on, made by `mark`, on `threads` threads at once, while a drain thread empties their
+/// buffers.
 ///
 /// Each thread runs one untimed batch first, so its buffer and the callsite exist before timing starts.
-pub fn on(settings: &Settings, threads: NonZeroU32, written: Written) -> std::io::Result<Option<Spans>> {
+pub fn on(settings: &Settings, threads: NonZeroU32, mark: impl Fn() + Sync) -> std::io::Result<Option<Spans>> {
     set_level(Some(Level::Trace));
     set_thread_buffer(settings.thread_buffer);
     let dropped_before = counts().dropped;
@@ -102,10 +103,10 @@ pub fn on(settings: &Settings, threads: NonZeroU32, written: Written) -> std::io
             .map(|_| {
                 scope.spawn(|| {
                     for _ in 0..settings.calls_on.get() {
-                        written.mark();
+                        mark();
                     }
                     start.wait();
-                    latency::sample(settings.batches, settings.calls_on, || written.mark())
+                    latency::sample(settings.batches, settings.calls_on, &mark)
                 })
             })
             .collect();
@@ -141,7 +142,7 @@ fn one_macro_span() {
 }
 
 /// A frame: a span with an argument and ten instants with text.
-fn frame(n: u64) {
+pub fn frame(n: u64) {
     let mut frame = span(&FRAME);
     frame.u64(0, n);
     for _ in 0..10 {
@@ -149,10 +150,11 @@ fn frame(n: u64) {
     }
 }
 
-/// Allocations of warm frames, each drained on its own thread; `None` when allocations are not counted.
+/// Allocations of warm frames made by `frame`, each drained on its own thread; `None` when allocations are not
+/// counted.
 ///
 /// Runs on a thread of its own with the default buffer, whose allocations only this measurement makes.
-pub fn warm_frames(settings: &Settings) -> Option<Count<units::Item, u64>> {
+pub fn warm_frames(settings: &Settings, frame: fn(u64)) -> Option<Count<units::Item, u64>> {
     set_level(Some(Level::Trace));
     set_thread_buffer(logweaver_marks::THREAD_BUFFER_DEFAULT);
     let frames = settings.frames;
