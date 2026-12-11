@@ -6,6 +6,14 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- `logweaver_core::pieces` reads a callsite's message back as text and placeholders (CAP-13).
+
+### Changed
+
+- `logweaver_marks::CallsiteId::new` is public, so a reader looks a callsite up by its number (CAP-13).
+
 ## [0.4.1] - 2026-12-11
 
 ### Fixed

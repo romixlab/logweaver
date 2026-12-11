@@ -63,8 +63,8 @@ impl CallsiteId {
         self.0.get()
     }
 
-    /// The id numbered `id`; `None` for 0.
-    pub(crate) const fn new(id: u32) -> Option<Self> {
+    /// The id numbered `id`; `None` for 0. [`callsite`] says whether a callsite has it.
+    pub const fn new(id: u32) -> Option<Self> {
         match NonZeroU32::new(id) {
             Some(id) => Some(Self(id)),
             None => None,

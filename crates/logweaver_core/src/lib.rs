@@ -10,6 +10,7 @@
 //! A run holds a [`CallsiteDef`] for each callsite before its first [`Record`]. A record names its callsite by
 //! [`CallsiteId`], its times are [`Tick`]s of the run's clock, and its arguments stay as the capture encoded them, a
 //! tag byte and a value each ([`Args`]).
+//! A callsite's message is read back in [`pieces`], to put together with a record's arguments.
 //!
 //! The types are saved data in the wire form of `shrink_wrap`, on the wire line `w1` that `Cargo.toml` declares: runs
 //! store them in files, so they left the design line before the first run was written. They change only as the
@@ -26,6 +27,7 @@ mod args;
 mod callsite;
 mod item;
 mod level;
+mod message;
 mod record;
 
 pub use args::{Arg, Args, ArgsError, Value, ValueKind};
@@ -36,6 +38,7 @@ pub use item::{BoostChange, BoostEnd, FilterChange, FilterOrigin, Loss, MarkItem
 #[cfg(feature = "std")]
 pub use item::{BoostChangeOwned, FilterChangeOwned, LossOwned, MarkItemOwned};
 pub use level::Level;
+pub use message::{Piece, Pieces, pieces};
 #[cfg(feature = "std")]
 pub use record::RecordOwned;
 pub use record::{MarkId, Record, ThreadId, Tick};
