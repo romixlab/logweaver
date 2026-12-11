@@ -8,6 +8,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Added
 
+- `logweaver_view`: eventfull's timeline names a run's spans, messages and fields from that run's own callsites (CAP-13).
 - `logweaver_core::pieces` reads a callsite's message back as text and placeholders (CAP-13).
 
 ### Changed

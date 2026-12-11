@@ -407,6 +407,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "eventfull_picture"
+version = "0.91.0"
+source = "git+https://github.com/vhrdtech/eventfull#028ff376c88afa299d13059ca25189c479937eec"
+dependencies = [
+ "eventfull_time",
+ "exact_units",
+]
+
+[[package]]
 name = "eventfull_store"
 version = "0.91.0"
 source = "git+https://github.com/vhrdtech/eventfull#028ff376c88afa299d13059ca25189c479937eec"
@@ -432,6 +441,24 @@ source = "git+https://github.com/vhrdtech/eventfull#028ff376c88afa299d13059ca251
 dependencies = [
  "exact_units",
  "shrink_wrap",
+]
+
+[[package]]
+name = "eventfull_view"
+version = "0.91.0"
+source = "git+https://github.com/vhrdtech/eventfull#028ff376c88afa299d13059ca25189c479937eec"
+dependencies = [
+ "eventfull_core",
+ "eventfull_picture",
+ "eventfull_store",
+ "eventfull_time",
+ "exact_units",
+ "shrink_wrap",
+ "ww_api",
+ "ww_quantity",
+ "ww_self",
+ "ww_tape",
+ "ww_version",
 ]
 
 [[package]]
@@ -748,6 +775,22 @@ dependencies = [
  "logweaver_testkit",
  "tracing",
  "tracing-core",
+]
+
+[[package]]
+name = "logweaver_view"
+version = "0.4.1"
+dependencies = [
+ "eventfull_core",
+ "eventfull_store",
+ "eventfull_view",
+ "exact_units",
+ "logweaver",
+ "logweaver_core",
+ "logweaver_marks",
+ "logweaver_testkit",
+ "shrink_wrap",
+ "tempfile",
 ]
 
 [[package]]

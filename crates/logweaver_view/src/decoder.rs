@@ -1,0 +1,322 @@
+//! The decoder of a run's marks: each named from a table of its run's callsites, its message put together with its
+//! arguments.
+
+use std::fmt::{self, Write as _};
+
+use eventfull_view::Texts;
+use eventfull_view::decode::{Decoder, Tooltip, float};
+use logweaver_core::{Arg, Args, FieldDefOwned, Level, MarkItem, MarkKind, Piece, Value, pieces};
+use shrink_wrap::prelude::*;
+
+/// A callsite as a decoder reads it: from a run's definition, or from a live callsite of this process.
+#[derive(Clone, Copy)]
+pub(crate) struct Site<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) kind: MarkKind,
+    pub(crate) level: Level,
+    pub(crate) target: &'a str,
+    pub(crate) file: &'a str,
+    pub(crate) line: u32,
+    pub(crate) message: &'a str,
+    pub(crate) fields: Fields<'a>,
+}
+
+/// A callsite's fields, by the index an argument's tag holds.
+#[derive(Clone, Copy)]
+pub(crate) enum Fields<'a> {
+    /// As a run's definition holds them.
+    Saved(&'a [FieldDefOwned]),
+    /// As a live callsite of this process declares them.
+    Live(&'static [logweaver_marks::Field]),
+}
+
+impl<'a> Fields<'a> {
+    /// The name of the field an argument's tag numbers `field`; None past the last.
+    fn name(self, field: u8) -> Option<&'a str> {
+        let at = usize::from(field);
+        match self {
+            Self::Saved(f) => f.get(at).map(|f| f.name.as_str()),
+            Self::Live(f) => f.get(at).map(|f| f.name),
+        }
+    }
+}
+
+/// The callsites a decoder names marks from, by the number a mark's item holds.
+pub(crate) trait Table: Send + Sync {
+    /// The callsite numbered `id`; None for a number the table does not hold.
+    fn site(&self, id: u32) -> Option<Site<'_>>;
+}
+
+/// A run's marks, each named from its callsite in `table`.
+///
+/// Its labels, longest first: the message put together with the arguments and the fields it does not place
+/// (`read 7 bytes lane=3`), the message alone, and the callsite's name where the message is not the name. A mark
+/// without a message is its name and its fields. Its colour category is its level. Nothing it writes allocates once
+/// the buffers given have grown.
+pub(crate) struct Marks<T> {
+    pub(crate) table: T,
+}
+
+impl<T: Table> Decoder for Marks<T> {
+    fn labels(&self, payload: &[u8], _flags: u32, digits: u8, out: &mut Texts) {
+        let Ok(item) = MarkItem::from_ww_bytes(payload) else {
+            out.list_str("not a mark");
+            return;
+        };
+        let id = item.callsite.get();
+        let Some(site) = self.table.site(id) else {
+            out.list_fmt(format_args!("callsite {id}"));
+            return;
+        };
+        let args = item.args.as_slice();
+        if unplaced(site, args).next().is_some() {
+            out.list_fmt(format_args!("{}", full(site, args, digits)));
+        }
+        out.list_fmt(format_args!("{}", said(site, args, digits)));
+        if !site.message.is_empty() && site.message != site.name {
+            out.list_str(site.name);
+        }
+    }
+
+    fn category(&self, payload: &[u8], _flags: u32) -> Option<u8> {
+        let item = MarkItem::from_ww_bytes(payload).ok()?;
+        let site = self.table.site(item.callsite.get())?;
+        Some(site.level.rank().saturating_sub(1))
+    }
+
+    fn tooltip(&self, payload: &[u8], _flags: u32, digits: u8, out: &mut Tooltip) {
+        let Ok(item) = MarkItem::from_ww_bytes(payload) else {
+            out.line("payload", format_args!("not a mark, {} bytes", payload.len()));
+            return;
+        };
+        let id = item.callsite.get();
+        let args = item.args.as_slice();
+        let site = self.table.site(id);
+        match site {
+            Some(site) => site_lines(site, args, digits, out),
+            None => out.line("callsite", format_args!("{id}, not defined in its run")),
+        }
+        for arg in Args::new(args) {
+            match arg {
+                Ok(arg) => match site.and_then(|s| s.fields.name(arg.field)) {
+                    Some(name) => out.line(name, format_args!("{}", shown(arg.value, digits))),
+                    None => out.line_fmt(
+                        format_args!("field {}", arg.field),
+                        format_args!("{}", shown(arg.value, digits)),
+                    ),
+                },
+                Err(e) => {
+                    out.line("arguments", format_args!("{e}"));
+                    break;
+                }
+            }
+        }
+        out.line("seq", format_args!("{}", item.seq.get()));
+        if let Some(cause) = item.cause {
+            out.line(
+                "cause",
+                format_args!("thread {} seq {}", cause.thread.get(), cause.seq.get()),
+            );
+        }
+        if item.args_lost {
+            out.line("arguments lost", format_args!("one did not fit the capture's buffer"));
+        }
+    }
+}
+
+/// The lines of a mark's callsite: its name, message, level and place.
+fn site_lines(site: Site<'_>, args: &[u8], digits: u8, out: &mut Tooltip) {
+    let kind = match site.kind {
+        MarkKind::Span => "span",
+        MarkKind::Instant => "instant",
+        MarkKind::Unknown(_) => "mark",
+    };
+    out.line(kind, format_args!("{}", site.name));
+    if !site.message.is_empty() {
+        out.line("message", format_args!("{}", said(site, args, digits)));
+    }
+    out.line("level", format_args!("{}", site.level));
+    if !site.target.is_empty() {
+        out.line("target", format_args!("{}", site.target));
+    }
+    if !site.file.is_empty() {
+        out.line("at", format_args!("{}:{}", site.file, site.line));
+    }
+}
+
+/// The value of the argument of field `name` in `args`; None when the mark has none.
+fn value_of<'a>(site: Site<'_>, args: &'a [u8], name: &str) -> Option<Value<'a>> {
+    Args::new(args)
+        .map_while(Result::ok)
+        .find(|a| site.fields.name(a.field) == Some(name))
+        .map(|a| a.value)
+}
+
+/// The arguments of `args` whose field the message does not place, in order.
+fn unplaced<'a>(site: Site<'a>, args: &'a [u8]) -> impl Iterator<Item = Arg<'a>> + 'a {
+    Args::new(args).map_while(Result::ok).filter(move |a| {
+        site.fields
+            .name(a.field)
+            .is_none_or(|name| !pieces(site.message).any(|p| p == Piece::Field(name)))
+    })
+}
+
+/// The mark's message put together with its arguments; its callsite's name when it has none. A placeholder whose
+/// field the mark has no argument for stays as written.
+fn said<'a>(site: Site<'a>, args: &'a [u8], digits: u8) -> impl fmt::Display + 'a {
+    fmt::from_fn(move |f| {
+        if site.message.is_empty() {
+            return f.write_str(site.name);
+        }
+        for piece in pieces(site.message) {
+            match piece {
+                Piece::Text(text) => f.write_str(text)?,
+                Piece::Field(name) => match value_of(site, args, name) {
+                    Some(value) => write!(f, "{}", shown(value, digits))?,
+                    None => write!(f, "{{{name}}}")?,
+                },
+            }
+        }
+        Ok(())
+    })
+}
+
+/// [said] and each argument it does not place, as `name=value`.
+fn full<'a>(site: Site<'a>, args: &'a [u8], digits: u8) -> impl fmt::Display + 'a {
+    fmt::from_fn(move |f| {
+        write!(f, "{}", said(site, args, digits))?;
+        for arg in unplaced(site, args) {
+            match site.fields.name(arg.field) {
+                Some(name) => write!(f, " {name}={}", shown(arg.value, digits))?,
+                None => write!(f, " #{}={}", arg.field, shown(arg.value, digits))?,
+            }
+        }
+        Ok(())
+    })
+}
+
+/// An argument's value as text: a float to `digits` significant digits, bytes in hex.
+fn shown(value: Value<'_>, digits: u8) -> impl fmt::Display + '_ {
+    fmt::from_fn(move |f| match value {
+        Value::U64(v) => write!(f, "{v}"),
+        Value::I64(v) => write!(f, "{v}"),
+        Value::F64(v) => write!(f, "{}", float(v, digits)),
+        Value::Bool(v) => write!(f, "{v}"),
+        Value::Str(v) => f.write_str(v),
+        Value::Bytes(v) => {
+            for (i, b) in v.iter().enumerate() {
+                if i > 0 {
+                    f.write_char(' ')?;
+                }
+                write!(f, "{b:02X}")?;
+            }
+            Ok(())
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use eventfull_view::Texts;
+    use eventfull_view::decode::{Decoder, Tooltip};
+    use logweaver_core::{ArgKind, CallsiteId, FieldDefOwned, Level, MarkItemOwned, MarkKind, ValueKind};
+    use shrink_wrap::prelude::*;
+
+    use super::{Fields, Marks, Site, Table};
+
+    struct One(Vec<FieldDefOwned>);
+
+    impl Table for One {
+        fn site(&self, id: u32) -> Option<Site<'_>> {
+            (id == 1).then(|| Site {
+                name: "store.write",
+                kind: MarkKind::Instant,
+                level: Level::Error,
+                target: "",
+                file: "",
+                line: 0,
+                message: "wrote {piece} to {lane}",
+                fields: Fields::Saved(&self.0),
+            })
+        }
+    }
+
+    fn marks() -> Marks<One> {
+        let field = |name: &str| FieldDefOwned {
+            name: name.to_owned(),
+            kind: ArgKind::Any,
+        };
+        Marks {
+            table: One(vec![field("piece"), field("key"), field("ratio")]),
+        }
+    }
+
+    /// A mark of callsite `id` with `args`, each a field index, a kind and its value's bytes.
+    fn mark(id: u32, args: &[(u8, ValueKind, &[u8])]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for (field, kind, value) in args {
+            bytes.push(kind.tag(*field).unwrap());
+            bytes.extend_from_slice(value);
+        }
+        MarkItemOwned {
+            callsite: CallsiteId::new(id).unwrap(),
+            seq: exact_units::Seq::new(0),
+            cause: None,
+            args_lost: true,
+            args: bytes,
+        }
+        .to_ww_bytes_owned()
+        .unwrap()
+    }
+
+    fn labels(payload: &[u8]) -> Vec<String> {
+        let mut texts = Texts::default();
+        marks().labels(payload, 0, 3, &mut texts);
+        texts.list(texts.list_since(0)).map(str::to_owned).collect()
+    }
+
+    /// A placeholder without an argument stays as written; fields the message does not place follow it, bytes in
+    /// hex, floats to the digits asked for, a field the callsite does not declare by its index.
+    #[test]
+    fn a_mark_reads_its_message_and_the_fields_it_does_not_place() {
+        let payload = mark(
+            1,
+            &[
+                (0, ValueKind::U64, &7_u64.to_le_bytes()),
+                (1, ValueKind::Bytes, &[2, 0xAB, 0x01]),
+                (2, ValueKind::F64, &(2.0_f64 / 3.0).to_le_bytes()),
+                (5, ValueKind::Bool, &[1]),
+            ],
+        );
+        assert_eq!(
+            labels(&payload),
+            [
+                "wrote 7 to {lane} key=AB 01 ratio=0.667 #5=true",
+                "wrote 7 to {lane}",
+                "store.write"
+            ]
+        );
+        assert_eq!(marks().category(&payload, 0), Some(0), "an error");
+        let mut tip = Tooltip::default();
+        marks().tooltip(&payload, 0, 3, &mut tip);
+        let lines: Vec<String> = tip
+            .items()
+            .flat_map(|i| i.lines().map(|(n, v)| format!("{n}: {v}")).collect::<Vec<_>>())
+            .collect();
+        for line in [
+            "instant: store.write",
+            "field 5: true",
+            "arguments lost: one did not fit the capture's buffer",
+        ] {
+            assert!(lines.iter().any(|l| l == line), "{line} in {lines:?}");
+        }
+    }
+
+    /// A callsite the run does not define shows its number; a payload that is no mark says so.
+    #[test]
+    fn an_unknown_callsite_or_payload_is_named_as_such() {
+        assert_eq!(labels(&mark(9, &[])), ["callsite 9"]);
+        assert_eq!(labels(&[0xFF; 3]), ["not a mark"]);
+        assert_eq!(marks().category(&mark(9, &[]), 0), None);
+    }
+}

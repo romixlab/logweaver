@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_remote", "crates/logweaver_remote_api", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
+members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_remote", "crates/logweaver_remote_api", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing", "crates/logweaver_view"]
 
 [workspace.package]
 version = "0.4.1"
@@ -43,6 +43,8 @@ eventfull_core = { git = "https://github.com/vhrdtech/eventfull", default-featur
 eventfull_store = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
 eventfull_time = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
 ww_tape = { git = "https://github.com/vhrdtech/ww_tape", default-features = false }
+# logweaver_view: the decoders of eventfull's timeline lanes, made per run (TL-90); no egui
+eventfull_view = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
 # The host's monotonic clock read without std's opaque Instant (clock_gettime), the process's CPU ticks and page size
 rustix = { version = "1", default-features = false }
 # logweaver_remote's WireWeaver API, unpinned as above: the generated code's runtime and its server; ww_api above

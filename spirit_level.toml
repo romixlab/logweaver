@@ -31,13 +31,17 @@ allow = ["contract", "ring", "capture", "collect"]
 desc = "Queries over logged runs for people and agents"
 allow = ["contract", "query"]
 
+[map.layers.view]
+desc = "Runs shown in eventfull's timeline: the decoders that name their marks, made per run; no egui"
+allow = ["contract", "ring", "capture", "view"]
+
 [map.layers.tests]
 desc = "Test-only crates: the fixed clock, fake sinks and run builders"
-allow = ["contract", "ring", "capture", "bridges", "collect", "query", "tests"]
+allow = ["contract", "ring", "capture", "bridges", "collect", "query", "view", "tests"]
 
 [map.layers.benches]
 desc = "Benchmarks and what they share"
-allow = ["contract", "ring", "capture", "bridges", "collect", "query", "tests", "benches"]
+allow = ["contract", "ring", "capture", "bridges", "collect", "query", "view", "tests", "benches"]
 
 [map.crates]
 logweaver_core = { layer = "contract", no_std = true, wasm = true }
@@ -50,6 +54,7 @@ logweaver_remote_api = { layer = "contract" }
 logweaver_tracing = { layer = "bridges" }
 logweaver_collector = { layer = "collect" }
 logweaver_query = { layer = "query" }
+logweaver_view = { layer = "view" }
 logweaver_testkit = { layer = "tests", unsafe = true }
 logweaver_compile_fail = { layer = "tests" }
 logweaver_benchmarks = { layer = "benches" }
@@ -65,6 +70,7 @@ eventfull_core = { git = "https://github.com/vhrdtech/eventfull", role = "contra
 eventfull_time = { git = "https://github.com/vhrdtech/eventfull", role = "contract" }
 ww_tape = { git = "https://github.com/vhrdtech/ww_tape", role = "contract" }
 eventfull_store = { git = "https://github.com/vhrdtech/eventfull", role = "capture" }
+eventfull_view = { git = "https://github.com/vhrdtech/eventfull", role = "view" }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", role = "contract" }
 wire_weaver_server = { git = "https://github.com/vhrdtech/wire_weaver", role = "capture" }
 ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", role = "capture" }

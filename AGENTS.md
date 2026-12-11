@@ -34,6 +34,7 @@ Cargo workspace (`crates/*`), edition 2024, one shared version. The layers and w
 | bridges | `logweaver_tracing` | Other logging APIs (`tracing`) recorded as logweaver records. |
 | collect | `logweaver_collector` | Rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
 | query | `logweaver_query` | Queries over runs for people and agents. |
+| view | `logweaver_view` | Runs in eventfull's timeline: decoders made per run that name its marks. No egui. |
 | tests | `logweaver_testkit`, `logweaver_compile_fail` | Test-only: a fixed clock, fake sinks, run builders, compile-fail cases. |
 | benches | `logweaver_benchmarks` | Per-call latency, measured as Quill's logger benchmarks do. |
 
