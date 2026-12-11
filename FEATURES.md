@@ -35,6 +35,8 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 | `logweaver_ring` | The shared-memory ring between an application and its collector. |
 | `logweaver` | What an application links: macros, call sites, buffers per thread, writers. |
 | `logweaver_tracing` | A `tracing` layer: libraries' events and spans as logweaver records. |
+| `logweaver_remote_api` | The remote filter's WireWeaver API, which tools and agents link. |
+| `logweaver_remote` | The marks' filter served over WireWeaver: read and replaced from outside the process. |
 | `logweaver_collector` | The collector: rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
 | `logweaver_query` | Queries over runs for people and agents. |
 | `logweaver_compile_fail` | Tests only: the calls the logging macros refuse, with their errors. |
@@ -127,11 +129,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 🚧 CAP-15 remote-filter
 - The filter (CORE-4) is replaced while the process runs, without a rebuild or a restart, by three routes:
   - a call in the process (`set_filter`), for an application with its own settings;
-  - the collector, which hands a new filter to the processes it serves through the ring's control area (RING-1);
-  - an optional WireWeaver resource of the application, for tools and agents over the network.
+  - an optional WireWeaver resource of the application, for tools and agents: `filter` and `set_filter` calls on wire line w0;
+  - the collector, which hands a new filter to the processes it serves through the ring's control area (RING-1).
 - Every change of the filter is a record of the run, so a reader sees which records were selected when. Each replace is kept as a `FilterChange` (number, time, filter, origin), and the drain hands it to its sink before its records (`Sink::filter`).
-- Where: `set_filter_from`, `FilterChange` and the last `FILTER_CHANGES_MAX` changes in `crates/logweaver_marks/src/filter.rs`; handed on in `src/drain.rs`.
-- Tested: `crates/logweaver_marks/tests/it/filter.rs` (each change once, a new drain, a gap past the max).
+- Where: `set_filter_from`, `FilterChange` and the last `FILTER_CHANGES_MAX` changes in `crates/logweaver_marks/src/filter.rs`, handed on in `src/drain.rs`. The API in `crates/logweaver_remote_api`, served by `FilterServer` in `crates/logweaver_remote`.
+- Tested: `crates/logweaver_marks/tests/it/filter.rs` (each change once, a new drain, a gap past the max); `crates/logweaver_remote/tests/it/served.rs` (a client reads and replaces, refusals); the API snapshot in `crates/logweaver_remote_api/tests/it/evolution.rs`.
 - Open: the writer records each change in the run (CAP-4); the collector's route (RING-1).
 
 ### 📋 CAP-16 target-budgets

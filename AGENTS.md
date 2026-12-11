@@ -28,9 +28,9 @@ Cargo workspace (`crates/*`), edition 2024, one shared version. The layers and w
 
 | Layer | Crates | Holds |
 |---|---|---|
-| contract | `logweaver_core` | The saved types: callsite definitions, records, levels, trace ids. No I/O, no_std, builds for wasm32 and bare metal. |
+| contract | `logweaver_core`, `logweaver_remote_api` | The saved types: callsite definitions, records, levels, trace ids. No I/O, no_std, builds for wasm32 and bare metal. The remote filter's WireWeaver API, which tools link. |
 | ring | `logweaver_ring` | The shared-memory ring between an application and its collector. |
-| capture | `logweaver`, `logweaver_marks`, `logweaver_macros` | What an application links: macros, call sites, buffers per thread, writers. |
+| capture | `logweaver`, `logweaver_marks`, `logweaver_macros`, `logweaver_remote` | What an application links: macros, call sites, buffers per thread, writers; the filter served over WireWeaver. |
 | bridges | `logweaver_tracing` | Other logging APIs (`tracing`) recorded as logweaver records. |
 | collect | `logweaver_collector` | Rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
 | query | `logweaver_query` | Queries over runs for people and agents. |

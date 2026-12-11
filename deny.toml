@@ -10,6 +10,14 @@ confidence-threshold = 0.9
 crate = "unicode-ident"
 allow = ["Unicode-3.0"]
 
+# sha1_smol, under wire_weaver_server's WebSocket handshake (edge-http), which logweaver_remote links
+[[licenses.exceptions]]
+crate = "sha1_smol"
+allow = ["BSD-3-Clause"]
+
+[bans]
+skip = [{ crate = "syn@2.0.119", reason = "strum_macros under wire_weaver_client, which logweaver_remote's tests link; the workspace takes syn 3" }]
+
 [sources]
 # Sibling repos come by git (exact_units, shrink_wrap, wire_weaver and its ww_base); every other crate from crates.io.
 unknown-registry = "deny"

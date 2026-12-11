@@ -45,6 +45,8 @@ logweaver_ring = { layer = "ring" }
 logweaver = { layer = "capture" }
 logweaver_macros = { layer = "capture" }
 logweaver_marks = { layer = "capture" }
+logweaver_remote = { layer = "capture" }
+logweaver_remote_api = { layer = "contract" }
 logweaver_tracing = { layer = "bridges" }
 logweaver_collector = { layer = "collect" }
 logweaver_query = { layer = "query" }
@@ -57,6 +59,12 @@ logweaver_benchmarks = { layer = "benches" }
 exact_units = { git = "https://github.com/romixlab/exact_units", role = "contract" }
 shrink_wrap = { git = "https://github.com/romixlab/shrink_wrap", role = "contract" }
 wire_weaver_evolution = { git = "https://github.com/vhrdtech/wire_weaver", role = "contract" }
+ww_api = { git = "https://github.com/vhrdtech/wire_weaver", role = "contract" }
+wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", role = "contract" }
+wire_weaver_server = { git = "https://github.com/vhrdtech/wire_weaver", role = "capture" }
+ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", role = "capture" }
+ww_device = { git = "https://github.com/vhrdtech/wire_weaver", role = "capture" }
+wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", role = "tests" }
 
 [lints.core-crate-deps]
 level = "deny"
