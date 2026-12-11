@@ -68,7 +68,7 @@ struct Open {
     cause: Option<MarkId>,
     args: ArgBuf,
     /// The boosts its thread had entered before it, when it entered more: set back as it ends.
-    boosts_before: Option<u16>,
+    boosts_before: Option<thread::Entered>,
 }
 
 impl Open {

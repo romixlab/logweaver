@@ -301,3 +301,38 @@ fn a_drain_past_the_kept_changes_sees_a_gap() {
     );
     assert!(drained(&mut drain).boosts.is_empty(), "each change once");
 }
+
+#[test]
+fn a_span_whose_boost_ended_stays_out_of_the_boost_that_took_its_slot() {
+    set_filter(Filter::OFF);
+    let mut drain = Drain::new();
+    let id = boost(Boost::in_spans(
+        "app.frame",
+        "eventfull_store".parse().unwrap(),
+        LASTING,
+    ))
+    .unwrap();
+    {
+        let _frame = span(&FRAME);
+        end_boost(id, FilterOrigin::Call);
+        // The slot is free: the next boost takes it, of other spans.
+        boost(Boost::in_spans(
+            "tape.read",
+            "eventfull_store".parse().unwrap(),
+            LASTING,
+        ))
+        .unwrap();
+        {
+            let _read = span(&READ);
+            instant(&SEAL);
+        }
+        instant(&SEAL);
+    }
+    let sink = drained(&mut drain);
+    let seals: Vec<u16> = sink.of_callsite(&SEAL).map(|m| m.depth).collect();
+    assert_eq!(
+        seals,
+        [2],
+        "inside the new boost's span only, not after it in the outer span"
+    );
+}

@@ -251,24 +251,47 @@ pub(crate) fn suppress(hold: bool) {
     });
 }
 
-/// Enters the boosts of slots `opens` on the calling thread, as a span that opens them starts; returns the slots
-/// entered before, which [`leave_boosts`] sets back as the span ends.
-pub(crate) fn enter_boosts(opens: u16) -> u16 {
+/// What a span that enters boosts sets back as it ends ([`leave_boosts`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Entered {
+    /// The slots entered before it.
+    before: u16,
+    /// Slots of `before` it entered again: their boost had ended and another took the slot.
+    stale: u16,
+}
+
+/// Enters the boosts of slots `opens` on the calling thread, as a span that opens them starts.
+pub(crate) fn enter_boosts(opens: u16) -> Entered {
     STATE.with(|s| {
         let before = s.boosted.get();
+        let mut stale = 0;
         for (slot, (entered, boost)) in s.entered.iter().zip(&SLOT_BOOST).enumerate() {
-            if opens & 1 << slot != 0 {
-                entered.set(boost.load(Ordering::Relaxed));
+            let bit = 1 << slot;
+            if opens & bit == 0 {
+                continue;
             }
+            let current = boost.load(Ordering::Relaxed);
+            if before & bit != 0 && entered.get() != current {
+                stale |= bit;
+            }
+            entered.set(current);
         }
         s.boosted.set(before | opens);
-        before
+        Entered { before, stale }
     })
 }
 
-/// Sets the slots the calling thread entered back to `before`, as a span that entered more ends.
-pub(crate) fn leave_boosts(before: u16) {
-    STATE.with(|s| s.boosted.set(before));
+/// Sets the slots the calling thread entered back to those before `entered`, as the span that entered more ends.
+/// An outer span's slot entered again stays out of the boost that took the slot since.
+pub(crate) fn leave_boosts(entered: Entered) {
+    STATE.with(|s| {
+        for (slot, held) in s.entered.iter().enumerate() {
+            if entered.stale & 1 << slot != 0 {
+                held.set(0);
+            }
+        }
+        s.boosted.set(entered.before);
+    });
 }
 
 /// Whether the calling thread is inside a span of a boost of slots `inside` that is still in force.
