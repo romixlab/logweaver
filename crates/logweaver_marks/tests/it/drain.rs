@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use exact_units::{Bytes, Millis};
 use logweaver_marks::fakes::Collect;
-use logweaver_marks::{Callsite, Drain, Draining, Gauge, Level, instant, pull, set_level, set_thread_buffer, span};
+use logweaver_marks::{
+    Callsite, Drain, Draining, Filter, Gauge, Level, instant, pull, set_filter, set_thread_buffer, span,
+};
 
 static WORK: Callsite = Callsite::span("test.work");
 static STEP: Callsite = Callsite::instant("test.step");
@@ -13,7 +15,7 @@ static QUEUED: Gauge = Gauge::new("test.queued");
 
 #[test]
 fn callsites_are_handed_once_and_before_their_records() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let mut drain = Drain::new();
     drop(span(&WORK));
     instant(&STEP);
@@ -45,7 +47,7 @@ fn callsites_are_handed_once_and_before_their_records() {
 
 #[test]
 fn a_full_buffer_drops_records_and_counts_them() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     set_thread_buffer(Bytes::new(64 * 10));
     let made = 100_u64;
     std::thread::spawn(move || {
@@ -75,7 +77,7 @@ fn a_full_buffer_drops_records_and_counts_them() {
 
 #[test]
 fn an_ended_thread_is_let_go_after_its_last_records() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let mut drain = Drain::new();
     drain.drain(&mut Collect::default());
     let before = drain.threads();
@@ -118,7 +120,7 @@ fn gauges_are_read_at_each_drain() {
 
 #[test]
 fn draining_hands_everything_on_by_its_stop() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let draining = Draining::start(Collect::default(), Millis::new(1)).unwrap();
     for _ in 0..10 {
         drop(span(&WORK));

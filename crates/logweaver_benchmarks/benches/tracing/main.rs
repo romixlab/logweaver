@@ -10,8 +10,9 @@ use std::process::ExitCode;
 use logweaver_benchmarks::latency::{self, Latency, Picos};
 use logweaver_benchmarks::report::{Line, allocations, missing, render, spans, timed};
 use logweaver_benchmarks::workload::{Settings, on, warm_frames};
+use logweaver_marks::{Filter, Level, set_filter};
 use logweaver_testkit::alloc::Counting;
-use logweaver_tracing::{Level, MarksSubscriber, set_level};
+use logweaver_tracing::MarksSubscriber;
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
@@ -39,7 +40,7 @@ fn frame(n: u64) {
 
 /// One span with the subscriber off: `tracing`'s level check and nothing else.
 fn off(settings: &Settings) -> Option<Latency> {
-    set_level(None);
+    set_filter(Filter::OFF);
     Latency::of(latency::sample(settings.batches, settings.calls_off, one_span))
 }
 
@@ -49,7 +50,7 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
         Some(latency) => timed("info_span! off".to_owned(), latency, SPAN_OFF_MAX),
         None => missing("info_span! off".to_owned()),
     }];
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     for (threads, limit) in [(NonZeroU32::MIN, SPAN_ON_MAX), (settings.threads, SPAN_ON_THREADS_MAX)] {
         let what = if threads == NonZeroU32::MIN {
             "info_span! on, 1 thread".to_owned()

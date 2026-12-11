@@ -2,14 +2,14 @@
 
 use logweaver_marks::fakes::Owned;
 use logweaver_marks::{ArgKind, MarkKind};
-use logweaver_tracing::{Level, set_level};
+use logweaver_marks::{Filter, Level, set_filter};
 
 use crate::{arg, drained, install, name, named};
 
 #[test]
 fn off_records_nothing_and_registers_no_callsite() {
     install();
-    set_level(None);
+    set_filter(Filter::OFF);
     let span = tracing::info_span!("off.span");
     assert!(span.is_disabled(), "a span while off is disabled");
     span.in_scope(|| tracing::info!("off.event"));
@@ -19,16 +19,16 @@ fn off_records_nothing_and_registers_no_callsite() {
 }
 
 #[test]
-fn set_level_turns_cached_callsites_on_and_off() {
+fn set_filter_turns_cached_callsites_on_and_off() {
     install();
-    set_level(None);
+    set_filter(Filter::OFF);
     let make = || drop(tracing::debug_span!("toggled").entered());
     make();
-    set_level(Some(Level::Debug));
+    set_filter(Filter::up_to(Level::Debug));
     make();
-    set_level(Some(Level::Info));
+    set_filter(Filter::up_to(Level::Info));
     make();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     make();
     let sink = drained();
     assert_eq!(
@@ -41,7 +41,7 @@ fn set_level_turns_cached_callsites_on_and_off() {
 #[test]
 fn nested_spans_nest_by_depth() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     {
         let _outer = tracing::info_span!("outer").entered();
         tracing::debug_span!("inner").in_scope(|| {
@@ -69,7 +69,7 @@ fn nested_spans_nest_by_depth() {
 #[test]
 fn a_callsite_is_handed_once_with_its_definition() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     for piece in 0..3_u64 {
         drop(tracing::warn_span!(target: "store", "read", piece, bytes = tracing::field::Empty).entered());
     }
@@ -90,7 +90,7 @@ fn a_callsite_is_handed_once_with_its_definition() {
 #[test]
 fn values_of_every_kind_and_values_recorded_later() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let span = tracing::info_span!(
         "values",
         u = 7_u64,
@@ -128,7 +128,7 @@ fn values_of_every_kind_and_values_recorded_later() {
 #[test]
 fn a_span_entered_again_is_a_mark_per_enter() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let span = tracing::info_span!("polled");
     for _ in 0..3 {
         drop(span.enter());
@@ -146,7 +146,7 @@ fn a_span_entered_again_is_a_mark_per_enter() {
 #[test]
 fn the_current_span_is_the_innermost_entered() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     assert!(tracing::Span::current().is_none(), "none before an enter");
     let outer = tracing::info_span!("outer").entered();
     let inner = tracing::info_span!("inner", n = tracing::field::Empty).entered();
@@ -172,7 +172,7 @@ fn the_current_span_is_the_innermost_entered() {
 #[test]
 fn values_past_the_room_of_a_mark_are_lost_and_flagged() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let long = "x".repeat(100);
     drop(tracing::info_span!("full", a = long.as_str(), b = long.as_str()).entered());
     let sink = drained();

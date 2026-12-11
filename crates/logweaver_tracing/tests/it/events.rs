@@ -2,14 +2,15 @@
 
 use logweaver_marks::MarkKind;
 use logweaver_marks::fakes::Owned;
-use logweaver_tracing::{Level, TEXT_MAX, counts, set_level};
+use logweaver_marks::{Filter, Level, set_filter};
+use logweaver_tracing::{TEXT_MAX, counts};
 
 use crate::{arg, drained, install, name, text};
 
 #[test]
 fn an_event_is_an_instant_in_its_span() {
     install();
-    set_level(Some(Level::Debug));
+    set_filter(Filter::up_to(Level::Debug));
     tracing::info_span!("span").in_scope(|| {
         tracing::warn!(piece = 3_u64, "read {} bytes", 4096);
         tracing::trace!("too fine");
@@ -34,7 +35,7 @@ fn an_event_is_an_instant_in_its_span() {
 #[test]
 fn a_long_text_is_cut_and_counted() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let long = "é".repeat(100);
     tracing::info!(text = %long);
     let sink = drained();

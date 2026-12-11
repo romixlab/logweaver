@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Barrier;
 use std::thread;
 
-use logweaver_tracing::{Level, set_level};
+use logweaver_marks::{Filter, Level, set_filter};
 
 use logweaver_marks::fakes::Owned;
 
@@ -16,7 +16,7 @@ const ROUNDS: usize = 100;
 #[test]
 fn nested_spans_on_several_threads_at_once() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let start = Barrier::new(THREADS);
     thread::scope(|scope| {
         for t in 0..THREADS {
@@ -74,7 +74,7 @@ fn nested_spans_on_several_threads_at_once() {
 #[test]
 fn a_span_made_in_a_span_and_entered_on_another_thread_names_its_parent() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let request = tracing::info_span!("request").entered();
     let work = tracing::info_span!("work");
     let explicit = thread::scope(|scope| {
@@ -120,7 +120,7 @@ fn a_span_made_in_a_span_and_entered_on_another_thread_names_its_parent() {
 #[test]
 fn a_span_moved_to_another_thread_keeps_its_values_and_closes_there() {
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let span = tracing::info_span!("moved", n = 7_u64, later = tracing::field::Empty);
     let ran = thread::spawn(move || {
         span.record("later", "set there");
@@ -145,7 +145,7 @@ fn a_span_moved_to_another_thread_keeps_its_values_and_closes_there() {
 fn a_cloned_span_entered_on_several_threads_while_one_records() {
     const RECORDS: u64 = 20;
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let span = tracing::info_span!("shared", n = 0_u64);
     let start = Barrier::new(THREADS);
     thread::scope(|scope| {
@@ -190,7 +190,7 @@ fn spans_past_a_threads_slab_are_kept_aside_and_recorded() {
     // More than the slots of a thread's slab, open at once.
     const OPEN: u64 = 1000;
     install();
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let spans: Vec<tracing::Span> = (0..OPEN).map(|i| tracing::info_span!("many", i)).collect();
     let moved = thread::spawn(move || {
         for span in &spans {

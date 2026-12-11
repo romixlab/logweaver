@@ -5,10 +5,11 @@
 //! one timeline and leave through the same [`logweaver_marks::Drain`].
 //!
 //! ```
-//! use logweaver_tracing::{Level, MarksSubscriber};
+//! use logweaver_marks::{Filter, Level};
+//! use logweaver_tracing::MarksSubscriber;
 //!
 //! tracing::subscriber::set_global_default(MarksSubscriber::new())?;
-//! logweaver_tracing::set_level(Some(Level::Debug));
+//! logweaver_marks::set_filter(Filter::up_to(Level::Debug));
 //! let read = tracing::info_span!("read", piece = 7_u64).entered();
 //! tracing::debug!(bytes = 4096_u64, "read a piece");
 //! drop(read);
@@ -33,9 +34,11 @@
 //!
 //! # Cost
 //!
-//! Off ([`set_level`] `None`, the default), the subscriber answers `Interest::never` and a level hint of off, so a
-//! `tracing` macro costs what it costs without a subscriber: one relaxed load and a comparison. [`set_level`]
-//! rebuilds `tracing`'s interest cache, so a callsite turns on or off at once. On, a span's state sits in a slot of the
+//! The marks' filter ([`logweaver_marks::Filter`]) selects `tracing`'s callsites by their target and level, as it
+//! selects the application's own. Off, the subscriber answers `Interest::never`; with nothing selected, a level hint
+//! of off. A `tracing` macro the filter does not select costs what it costs without a subscriber: one relaxed load
+//! and a comparison. Each [`logweaver_marks::set_filter`] rebuilds `tracing`'s interest cache, so a callsite turns on
+//! or off at once. On, a span's state sits in a slot of the
 //! slab of the thread that made it, in atomics: making, entering, leaving, cloning and closing a span take no lock,
 //! on its own thread or another. `record` on a span serializes on one lock. A span made while its thread's slab is
 //! full, or by a thread past the slabs, is kept under a lock instead.
@@ -74,15 +77,6 @@ pub const SPANS_OPEN_MAX: usize = 1 << 20;
 
 /// Spans one thread has entered and not left at most; an enter past it is not recorded and counted.
 pub const ENTERED_MAX: usize = 1 << 10;
-
-/// Turns marks on up to `level`, or off with `None`, and rebuilds `tracing`'s interest cache to match.
-///
-/// Use it instead of [`logweaver_marks::set_level`] while a [`MarksSubscriber`] is installed: `tracing` caches each
-/// callsite's interest, and only a rebuild makes a callsite turned off by the cache record again.
-pub fn set_level(level: Option<Level>) {
-    logweaver_marks::set_level(level);
-    tracing_core::callsite::rebuild_interest_cache();
-}
 
 static TEXT_CUT: AtomicU64 = AtomicU64::new(0);
 static SPANS_LOST: AtomicU64 = AtomicU64::new(0);

@@ -1,6 +1,7 @@
 //! The subscriber: `tracing`'s calls onto the marks of `logweaver_marks`.
 
 use std::fmt;
+use std::sync::Once;
 
 use logweaver_marks::{Level, MarkId};
 use tracing_core::span::{Attributes, Current, Id, Record};
@@ -12,7 +13,7 @@ use crate::spans::{Spans, State};
 use crate::values::{Kept, Visitor};
 use crate::{callsites, count_cause_lost, count_span_lost, entered, slots};
 
-/// Records `tracing`'s spans and events as marks while marks are on ([`crate::set_level`]).
+/// Records `tracing`'s spans and events as marks while the filter selects them ([`logweaver_marks::set_filter`]).
 ///
 /// Install it as the default subscriber, globally or for the threads that are traced; a
 /// [`logweaver_marks::Drain`] takes what it recorded with the application's own marks.
@@ -22,7 +23,16 @@ pub struct MarksSubscriber {
 
 impl MarksSubscriber {
     /// A subscriber with no open span.
+    ///
+    /// The first one made adds a hook to the marks' filter ([`logweaver_marks::on_replace`]) that rebuilds `tracing`'s
+    /// interest cache, so that each replace of the filter turns `tracing`'s callsites on or off at once.
+    ///
+    /// # Panics
+    ///
+    /// When it is the first one and [`logweaver_marks::HOOKS_MAX`] hooks are added already.
     pub fn new() -> Self {
+        static HOOKED: Once = Once::new();
+        HOOKED.call_once(|| logweaver_marks::on_replace(tracing_core::callsite::rebuild_interest_cache));
         Self { spans: Spans::new() }
     }
 }
@@ -105,7 +115,8 @@ impl MarksSubscriber {
 
 impl Subscriber for MarksSubscriber {
     fn register_callsite(&self, meta: &'static Metadata<'static>) -> Interest {
-        if callsites::on(meta) && callsites::of(meta).is_some() {
+        let selected = logweaver_marks::selects(meta.target(), callsites::level(*meta.level()));
+        if selected && callsites::of(meta).is_some() {
             Interest::always()
         } else {
             Interest::never()
@@ -113,19 +124,20 @@ impl Subscriber for MarksSubscriber {
     }
 
     fn enabled(&self, meta: &Metadata<'_>) -> bool {
-        callsites::on(meta)
+        match callsites::cached(meta) {
+            Some(made) => made.callsite.is_on(),
+            None => logweaver_marks::selects(meta.target(), callsites::level(*meta.level())),
+        }
     }
 
     fn max_level_hint(&self) -> Option<LevelFilter> {
-        Some(filter(logweaver_marks::level()))
+        Some(filter(logweaver_marks::max_level()))
     }
 
+    // `tracing` makes spans only of callsites its interest cache or `enabled` selected. A span made while a replace
+    // turns its callsite off records nothing: each enter's mark checks the callsite again.
     fn new_span(&self, span: &Attributes<'_>) -> Id {
-        let meta = span.metadata();
-        if !callsites::on(meta) {
-            return Id::from_non_zero_u64(UNTRACKED);
-        }
-        let Some(made) = callsites::of(meta) else {
+        let Some(made) = callsites::of(span.metadata()) else {
             count_span_lost();
             return Id::from_non_zero_u64(UNTRACKED);
         };

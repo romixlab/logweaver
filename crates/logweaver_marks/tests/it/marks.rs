@@ -2,7 +2,7 @@
 
 use exact_units::Nanos;
 use logweaver_marks::fakes::{Collect, Kept, Owned};
-use logweaver_marks::{ArgKind, Callsite, Drain, Field, Level, instant, set_level, span, suppress};
+use logweaver_marks::{ArgKind, Callsite, Drain, Field, Filter, Level, instant, set_filter, span, suppress};
 
 static OUTER: Callsite = Callsite::span("test.outer").at(module_path!(), file!(), line!());
 static INNER: Callsite = Callsite::span("test.inner");
@@ -31,7 +31,7 @@ fn drained() -> Collect {
 
 #[test]
 fn off_records_nothing() {
-    set_level(None);
+    set_filter(Filter::OFF);
     let outer = span(&OUTER);
     assert!(!outer.is_on(), "a span while marks are off is off");
     assert_eq!(outer.id(), None, "and has no id");
@@ -44,7 +44,7 @@ fn off_records_nothing() {
 
 #[test]
 fn a_level_above_the_one_set_records_nothing() {
-    set_level(Some(Level::Info));
+    set_filter(Filter::up_to(Level::Info));
     drop(span(&DEBUG));
     drop(span(&OUTER));
     let sink = drained();
@@ -54,7 +54,7 @@ fn a_level_above_the_one_set_records_nothing() {
 
 #[test]
 fn spans_nest_by_depth() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     {
         let _outer = span(&OUTER);
         drop(span(&INNER));
@@ -88,7 +88,7 @@ fn spans_nest_by_depth() {
 
 #[test]
 fn every_kind_of_argument_reads_back() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     span(&ALL)
         .u64(0, 7)
         .i64(1, -7)
@@ -112,7 +112,7 @@ fn every_kind_of_argument_reads_back() {
 
 #[test]
 fn an_argument_that_does_not_fit_is_lost_and_counted() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let before = logweaver_marks::counts().args_lost;
     span(&ALL).u64(0, 1).str(4, &"x".repeat(200));
     let sink = drained();
@@ -129,7 +129,7 @@ fn an_argument_that_does_not_fit_is_lost_and_counted() {
 
 #[test]
 fn an_instant_takes_its_time_at_creation() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let before = logweaver_marks::now();
     instant(&HIT).u64(0, 42);
     let sink = drained();
@@ -145,7 +145,7 @@ fn an_instant_takes_its_time_at_creation() {
 
 #[test]
 fn a_cause_links_marks_across_threads() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let outer = span(&OUTER);
     let cause = outer.id();
     assert!(cause.is_some(), "a recorded span has an id");
@@ -168,7 +168,7 @@ fn a_cause_links_marks_across_threads() {
 
 #[test]
 fn suppress_keeps_a_thread_quiet_until_dropped() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     {
         let _quiet = suppress();
         let nested = suppress();

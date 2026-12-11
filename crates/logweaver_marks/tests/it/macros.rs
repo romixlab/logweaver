@@ -4,8 +4,8 @@ use std::cell::Cell;
 
 use logweaver_marks::fakes::{Collect, Kept, Owned};
 use logweaver_marks::{
-    ArgKind, Callsite, Drain, FieldValue, Level, MarkKind, Marker, debug, error, event, info, kind, set_level, span,
-    trace, warn,
+    ArgKind, Callsite, Drain, FieldValue, Filter, Level, MarkKind, Marker, debug, error, event, info, kind, set_filter,
+    span, trace, warn,
 };
 
 fn drained() -> Collect {
@@ -27,7 +27,7 @@ fn fields(callsite: &Callsite) -> Vec<(&'static str, ArgKind)> {
 
 #[test]
 fn a_log_macro_declares_its_callsite_in_place() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let piece = 7_u32;
     let line = line!() + 1;
     info!("read {bytes} bytes of {piece}", bytes: u64 = 4096_u64, lane = "3");
@@ -62,7 +62,7 @@ fn a_log_macro_declares_its_callsite_in_place() {
 
 #[test]
 fn a_log_macro_takes_a_name() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     warn!(name: "store.retry", "retry {attempt}", attempt = 2_u8);
     let sink = drained();
     let callsite = callsite_of(&sink, sink.marks.first().unwrap()).unwrap();
@@ -73,7 +73,7 @@ fn a_log_macro_takes_a_name() {
 
 #[test]
 fn each_log_macro_has_its_level() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     error!("e");
     warn!("w");
     info!("i");
@@ -98,7 +98,7 @@ fn each_log_macro_has_its_level() {
 
 #[test]
 fn a_span_macro_times_its_scope() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let piece = 7_u64;
     {
         let read = span!(Level::Debug, "store.read", "read {piece}", bytes: u64 = 4096_u32);
@@ -129,7 +129,7 @@ fn a_span_macro_times_its_scope() {
 
 #[test]
 fn off_evaluates_no_value() {
-    set_level(Some(Level::Info));
+    set_filter(Filter::up_to(Level::Info));
     let evaluated = Cell::new(0_u32);
     let value = || {
         evaluated.set(evaluated.get() + 1);
@@ -137,7 +137,7 @@ fn off_evaluates_no_value() {
     };
     debug!("off at info", n = value());
     drop(span!(Level::Trace, "off.span", n = value()));
-    set_level(None);
+    set_filter(Filter::OFF);
     error!("off", n = value());
     event!("off.event", n = value());
     let sink = drained();
@@ -147,7 +147,7 @@ fn off_evaluates_no_value() {
 
 #[test]
 fn every_kind_of_value_keeps_its_tag() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let text = "t";
     let owned = String::from("o");
     let raw = vec![1_u8, 2];
@@ -188,7 +188,7 @@ fn every_kind_of_value_keeps_its_tag() {
 
 #[test]
 fn every_declared_kind_takes_its_values() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let raw = [1_u8, 2];
     event!(
         "declared",
@@ -232,7 +232,7 @@ impl FieldValue<kind::U64> for Piece {
 
 #[test]
 fn an_application_type_fits_the_kinds_it_implements() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     let piece = Piece(5);
     info!("piece {piece}", piece: u64);
     let sink = drained();
@@ -245,7 +245,7 @@ fn an_application_type_fits_the_kinds_it_implements() {
 
 #[test]
 fn a_call_takes_fields_max_fields() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     event!(
         "many",
         f0 = false,
@@ -294,7 +294,7 @@ fn a_call_takes_fields_max_fields() {
 
 #[test]
 fn an_unsuffixed_number_takes_its_declared_kind() {
-    set_level(Some(Level::Trace));
+    set_filter(Filter::up_to(Level::Trace));
     event!("literals", u: u64 = 4096, i: i64 = 5, f: f64 = 2, g: f64 = 0.25, any = 7);
     let sink = drained();
     let want = [
