@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use exact_units::{Count, units};
+use exact_units::{Bytes, Count, units};
 
 use crate::latency::{Latency, Ns, Picos};
 
@@ -58,6 +58,20 @@ pub fn spans(what: &str, measured: Spans, limit: Picos) -> [Line; 2] {
             kept: lost == 0 && measured.dropped.get() == 0,
         },
     ]
+}
+
+/// A line of the bytes held per record, kept when they are within `limit`.
+pub fn bytes_per_record(what: String, held: Bytes<u64>, records: Count<units::Record, u64>, limit: Bytes<u64>) -> Line {
+    let hundredths = held.get().saturating_mul(100).checked_div(records.get());
+    Line {
+        what,
+        measured: hundredths.map_or_else(
+            || "no records".to_owned(),
+            |h| format!("{}.{:02} bytes a record", h / 100, h % 100),
+        ),
+        limit: format!("{} bytes", limit.get()),
+        kept: hundredths.is_some() && held.get() <= limit.get().saturating_mul(records.get()),
+    }
 }
 
 /// A line of a measurement that gave nothing: missed.

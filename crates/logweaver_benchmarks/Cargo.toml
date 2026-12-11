@@ -19,6 +19,10 @@ logweaver_marks = { workspace = true }
 logweaver_testkit = { workspace = true }
 
 [dev-dependencies]
+# The memory run's bound and what it holds
+eventfull_store = { workspace = true }
+# The writer whose time a record the marks bench measures
+logweaver = { workspace = true }
 logweaver_tracing = { workspace = true }
 # The span and event macros the tracing bench measures
 tracing = { workspace = true, features = ["std"] }

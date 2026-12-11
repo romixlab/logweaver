@@ -79,7 +79,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Times are read from the CPU's time-stamp counter where it is invariant. A clock map, kept up to date off the hot path, maps them to the monotonic clock. Elsewhere the monotonic clock is read directly.
 - Deferred: the host monotonic clock in ns comes first. A TSC read costs about 7 ns against 23 ns, which matters only once a real trace shows it.
 
-### 🚧 CAP-4 in-process-writer
+### ✅ CAP-4 in-process-writer
 - `logweaver::Writer`, a `logweaver_marks::Sink`, writes the drained buffers into a run of an eventfull store, in memory or in a project file. `Draining` runs it, or a `Drain` of the application's own.
 - The run's shape, which eventfull's trace panel reads:
   - one events track per thread and depth, with `Ends::Spans` and the dimensions `depth` and `thread`, a `MarkItem` per record;
@@ -92,8 +92,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Limits are settings: `depth_max` and `lanes_max`; a record past them is counted lost. `seal_every` says how often chunks are sealed.
 - A crash of the process loses the records not drained, and those drained but neither sealed nor in the live log. A crash of the machine also loses what the system had not written.
 - Where: `crates/logweaver/src` (`writer.rs`, `tracks.rs` for the track definitions, `clock.rs` for the clocks and the map).
-- Tested: `crates/logweaver/tests/it/contract.rs` on a run in memory; `tests/it/crash.rs` kills a writing process with SIGKILL; `tests/it/losses.rs`.
-- Open: the bench of a record into the run (BENCH-1).
+- Tested: `crates/logweaver/tests/it/contract.rs` on a run in memory; `tests/it/crash.rs` kills a writing process with SIGKILL; `tests/it/losses.rs`; its cost limits in BENCH-1.
 
 ### 📋 CAP-5 ring-writer
 - The buffers go into a collector's ring (RING-1) instead: a crash loses nothing that was written.
@@ -212,12 +211,13 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - a record into the run: 200 ns and 16 bytes;
   - a frame's marks: under 1% of the frame;
   - a warm frame: no extra allocation.
-- Where: `crates/logweaver_benchmarks/benches/marks` (`cargo bench -p logweaver_benchmarks --bench marks`): a mark off, a span on 1 and 4 threads, `span!` with a field off and on, records lost, a warm frame's allocations. `benches/tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads, records lost, a warm frame's allocations.
+- Where: `crates/logweaver_benchmarks/benches/marks` (`cargo bench -p logweaver_benchmarks --bench marks`). It measures a mark off, a span on 1 and 4 threads, `span!` with a field off and on, and records lost. It also measures a warm frame's allocations, and a record into the run with the bytes it holds. `benches/tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads, records lost, a warm frame's allocations.
 - Tested on an M1 Max (Linux):
   - marks: a mark off and `span!` off take 0.33 ns. A span on takes 68 ns on 1 thread and 73 ns on 4; `span!` with a field on takes 81 ns. A warm frame allocates nothing.
   - `logweaver_tracing`: `info_span!` off takes 1.12 ns. On, it takes 99 ns on 1 thread and 99 to 101 ns on 4; a clock read there is 19.5 ns.
   - with the filter (CORE-4), on the performance cores: a mark off takes 0.33 ns, `info_span!` on 98 to 99 ns.
-- Open: a record into the run (CAP-4), a frame's share, and Quill's message through `info!`.
+  - the writer: a record of spans 3 deep into a run in memory takes 68 ns on the drain's thread. It holds 7.2 bytes, sealed.
+- Open: a frame's share, and Quill's message through `info!`.
 
 ## BUILD: build and tooling
 

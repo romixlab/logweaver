@@ -27,14 +27,14 @@ logweaver_marks = { workspace = true }
 shrink_wrap = { workspace = true, features = ["std"] }
 # Track definitions: kinds, items, dimensions and keys
 ww_tape = { workspace = true, features = ["std"] }
-# The producer's version in the run record and the saved types' crate in their type references
-ww_version = { workspace = true, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
 # The host's monotonic clock in ns, read as eventfull's live data reads it
 rustix = { workspace = true, features = ["time", "std"] }
 
 [dev-dependencies]
+# Runs in memory to write into
+logweaver_testkit = { workspace = true }
 # The project file a run is written into, in a scratch folder
 tempfile = { workspace = true }
 

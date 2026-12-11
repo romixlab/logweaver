@@ -1,17 +1,20 @@
-//! The cost limits of `logweaver_marks` (BENCH-1): a report on stdout, and a failed run when one is missed.
+//! The cost limits of `logweaver_marks` and of a record into the run (BENCH-1): a report on stdout, and a failed
+//! run when one is missed.
 //!
 //! `cargo bench -p logweaver_benchmarks --bench marks`. A verdict compares the median time of one call, the mean
 //! of a timed batch, with its limit; p99 and p99.9 are over the batches. The numbers hold for the machine that ran
 //! them only.
 
+mod run;
 mod workload;
 
 use std::process::ExitCode;
 
 use logweaver_testkit::alloc::Counting;
 
+use exact_units::Bytes;
 use logweaver_benchmarks::latency::Picos;
-use logweaver_benchmarks::report::{Line, allocations, missing, render, spans, timed};
+use logweaver_benchmarks::report::{Line, allocations, bytes_per_record, missing, render, spans, timed};
 
 use logweaver_benchmarks::workload::{self as shared, Settings};
 
@@ -26,6 +29,10 @@ const MARK_OFF_MAX: Picos = Picos::new(2_000);
 const SPAN_ON_MAX: Picos = Picos::new(100_000);
 /// A span with marking on, on several threads at once.
 const SPAN_ON_THREADS_MAX: Picos = Picos::new(150_000);
+/// The writer's time of a record into the run, on the drain's thread.
+const INTO_RUN_MAX: Picos = Picos::new(200_000);
+/// The bytes a run holds for a record, sealed.
+const RECORD_HELD_MAX: Bytes<u64> = Bytes::new(16);
 
 fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
     let mut lines = Vec::new();
@@ -51,6 +58,19 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
             Some(measured) => lines.extend(spans(&what, measured, limit)),
             None => lines.push(missing(what)),
         }
+    }
+    let what = "a record into the run, 3 depths";
+    match run::into_run(settings)? {
+        Some(measured) => {
+            lines.extend(spans(what, measured.spans, INTO_RUN_MAX));
+            lines.push(bytes_per_record(
+                format!("{what}: bytes held"),
+                measured.held,
+                measured.timed,
+                RECORD_HELD_MAX,
+            ));
+        }
+        None => lines.push(missing(what.to_owned())),
     }
     let what = format!("allocations of {} warm frames and drains", settings.frames);
     lines.push(allocations(what, shared::warm_frames(settings, workload::frame)));

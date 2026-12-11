@@ -30,6 +30,8 @@ pub struct Settings {
     pub thread_buffer: Bytes<u32>,
     /// Warm frames whose allocations are counted.
     pub frames: NonZeroU32,
+    /// Bytes the memory run of the writer's measurement may hold: more than it is written, so it drops nothing.
+    pub run_max: Bytes<u64>,
 }
 
 impl Default for Settings {
@@ -42,6 +44,7 @@ impl Default for Settings {
             drain_every: Millis::new(1),
             thread_buffer: Bytes::new(16 << 20),
             frames: const { NonZeroU32::new(1_000).expect("a count of the settings is not zero") },
+            run_max: Bytes::new(1 << 30),
         }
     }
 }

@@ -19,17 +19,24 @@ const PICOS_PER_NANO: u64 = 1_000;
 pub fn sample(batches: NonZeroU32, calls: NonZeroU32, mut call: impl FnMut()) -> Vec<Picos> {
     let mut samples = Vec::new();
     for _ in 0..batches.get() {
-        let start = Instant::now();
-        for _ in 0..calls.get() {
-            call();
-        }
-        let took = black_box(start.elapsed());
-        let picos = took.as_nanos().saturating_mul(u128::from(PICOS_PER_NANO));
-        let per_call = picos / NonZeroU128::from(calls);
-        // A call past u64::MAX ps (213 days) shows as that.
-        samples.push(Picos::new(u64::try_from(per_call).unwrap_or(u64::MAX)));
+        samples.push(per_call(calls, || {
+            for _ in 0..calls.get() {
+                call();
+            }
+        }));
     }
     samples
+}
+
+/// The mean time of one of the `calls` calls that `run` makes, timed together.
+pub fn per_call(calls: NonZeroU32, run: impl FnOnce()) -> Picos {
+    let start = Instant::now();
+    run();
+    let took = black_box(start.elapsed());
+    let picos = took.as_nanos().saturating_mul(u128::from(PICOS_PER_NANO));
+    let per_call = picos / NonZeroU128::from(calls);
+    // A call past u64::MAX ps (213 days) shows as that.
+    Picos::new(u64::try_from(per_call).unwrap_or(u64::MAX))
 }
 
 /// The time of one call at the median and the tail.

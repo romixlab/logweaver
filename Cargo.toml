@@ -11,6 +11,7 @@ repository = "https://github.com/romixlab/logweaver"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+logweaver = { path = "crates/logweaver" }
 logweaver_core = { path = "crates/logweaver_core" }
 logweaver_macros = { path = "crates/logweaver_macros" }
 logweaver_marks = { path = "crates/logweaver_marks" }

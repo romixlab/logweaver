@@ -1,50 +1,21 @@
 //! Runs to write into and their reading.
 
-use eventfull_core::{ProducerOwned, RunRecordOwned, TrackId};
-use eventfull_store::{
-    ChainReader, EventItem, MemoryBound, MemoryChain, ProjectOptions, ReadMode, RunFile, RunOptions,
-};
+use eventfull_core::TrackId;
+use eventfull_store::{ChainReader, EventItem, MemoryBound, MemoryChain, ReadMode, RunOptions};
 use logweaver::{Settings, Writer};
 use logweaver_core::{CallsiteDefOwned, Loss, MarkItemOwned};
+use logweaver_testkit::run::{self, memory_run};
 use shrink_wrap::prelude::*;
 use ww_tape::TrackDefOwned;
-use ww_version::{FullVersionOwned, VersionOwned};
 
-pub fn record() -> RunRecordOwned {
-    RunRecordOwned {
-        producer: ProducerOwned {
-            id: "logweaver-test".into(),
-            version: FullVersionOwned::new("logweaver".into(), VersionOwned::new(0, 1, 0)),
-            git_sha: String::new(),
-        },
-        settings: None,
-        inputs: vec![],
-        covers: None,
-        application: None,
-        aliases: Vec::new(),
-    }
-}
-
-/// No sync, nonce 0, a fixed wall time; the bundle of `logweaver_core` embedded.
+/// The testkit's deterministic options, with the bundle of `logweaver_core` embedded.
 pub fn options() -> RunOptions {
-    logweaver::run_options(RunOptions {
-        nonce: 0,
-        lineage: None,
-        sync: ww_tape::SyncPolicy::None,
-        wall: eventfull_store::WallClock::Fixed(0),
-        ..RunOptions::live()
-    })
+    logweaver::run_options(run::options())
 }
 
 /// A writer into a run in memory.
 pub fn memory_writer(settings: Settings) -> Writer {
-    let run = RunFile::memory(
-        ProjectOptions::deterministic(),
-        MemoryBound::default(),
-        &record(),
-        options(),
-    )
-    .unwrap();
+    let run = memory_run(MemoryBound::default(), options()).unwrap();
     Writer::new(run, settings).unwrap()
 }
 

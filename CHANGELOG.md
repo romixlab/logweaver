@@ -24,6 +24,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `MarkItem` and `Loss`: a record as its track's item and the capture's losses, as saved data (CAP-4).
 - `Args::encoded`: a mark's arguments as encoded, which a writer saves as they are (CAP-4).
 - `Sink::drained`: a sink is told when a drain ends, so it writes in batches (CAP-4).
+- A record into the run in the marks bench: the writer's time and the bytes held a record (BENCH-1).
+- `logweaver_testkit::run`: deterministic runs in memory for tests and benches (BENCH-1).
 
 ### Changed
 

@@ -12,7 +12,9 @@ use exact_units::Millis;
 use logweaver::{Settings, Writer};
 use logweaver_marks::{Drain, Filter, Level, event, set_filter};
 
-use crate::common::{dimension, options, record};
+use logweaver_testkit::run::record;
+
+use crate::common::{dimension, options};
 
 const ROLE: &str = "LOGWEAVER_TEST_CRASH_PROJECT";
 
