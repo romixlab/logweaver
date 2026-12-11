@@ -8,7 +8,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Added
 
-- `CallsiteDef`: a call site's definition as saved data, with an API snapshot on wire line w0 (CORE-1).
+- `CallsiteDef`: a call site's definition as saved data, on wire line w1, checked against each release's API snapshot (CORE-1).
 - `Record`: a mark as saved data; `Args` splits its tagged arguments without the definition (CORE-2).
 - Logging macros `error!` to `trace!`, `span!` and `event!` with typed fields, checked at compile time (CAP-1).
 - `FieldValue`: which Rust types fit which kind of field; an application's own types may implement it (CAP-1).
@@ -23,7 +23,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Changed
 
-- `Level` is saved data now: shrink_wrap's wire form in 3 bits, in the API snapshot (CORE-4).
+- `logweaver_core` moves from wire line w0 to w1.0: runs store its types, so changes follow the w1 rules (CORE-1).
+- `Level` is saved data now: shrink_wrap's wire form in 3 bits (CORE-4).
 - `logweaver_tracing` follows the marks' filter; a replace rebuilds `tracing`'s interest cache (CAP-8).
 
 ### Removed

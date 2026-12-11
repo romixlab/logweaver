@@ -10,10 +10,11 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 
-# Wire version of the saved types (wire_weaver's docs/evolution/versions.md): w0, the design line, until the first
-# release of the run format. tests/it/evolution.rs checks the source against api_snapshots/
+# Wire version of the saved types (wire_weaver's docs/evolution/versions.md): w1, off the design line, because runs
+# store these types in files; a change follows the w1 rules. tests/it/evolution.rs checks the source against
+# api_snapshots/
 [package.metadata.wire_weaver]
-wire = "w0.0"
+wire = "w1.0"
 
 [features]
 # The owned forms of the saved types (CallsiteDefOwned, RecordOwned), for readers; off, the types need only core

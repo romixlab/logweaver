@@ -56,6 +56,7 @@ just test        # cargo nextest run, the doctests, and the builds without std (
 just test --changed  # only the crates changed against main and their dependents
 just lint        # fmt --check, typos, clippy -D warnings, rustdoc, spl check; checks only, never edits
 just fmt         # cargo fmt and taplo fmt
+just api-save    # a release step: saves logweaver_core's API snapshot of its version
 just install     # no binary yet: a build check in the deploy profile
 just deploy      # refuses on local changes, git pull --ff-only, build, test
 ```
@@ -86,7 +87,10 @@ CI (`.github/workflows/ci.yml`) runs `just lint` and `just test` on every push t
 
 ## Saved formats
 
-- The types of `logweaver_core` are saved data. They change only by wire_weaver's evolution rules: fields appended with a default, variants appended, nothing renamed, retyped, reordered or removed without a new wire line.
+- The types of `logweaver_core` are saved data: runs store them in files. They are on wire line w1 (`[package.metadata.wire_weaver]`), never on the design line w0, which suits calls only (wire_weaver's `docs/evolution/versions.md`, "Calls and stored values").
+- They change only by wire_weaver's evolution rules: fields appended with a default, variants appended, nothing renamed, retyped, reordered or removed. A break moves the crate to the next major line.
+- What is added after a released snapshot bumps the wire revision and is marked `#[since = "w1.N"]`.
+- `tests/it/evolution.rs` checks the source against the newest snapshot in `api_snapshots/`. A release saves the snapshot of its version with `just api-save`.
 
 ## Commits
 

@@ -34,6 +34,10 @@ lint:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
     spl check --progress never
 
+# A release step: saves the API snapshot of logweaver_core's version into its api_snapshots/, committed with the release
+api-save:
+    WW_API_SAVE=1 cargo nextest run -p logweaver_core --no-tests=fail evolution
+
 # Formats the Rust code and the TOML files
 fmt:
     cargo fmt --all

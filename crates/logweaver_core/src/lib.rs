@@ -11,10 +11,11 @@
 //! [`CallsiteId`], its times are [`Tick`]s of the run's clock, and its arguments stay as the capture encoded them, a
 //! tag byte and a value each ([`Args`]).
 //!
-//! The types are saved data in the wire form of `shrink_wrap`, on the wire line `w0` that `Cargo.toml` declares: the
-//! design line, until the first release of the run format. They change only as the evolution rules of `wire_weaver`
-//! allow: fields appended with a default, variants appended, nothing renamed, retyped, reordered or removed without a
-//! new wire line. A test checks the source against the snapshot in `api_snapshots/`.
+//! The types are saved data in the wire form of `shrink_wrap`, on the wire line `w1` that `Cargo.toml` declares: runs
+//! store them in files, so they left the design line before the first run was written. They change only as the
+//! evolution rules of `wire_weaver` allow: fields appended with a default, variants appended, nothing renamed,
+//! retyped, reordered or removed without a new wire line. A test checks the source against the newest snapshot in
+//! `api_snapshots/`, which each release saves.
 //!
 //! # Features
 //!
