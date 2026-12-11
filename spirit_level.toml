@@ -406,6 +406,8 @@ reason = "no finding left; a new one fails the run"
 [lints.test-support-gated]
 level = "deny"
 reason = "no finding left; a new one fails the run"
+# The feature that turns fakes on, as AGENTS.md names it
+feature = "fakes"
 
 [lints.thread-local-state]
 level = "deny"
