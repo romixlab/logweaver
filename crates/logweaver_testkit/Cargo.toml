@@ -19,6 +19,8 @@ exact_units = { workspace = true, features = ["counting", "information"] }
 ww_tape = { workspace = true, features = ["std"] }
 # The producer's version
 ww_version = { workspace = true, features = ["std"] }
+# evolution: the saved types of a crate against its snapshots
+wire_weaver_evolution = { workspace = true }
 
 # The workspace lints with unsafe code at deny instead of forbid, for the counting allocator's GlobalAlloc impl; keep in
 # step with [workspace.lints]

@@ -35,7 +35,7 @@ logweaver_core = { workspace = true, features = ["std"] }
 # tests/it: the types written and read back
 shrink_wrap = { workspace = true, features = ["std"] }
 # tests/it/evolution.rs: the source against the snapshot in api_snapshots/
-wire_weaver_evolution = { workspace = true }
+logweaver_testkit = { workspace = true }
 
 [lints]
 workspace = true
