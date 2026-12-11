@@ -2,9 +2,13 @@
 
 [licenses]
 # Every licence the tree holds; a new one is a decision, not a drift.
-# Unicode-3.0: unicode-ident's tables, under every proc macro (shrink_wrap's derive)
-allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+allow = ["Apache-2.0", "MIT"]
 confidence-threshold = 0.9
+
+# unicode-ident, under proc-macro2 and so under every proc macro, holds the Unicode tables under their own licence
+[[licenses.exceptions]]
+crate = "unicode-ident"
+allow = ["Unicode-3.0"]
 
 [sources]
 # Sibling repos come by git (exact_units, shrink_wrap, wire_weaver and its ww_base); every other crate from crates.io.

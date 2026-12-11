@@ -185,7 +185,7 @@ impl Marker {
     }
 }
 
-/// A span: a stretch of one thread's work, from [`span`] until the guard drops.
+/// A span: a stretch of one thread's work, from [`span`](fn@span) until the guard drops.
 ///
 /// Spans opened while it is open nest in it: their depth is one more. The guard stays on its thread.
 #[derive(Debug)]
@@ -216,6 +216,50 @@ pub fn span(callsite: &'static Callsite) -> Span {
             _not_send: PhantomData,
         }
     }
+}
+
+/// Opens a span of `callsite` and sets its arguments and cause with `set`, called only while the span is recorded.
+///
+/// What `span!` expands to. Off, it costs what [`span`](fn@span) costs: the guard is built in place, and `set` and the values
+/// it computes stay out of the caller's code.
+///
+/// ```
+/// use logweaver_marks::{ArgKind, Callsite, Field};
+///
+/// static READ: Callsite = Callsite::span("store.read").with_fields(&[Field::new("piece", ArgKind::U64)]);
+///
+/// let _read = logweaver_marks::span_with(&READ, |read| {
+///     read.u64(0, 7);
+/// });
+/// ```
+///
+/// # Panics
+///
+/// When `callsite` is an instant's callsite, in debug builds.
+#[inline]
+pub fn span_with(callsite: &'static Callsite, set: impl FnOnce(&mut Marker)) -> Span {
+    debug_assert!(
+        callsite.kind() == crate::MarkKind::Span,
+        "span_with() takes a span's callsite"
+    );
+    if enabled(callsite) {
+        open_span_with(callsite, set)
+    } else {
+        Span {
+            marker: Marker { open: None },
+            _not_send: PhantomData,
+        }
+    }
+}
+
+/// Opens a span and sets its arguments while marks of `callsite` are on, out of line as [`open_span`] is.
+#[inline(never)]
+fn open_span_with(callsite: &'static Callsite, set: impl FnOnce(&mut Marker)) -> Span {
+    let mut span = open_span(callsite);
+    if span.marker.is_on() {
+        set(&mut span.marker);
+    }
+    span
 }
 
 /// Opens a span while marks of `callsite` are on: out of line, so a mark that is off stays a load and a branch.

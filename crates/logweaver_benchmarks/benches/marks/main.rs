@@ -13,7 +13,7 @@ use exact_units::{Count, units};
 use logweaver_testkit::alloc::Counting;
 
 use crate::latency::{Latency, Ns, Picos};
-use crate::workload::{Settings, Spans};
+use crate::workload::{Settings, Spans, Written};
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
@@ -88,18 +88,25 @@ fn allocations(what: String, allocated: Option<Count<units::Item, u64>>) -> Line
 
 fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
     let mut lines = Vec::new();
-    let what = "mark off".to_owned();
-    lines.push(match workload::off(settings) {
-        Some(latency) => timed(what, latency, MARK_OFF_MAX),
-        None => missing(what),
-    });
+    for (what, written) in [("mark off", Written::ByHand), ("span! off", Written::ByMacro)] {
+        let what = what.to_owned();
+        lines.push(match workload::off(settings, written) {
+            Some(latency) => timed(what, latency, MARK_OFF_MAX),
+            None => missing(what),
+        });
+    }
     let one = std::num::NonZeroU32::MIN;
-    for (threads, limit) in [(one, SPAN_ON_MAX), (settings.threads, SPAN_ON_THREADS_MAX)] {
+    for (written, threads, limit) in [
+        (Written::ByHand, one, SPAN_ON_MAX),
+        (Written::ByHand, settings.threads, SPAN_ON_THREADS_MAX),
+        (Written::ByMacro, one, SPAN_ON_MAX),
+    ] {
         let what = format!(
-            "span on, {threads} thread{}",
+            "{} on, {threads} thread{}",
+            if written == Written::ByHand { "span" } else { "span!" },
             if threads == one { "" } else { "s at once" }
         );
-        match workload::on(settings, threads)? {
+        match workload::on(settings, threads, written)? {
             Some(measured) => lines.extend(spans(&what, measured, limit)),
             None => lines.push(missing(what)),
         }

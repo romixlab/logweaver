@@ -1,0 +1,5 @@
+error: `u32` is not a field's kind: u64, i64, f64, bool, str or bytes
+ --> tests/cases/unknown_kind.rs:4:43
+  |
+4 |     logweaver_marks::info!("read", bytes: u32 = 4096);
+  |                                           ^^^

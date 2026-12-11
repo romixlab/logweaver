@@ -1,0 +1,5 @@
+error: expected the message, a string literal
+ --> tests/cases/missing_message.rs:4:28
+  |
+4 |     logweaver_marks::warn!(bytes = 4096_u64);
+  |                            ^^^^^

@@ -43,11 +43,13 @@ allow = ["contract", "ring", "capture", "bridges", "collect", "query", "tests", 
 logweaver_core = { layer = "contract", no_std = true, wasm = true }
 logweaver_ring = { layer = "ring" }
 logweaver = { layer = "capture" }
+logweaver_macros = { layer = "capture" }
 logweaver_marks = { layer = "capture" }
 logweaver_tracing = { layer = "bridges" }
 logweaver_collector = { layer = "collect" }
 logweaver_query = { layer = "query" }
 logweaver_testkit = { layer = "tests", unsafe = true }
+logweaver_compile_fail = { layer = "tests" }
 logweaver_benchmarks = { layer = "benches" }
 
 # Sibling repos by git, no pin (Cargo.lock fixes the commit); role: the lowest layer that may use the crate

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_core", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
+members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
 
 [workspace.package]
 version = "0.2.0"
@@ -12,8 +12,16 @@ license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 logweaver_core = { path = "crates/logweaver_core" }
+logweaver_macros = { path = "crates/logweaver_macros" }
 logweaver_marks = { path = "crates/logweaver_marks" }
 logweaver_testkit = { path = "crates/logweaver_testkit" }
+
+# The proc macros: their input parsed, their output written
+proc-macro2 = { version = "1.0.107", default-features = false, features = ["proc-macro"] }
+quote = { version = "1.0.47", default-features = false, features = ["proc-macro"] }
+syn = { version = "3.0.10", default-features = false, features = ["clone-impls", "full", "parsing", "printing", "proc-macro"] }
+# The compile-fail cases of the macros
+trybuild = { version = "1.0.127", default-features = false }
 
 # A sibling repo by git, unpinned: Cargo.lock fixes the commit and `cargo update -p exact_units` moves it
 exact_units = { git = "https://github.com/romixlab/exact_units", default-features = false }

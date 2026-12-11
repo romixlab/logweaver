@@ -3,7 +3,7 @@
 //! # Marking
 //!
 //! A kind of mark is declared once, as a `static` [`Callsite`]: its name, level, place and the names and kinds of its
-//! fields. A span times a stretch of code from [`span`] until its guard drops; an instant marks one point
+//! fields. A span times a stretch of code from [`span`](fn@span) until its guard drops; an instant marks one point
 //! ([`instant`]). Both take typed arguments by field index ([`Marker`]) and may name a mark of another thread as their
 //! cause.
 //!
@@ -21,6 +21,42 @@
 //! read.u64(1, 4096);
 //! drop(read);
 //! ```
+//!
+//! # Logging macros
+//!
+//! [`error!`] to [`trace!`] log an instant with a message, [`span!`] opens a span and [`event!`] marks an instant,
+//! each of a `static` callsite the macro declares in place. Off, a call costs what a mark costs. The field values are
+//! evaluated only while the mark is recorded, and are encoded, never formatted.
+//!
+//! ```
+//! use logweaver_marks::Level;
+//!
+//! logweaver_marks::set_level(Some(Level::Trace));
+//! let piece = 7_u64;
+//! let read = logweaver_marks::span!("store.read", piece, bytes: u64 = 4096);
+//! logweaver_marks::debug!("read {piece}", lane = "3");
+//! drop(read);
+//! ```
+//!
+//! ## Fields
+//!
+//! Each macro takes fields after its name or message, separated by commas:
+//!
+//! | Field | Value | Kind |
+//! |---|---|---|
+//! | `bytes = n` | `n` | the value's own ([`ArgKind::Any`]) |
+//! | `bytes: u64 = n` | `n`, which must fit [`kind::U64`] | `u64` |
+//! | `bytes` | the variable `bytes` | the value's own |
+//! | `bytes: u64` | the variable `bytes` | `u64` |
+//!
+//! The kinds are `u64`, `i64`, `f64`, `bool`, `str` and `bytes` ([`FieldValue`] says which types
+//! fit each). A field's index is its place in the call; the message's placeholders the call does not list follow, in
+//! the message's order, each the variable of its name. A call has at most [`FIELDS_MAX`] fields.
+//!
+//! ## Messages
+//!
+//! A message is text with fields' names in braces, `"read {bytes} bytes"`, and `{{` and `}}` for braces. It is put
+//! together when the record is read: a placeholder names a field and has no position or format.
 //!
 //! # Cost
 //!
@@ -55,7 +91,9 @@ mod clock;
 mod drain;
 #[cfg(feature = "fakes")]
 pub mod fakes;
+mod fit;
 mod gauge;
+mod macros;
 mod mark;
 mod record;
 mod thread;
@@ -66,11 +104,16 @@ pub use args::{Arg, Value};
 pub use callsite::{ArgKind, Callsite, CallsiteId, Field, MarkKind, callsite};
 pub use clock::{epoch, now};
 pub use drain::{Counts, Drain, Draining, Sink, counts};
+pub use fit::{FieldValue, kind};
 pub use gauge::{Gauge, Pulled, pull};
 pub use logweaver_core::Level;
-pub use mark::{InstantMark, MarkId, Marker, Span, Suppressed, instant, level, set_level, span, suppress};
+pub use mark::{InstantMark, MarkId, Marker, Span, Suppressed, instant, level, set_level, span, span_with, suppress};
 pub use record::{Args, Mark, Records};
 pub use thread::{ThreadId, ThreadInfo, set_thread_buffer, thread_buffer};
+
+/// The proc macros the logging macros expand through; not an API of its own.
+#[doc(hidden)]
+pub use logweaver_macros as __macros;
 
 /// Bytes a thread's buffer holds between two drains unless [`set_thread_buffer`] says otherwise: about 6 000 spans
 /// with a few numbers each.

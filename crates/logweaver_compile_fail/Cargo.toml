@@ -1,0 +1,18 @@
+[package]
+name = "logweaver_compile_fail"
+description = "Compile-fail cases of logweaver's logging macros: the calls they refuse, with the errors they give"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dev-dependencies]
+logweaver_marks = { workspace = true }
+trybuild = { workspace = true }
+
+[lints]
+workspace = true

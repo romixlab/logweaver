@@ -1,0 +1,22 @@
+error[E0277]: `u128` does not fit a field of kind `logweaver_marks::kind::Any`
+ --> tests/cases/value_of_no_kind.rs:5:28
+  |
+5 |     logweaver_marks::info!("read {wide}");
+  |     -----------------------^^^^^^^^^^^^^-
+  |     |                      |
+  |     |                      this value
+  |     required by a bound introduced by this call
+  |
+  = help: the trait `FieldValue<logweaver_marks::kind::Any>` is not implemented for `u128`
+  = note: a field holds u64, i64, f64, bool, str or bytes, as `logweaver_marks::kind` lists them
+  = note: convert the value, declare another kind (`name: str = value`), or implement `FieldValue` for its type
+  = help: the following other types implement trait `FieldValue<K>`:
+            f32
+            f64
+            i16
+            i32
+            i64
+            i8
+            isize
+            u16
+          and $N others

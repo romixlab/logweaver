@@ -1,0 +1,5 @@
+error: a `{` without its `}`; `{{` writes a brace
+ --> tests/cases/unclosed_brace.rs:4:28
+  |
+4 |     logweaver_marks::info!("read {bytes");
+  |                            ^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: a callsite's name is not empty
+ --> tests/cases/empty_name.rs:4:40
+  |
+4 |     let _span = logweaver_marks::span!("");
+  |                                        ^^

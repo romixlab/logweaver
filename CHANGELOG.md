@@ -10,6 +10,11 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 - `CallsiteDef`: a call site's definition as saved data, with an API snapshot on wire line w0 (CORE-1).
 - `Record`: a mark as saved data; `Args` splits its tagged arguments without the definition (CORE-2).
+- Logging macros `error!` to `trace!`, `span!` and `event!` with typed fields, checked at compile time (CAP-1).
+- `FieldValue`: which Rust types fit which kind of field; an application's own types may implement it (CAP-1).
+- `span_with`: opens a span and sets its arguments only while it is recorded (CAP-1).
+- Compile-fail cases of the logging macros in `logweaver_compile_fail` (CAP-1).
+- `span!` off and on in the marks bench (BENCH-1).
 
 ### Changed
 

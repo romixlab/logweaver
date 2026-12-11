@@ -1,0 +1,5 @@
+error: the field `bytes` is given twice
+ --> tests/cases/field_twice.rs:4:58
+  |
+4 |     logweaver_marks::event!("store.read", bytes = 1_u64, bytes = 2_u64);
+  |                                                          ^^^^^
