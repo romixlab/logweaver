@@ -6,7 +6,9 @@ use std::thread;
 
 use logweaver_tracing::{Level, set_level};
 
-use crate::{drained, install, name, named};
+use logweaver_marks::fakes::Owned;
+
+use crate::{arg, drained, install, name, named, text};
 
 const THREADS: usize = 4;
 const ROUNDS: usize = 100;
@@ -113,4 +115,105 @@ fn a_span_made_in_a_span_and_entered_on_another_thread_names_its_parent() {
         Some(request.id),
         "an event's explicit parent is its cause"
     );
+}
+
+#[test]
+fn a_span_moved_to_another_thread_keeps_its_values_and_closes_there() {
+    install();
+    set_level(Some(Level::Trace));
+    let span = tracing::info_span!("moved", n = 7_u64, later = tracing::field::Empty);
+    let ran = thread::spawn(move || {
+        span.record("later", "set there");
+        drop(span.enter());
+        drop(span);
+    })
+    .join();
+    assert!(ran.is_ok(), "the thread ran");
+    let sink = drained();
+    let moved = named(&sink, "moved");
+    let mark = moved.first().unwrap();
+    assert_eq!(arg(mark, "n"), Some(&Owned::U64(7)), "its value from its creation");
+    assert_eq!(
+        text(arg(mark, "later")),
+        Some("set there"),
+        "and the one recorded there"
+    );
+    assert_eq!(logweaver_tracing::counts().spans_lost.get(), 0);
+}
+
+#[test]
+fn a_cloned_span_entered_on_several_threads_while_one_records() {
+    const RECORDS: u64 = 20;
+    install();
+    set_level(Some(Level::Trace));
+    let span = tracing::info_span!("shared", n = 0_u64);
+    let start = Barrier::new(THREADS);
+    thread::scope(|scope| {
+        for t in 0..THREADS {
+            let (span, start) = (span.clone(), &start);
+            scope.spawn(move || {
+                start.wait();
+                if t == 0 {
+                    for n in 1..=RECORDS {
+                        span.record("n", n);
+                    }
+                }
+                for _ in 0..ROUNDS {
+                    drop(span.enter());
+                }
+            });
+        }
+    });
+    drop(span);
+    let sink = drained();
+    let shared = named(&sink, "shared");
+    assert_eq!(
+        shared.len(),
+        THREADS.checked_mul(ROUNDS).unwrap(),
+        "every enter is a mark"
+    );
+    for mark in shared {
+        let n = match arg(mark, "n") {
+            Some(Owned::U64(n)) => Some(*n),
+            _ => None,
+        };
+        assert!(
+            n.is_some_and(|n| n <= RECORDS),
+            "a value written on every mark, never a torn one: {mark:?}"
+        );
+    }
+    assert_eq!(logweaver_tracing::counts().spans_lost.get(), 0);
+}
+
+#[test]
+fn spans_past_a_threads_slab_are_kept_aside_and_recorded() {
+    // More than the slots of a thread's slab, open at once.
+    const OPEN: u64 = 1000;
+    install();
+    set_level(Some(Level::Trace));
+    let spans: Vec<tracing::Span> = (0..OPEN).map(|i| tracing::info_span!("many", i)).collect();
+    let moved = thread::spawn(move || {
+        for span in &spans {
+            drop(span.enter());
+        }
+    })
+    .join();
+    assert!(moved.is_ok(), "entered on another thread, closed there");
+    let sink = drained();
+    let many = named(&sink, "many");
+    let got: Vec<u64> = many
+        .iter()
+        .filter_map(|m| match arg(m, "i") {
+            Some(Owned::U64(i)) => Some(*i),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        got,
+        (0..OPEN).collect::<Vec<_>>(),
+        "every span with its value, in order"
+    );
+    assert_eq!(logweaver_tracing::counts().spans_lost.get(), 0);
+    let again = tracing::info_span!("again");
+    assert!(again.id().is_some(), "the slots of the closed spans are free again");
 }

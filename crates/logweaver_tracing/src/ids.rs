@@ -1,15 +1,12 @@
-//! Span ids from blocks of the calling thread: a thread takes the shared counter once every [`BLOCK_LEN`] spans.
+//! Ids of the spans in [`crate::spans`]: above every id of a slot, from one counter, as they are made only when a
+//! thread's slab is full or it has none.
 //!
-//! A thread keeps one shard of span state for its whole life, the next of [`SHARDS`] in the order threads make
-//! their first span. An id is one more than a number of the thread's block times [`SHARDS`] plus the shard, so
-//! the shard is read back from the id and threads that make spans at once use different shards.
+//! The state of such a span sits in one of [`SHARDS`] shards, read back from its id.
 
-use std::cell::Cell;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Ids in one thread's block.
-const BLOCK_LEN: u64 = 1 << 10;
+use crate::slots::SLAB_IDS_MAX;
 
 /// Shards of span state.
 pub(crate) const SHARDS: usize = 64;
@@ -20,64 +17,29 @@ pub(crate) const SHARDS: usize = 64;
 )]
 const SHARDS_U64: u64 = SHARDS as u64;
 
-/// The id of spans that are not recorded: above every id a block gives.
+/// The id of spans that are not recorded: above every id given.
 pub(crate) const UNTRACKED: NonZeroU64 = NonZeroU64::MAX;
 
-static NEXT_BLOCK: AtomicU64 = AtomicU64::new(0);
-static NEXT_SHARD: AtomicU64 = AtomicU64::new(0);
+/// The next id of a span outside the slabs; taken only on that slow path.
+static NEXT: AtomicU64 = AtomicU64::new(SLAB_IDS_MAX + 1);
 
-/// The next number of the calling thread's block, the end of the block and the thread's shard.
-#[derive(Clone, Copy)]
-struct Block {
-    next: u64,
-    end: u64,
-    shard: Option<u64>,
-}
-
-// spirit-level: allow(thread-local-state) the calling thread's block of span ids: only that thread's new spans take from it
-thread_local! {
-    static BLOCK: Cell<Block> = const { Cell::new(Block { next: 0, end: 0, shard: None }) };
-}
-
-/// A new span id; `None` once ids ran out, after 2^58 spans, or while the thread is torn down.
-#[inline]
+/// A new id of a span outside the slabs; `None` once ids ran out.
 pub(crate) fn next() -> Option<NonZeroU64> {
-    BLOCK
-        .try_with(|block| {
-            let mut b = block.get();
-            if b.next >= b.end {
-                b = take_block(b)?;
-            }
-            let shard = b.shard?;
-            let id = b.next.checked_mul(SHARDS_U64)?.checked_add(shard)?.checked_add(1)?;
-            b.next = b.next.checked_add(1)?;
-            block.set(b);
-            NonZeroU64::new(id).filter(|id| *id < UNTRACKED)
-        })
-        .ok()
-        .flatten()
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    NonZeroU64::new(id).filter(|id| *id < UNTRACKED)
 }
 
-#[cold]
-fn take_block(old: Block) -> Option<Block> {
-    let shard = old
-        .shard
-        .unwrap_or_else(|| NEXT_SHARD.fetch_add(1, Ordering::Relaxed) % SHARDS_U64);
-    let block = NEXT_BLOCK.fetch_add(1, Ordering::Relaxed);
-    let next = block.checked_mul(BLOCK_LEN)?;
-    let end = next.checked_add(BLOCK_LEN)?;
-    Some(Block {
-        next,
-        end,
-        shard: Some(shard),
-    })
-}
+/// The bits of an id that name its shard.
+const SHARD_MASK: u64 = {
+    assert!(SHARDS.is_power_of_two(), "a mask picks the shard");
+    SHARDS_U64 - 1
+};
 
 /// The shard that holds the state of span `id`.
 #[inline]
+#[expect(clippy::as_conversions, reason = "masked below SHARDS, a usize")]
 pub(crate) fn shard(id: NonZeroU64) -> usize {
-    // The remainder is below SHARDS, which fits a usize.
-    usize::try_from(id.get().saturating_sub(1) % SHARDS_U64).unwrap_or_default()
+    (id.get() & SHARD_MASK) as usize
 }
 
 #[cfg(test)]
@@ -85,18 +47,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_thread_keeps_its_shard_across_blocks() {
-        let first = next().unwrap();
-        let ids: Vec<NonZeroU64> = (0..BLOCK_LEN * 2).map(|_| next().unwrap()).collect();
-        assert!(
-            ids.iter().all(|id| shard(*id) == shard(first)),
-            "one shard for every block"
-        );
-        let mut sorted = ids.clone();
-        sorted.dedup();
-        assert_eq!(sorted.len(), ids.len(), "no id twice");
-        let other = std::thread::spawn(|| next().unwrap()).join().unwrap();
-        assert_ne!(shard(other), shard(first), "another thread has another shard");
-        assert_ne!(other, first, "and other ids");
+    fn ids_lie_above_the_slots_and_spread_over_the_shards() {
+        let ids: Vec<NonZeroU64> = (0..SHARDS).map(|_| next().unwrap()).collect();
+        assert!(ids.iter().all(|id| id.get() > SLAB_IDS_MAX));
+        let mut shards: Vec<usize> = ids.iter().map(|id| shard(*id)).collect();
+        shards.sort_unstable();
+        shards.dedup();
+        assert_eq!(shards.len(), SHARDS, "one id in each shard");
     }
 }

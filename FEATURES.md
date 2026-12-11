@@ -96,9 +96,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### 🚧 CAP-8 tracing-subscriber
 - `logweaver_tracing`: a `tracing` subscriber on the marks crate. Each callsite becomes one marks callsite, its fields arguments of any kind. Each enter to exit of a span is a span mark, each event an instant.
-- Off, it answers `Interest::never` and a level hint of off; `set_level` rebuilds the interest cache. Span ids come from blocks per thread and span state from a shard per thread.
+- Off, it answers `Interest::never` and a level hint of off; `set_level` rebuilds the interest cache. On, a span's state sits in atomics in a slab of the thread that made it: no lock to make, enter, leave, clone or close it, on any thread. A span past its thread's slab is kept under a lock instead.
 - A parent that encloses a span on its thread shows in its depth; any other parent is its cause. Long text is cut at `TEXT_MAX` and counted.
-- Where: `crates/logweaver_tracing` (`subscriber.rs`, `values.rs` for the fields, `ids.rs` and `spans.rs` for span state).
+- Where: `crates/logweaver_tracing` (`subscriber.rs`, `values.rs` for the fields, `slots.rs` for span state, `ids.rs` and `spans.rs` for spans past a slab).
 - Tested: `crates/logweaver_tracing/tests/it/spans.rs`, `tests/it/events.rs`, `tests/it/threads.rs`, `tests/it/warm.rs`.
 - Not yet: its cost limits measured in BENCH-1.
 

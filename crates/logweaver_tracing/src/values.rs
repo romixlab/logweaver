@@ -144,6 +144,20 @@ impl fmt::Write for Text {
 )]
 const KEPT_LEN: usize = 2 * ARGS_MAX.get() as usize;
 
+/// Bytes of a word of [`Kept::words`].
+const WORD: usize = 8;
+
+/// Words of [`Kept::words`] at most.
+pub(crate) const KEPT_WORDS: usize = KEPT_LEN.div_ceil(WORD);
+
+/// The bit of [`Kept::head`] that says values were lost.
+const LOST_BIT: u32 = 16;
+
+/// The length of the entries of a [`Kept::head`].
+fn len_of(head: u64) -> usize {
+    usize::try_from(head & u64::from(u16::MAX)).unwrap_or_default()
+}
+
 /// A kept value's kind, the first byte of its entry.
 #[derive(Clone, Copy)]
 enum Kind {
@@ -186,6 +200,9 @@ pub(crate) struct Kept {
 }
 
 impl Kept {
+    /// No values.
+    pub(crate) const EMPTY: Self = Self::new();
+
     pub(crate) const fn new() -> Self {
         Self {
             len: 0,
@@ -226,6 +243,42 @@ impl Kept {
     pub(crate) fn extend(&mut self, other: &Self) {
         self.push(&[other.entries()]);
         self.lost |= other.lost;
+    }
+
+    /// Its head word, as a slot keeps it: the length of its entries, and whether values were lost at bit 16.
+    pub(crate) fn head(&self) -> u64 {
+        u64::from(self.len) | u64::from(self.lost) << LOST_BIT
+    }
+
+    /// Its entries in little-endian words, as a slot keeps them: as many as hold the entries.
+    pub(crate) fn words(&self) -> impl Iterator<Item = u64> + '_ {
+        self.entries().chunks(WORD).map(|chunk| {
+            let mut word = [0_u8; WORD];
+            word.iter_mut().zip(chunk).for_each(|(w, b)| *w = *b);
+            u64::from_le_bytes(word)
+        })
+    }
+
+    /// The words of `head` that [`Kept::words`] gives.
+    pub(crate) fn words_of(head: u64) -> usize {
+        len_of(head).div_ceil(WORD)
+    }
+
+    /// The values that [`Kept::head`] and [`Kept::words`] gave.
+    pub(crate) fn from_words(head: u64, words: impl Iterator<Item = u64>) -> Self {
+        let mut kept = Self::new();
+        let len = u16::try_from(len_of(head).min(KEPT_LEN)).unwrap_or_default();
+        for (chunk, word) in kept
+            .buf
+            .chunks_mut(WORD)
+            .zip(words)
+            .take(Self::words_of(u64::from(len)))
+        {
+            chunk.copy_from_slice(&word.to_le_bytes());
+        }
+        kept.len = len;
+        kept.lost = head >> LOST_BIT & 1 == 1;
+        kept
     }
 
     fn entries(&self) -> &[u8] {

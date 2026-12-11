@@ -1,4 +1,4 @@
-//! Open spans' state, in shards by the block of their id.
+//! The state of open spans outside the slabs of [`crate::slots`], in shards by their id: the slow path, under locks.
 
 use std::collections::HashMap;
 use std::num::NonZeroU64;

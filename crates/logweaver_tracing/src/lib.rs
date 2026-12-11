@@ -35,9 +35,10 @@
 //!
 //! Off ([`set_level`] `None`, the default), the subscriber answers `Interest::never` and a level hint of off, so a
 //! `tracing` macro costs what it costs without a subscriber: one relaxed load and a comparison. [`set_level`]
-//! rebuilds `tracing`'s interest cache, so a callsite turns on or off at once. On, span ids come from a block of the
-//! calling thread, and span state sits in 64 shards, each thread keeping one: up to 64 threads that make spans at
-//! once take no common lock.
+//! rebuilds `tracing`'s interest cache, so a callsite turns on or off at once. On, a span's state sits in a slot of the
+//! slab of the thread that made it, in atomics: making, entering, leaving, cloning and closing a span take no lock,
+//! on its own thread or another. `record` on a span serializes on one lock. A span made while its thread's slab is
+//! full, or by a thread past the slabs, is kept under a lock instead.
 //!
 //! # Values
 //!
@@ -53,6 +54,7 @@
 mod callsites;
 mod entered;
 mod ids;
+mod slots;
 mod spans;
 mod subscriber;
 mod values;
@@ -84,6 +86,7 @@ pub fn set_level(level: Option<Level>) {
 
 static TEXT_CUT: AtomicU64 = AtomicU64::new(0);
 static SPANS_LOST: AtomicU64 = AtomicU64::new(0);
+static CAUSES_LOST: AtomicU64 = AtomicU64::new(0);
 
 #[cold]
 pub(crate) fn count_text_cut() {
@@ -95,6 +98,11 @@ pub(crate) fn count_span_lost() {
     SPANS_LOST.fetch_add(1, Ordering::Relaxed);
 }
 
+#[cold]
+pub(crate) fn count_cause_lost() {
+    CAUSES_LOST.fetch_add(1, Ordering::Relaxed);
+}
+
 /// What the subscriber lost since the process started, beside what [`logweaver_marks::counts`] counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Counts {
@@ -103,12 +111,16 @@ pub struct Counts {
     /// Spans, enters and events not recorded: past [`SPANS_OPEN_MAX`] or [`ENTERED_MAX`], or of a callsite past
     /// [`logweaver_marks::CALLSITES_MAX`].
     pub spans_lost: Count<units::Record, u64>,
+    /// Parents not named as a cause, as their mark's id did not fit [`logweaver_marks::MarkId::to_bits`].
+    pub causes_lost: Count<units::Item, u64>,
 }
 
 /// What the subscriber lost since the process started.
+// spirit-level: allow(near-duplicate-fns) the counters of this crate, read as logweaver_marks reads its own; a shared reader would tie the two crates' counts together
 pub fn counts() -> Counts {
     Counts {
         text_cut: Count::new(TEXT_CUT.load(Ordering::Relaxed)),
         spans_lost: Count::new(SPANS_LOST.load(Ordering::Relaxed)),
+        causes_lost: Count::new(CAUSES_LOST.load(Ordering::Relaxed)),
     }
 }
