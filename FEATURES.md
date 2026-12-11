@@ -167,14 +167,16 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ## BENCH: benchmarks
 
-### 📋 BENCH-1 call-latency
-- Latency of one log call on the calling thread at p50 to p99.9, with one and four threads. The message is the one Quill's logger benchmarks use.
-- Verdicts that fail a run:
+### 🚧 BENCH-1 call-latency
+- Latency of one log call on the calling thread at p50 to p99.9, with one and four threads. The message is the one Quill's logger benchmarks use. Verdicts that fail a run, on the median:
   - a mark off: 2 ns;
   - a span on: 100 ns on 1 thread, 150 ns on 4 at once;
   - a record into the run: 200 ns and 16 bytes;
   - a frame's marks: under 1% of the frame;
   - a warm frame: no extra allocation.
+- Where: `crates/logweaver_benchmarks/benches/marks` (`cargo bench -p logweaver_benchmarks --bench marks`): a mark off, a span on 1 and 4 threads, records lost, a warm frame's allocations.
+- Tested: on an M1 Max (Linux) a mark off takes 0.66 ns. A span on takes 78 ns on 1 thread and 68 ns on 4; a warm frame allocates nothing.
+- Open: a record into the run (CAP-4), a frame's share, and Quill's message with log calls (CAP-1).
 
 ## BUILD: build and tooling
 

@@ -14,6 +14,11 @@ version = "0.1.0"
 [[package]]
 name = "logweaver_benchmarks"
 version = "0.1.0"
+dependencies = [
+ "exact_units",
+ "logweaver_marks",
+ "logweaver_testkit",
+]
 
 [[package]]
 name = "logweaver_collector"

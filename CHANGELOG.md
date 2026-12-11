@@ -12,3 +12,4 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_marks`: callsite statics, span guards, instants, gauges, cause links and a suppress guard (CAP-9).
 - Buffers per thread with a swap-out drain; a full buffer drops records and counts them (CAP-2).
 - `Level` in `logweaver_core`, from error to trace (CORE-4).
+- A bench of the marks crate's cost limits: mark off, span on 1 and 4 threads, warm frame (BENCH-1).
