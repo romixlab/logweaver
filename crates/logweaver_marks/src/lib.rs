@@ -80,7 +80,20 @@ pub const THREAD_BUFFER_DEFAULT: Bytes<u32> = Bytes::new(256 << 10);
 pub const ARGS_MAX: Bytes<u8> = Bytes::new(128);
 
 /// Fields a callsite declares at most; an argument of a field past it is lost and counted.
-pub const FIELDS_MAX: u8 = 32;
+///
+/// It is [`logweaver_core::FIELDS_MAX`], as many as an argument's tag can name.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "the assert proves the value fits a u8, and `u8::try_from` is not const"
+)]
+pub const FIELDS_MAX: u8 = {
+    assert!(
+        logweaver_core::FIELDS_MAX <= u8::MAX as usize,
+        "a field index fits a u8"
+    );
+    logweaver_core::FIELDS_MAX as u8
+};
 
 /// Callsites registered at most; marks of a callsite past it are lost and counted ([`Counts::unregistered`]).
 pub const CALLSITES_MAX: usize = 1 << 16;

@@ -1,10 +1,14 @@
 //! A mark's arguments: written into the guard while the mark is open, read back by a drain.
 //!
 //! Each argument is a tag byte, the field's index in its upper 5 bits and the value's kind in its lower 3, then the
-//! value: 8 bytes little-endian for a number, 1 for a bool, a 1-byte length and the bytes for text and bytes. The
-//! layout lives only in memory between a mark and the drain; a writer saves the arguments in its own format.
+//! value: 8 bytes little-endian for a number, 1 for a bool, a 1-byte length and the bytes for text and bytes. A record
+//! of `logweaver_core` saves them as they are, and its `Args` reads them back here too.
 
-use crate::{ARGS_MAX, FIELDS_MAX, drain::count_args_lost};
+use logweaver_core::ValueKind;
+
+use crate::{ARGS_MAX, drain::count_args_lost};
+
+pub use logweaver_core::{Arg, Value};
 
 /// Bytes of arguments a guard holds.
 #[expect(
@@ -12,43 +16,6 @@ use crate::{ARGS_MAX, FIELDS_MAX, drain::count_args_lost};
     reason = "a u8 widens to usize, and `usize::from` is not const"
 )]
 const ARGS_LEN: usize = ARGS_MAX.get() as usize;
-
-const U64: u8 = 0;
-const I64: u8 = 1;
-const F64: u8 = 2;
-const BOOL: u8 = 3;
-const STR: u8 = 4;
-const RAW: u8 = 5;
-
-/// How far a tag's field index is shifted past its kind.
-const FIELD_SHIFT: u32 = 3;
-const KIND_MASK: u8 = 0b111;
-
-/// One argument of a recorded mark.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Arg<'a> {
-    /// The index of its field in the callsite's fields.
-    pub field: u8,
-    /// Its value.
-    pub value: Value<'a>,
-}
-
-/// The value of an argument.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Value<'a> {
-    /// An unsigned integer.
-    U64(u64),
-    /// A signed integer.
-    I64(i64),
-    /// A floating-point number.
-    F64(f64),
-    /// True or false.
-    Bool(bool),
-    /// Text.
-    Str(&'a str),
-    /// Bytes.
-    Bytes(&'a [u8]),
-}
 
 /// The arguments of an open mark, held in its guard.
 #[derive(Clone, Copy, Debug)]
@@ -85,17 +52,17 @@ impl ArgBuf {
 
     /// Appends argument `field` of `kind`: `len` (text and bytes) then `value`.
     #[inline]
-    pub(crate) fn put(&mut self, field: u8, kind: u8, len: Option<u8>, value: &[u8]) {
+    pub(crate) fn put(&mut self, field: u8, kind: ValueKind, len: Option<u8>, value: &[u8]) {
         if !self.try_put(field, kind, len, value) {
             self.lost = true;
             count_args_lost();
         }
     }
 
-    fn try_put(&mut self, field: u8, kind: u8, len: Option<u8>, value: &[u8]) -> bool {
-        if field >= FIELDS_MAX {
+    fn try_put(&mut self, field: u8, kind: ValueKind, len: Option<u8>, value: &[u8]) -> bool {
+        let Some(tag_byte) = kind.tag(field) else {
             return false;
-        }
+        };
         let start = usize::from(self.len);
         let len_bytes = len.map(u8::to_le_bytes);
         let len_bytes = len_bytes.as_ref().map_or(&[][..], |b| &b[..]);
@@ -112,7 +79,7 @@ impl ArgBuf {
         let Some((tag, rest)) = slot.split_first_mut() else {
             return false;
         };
-        *tag = field.wrapping_shl(FIELD_SHIFT) | kind;
+        *tag = tag_byte;
         let (len_slot, value_slot) = rest.split_at_mut(len_bytes.len());
         len_slot.copy_from_slice(len_bytes);
         value_slot.copy_from_slice(value);
@@ -122,7 +89,7 @@ impl ArgBuf {
 
     /// Appends text or bytes of `kind`; lost when longer than [`ARGS_MAX`].
     #[inline]
-    fn put_slice(&mut self, field: u8, kind: u8, value: &[u8]) {
+    fn put_slice(&mut self, field: u8, kind: ValueKind, value: &[u8]) {
         match u8::try_from(value.len()) {
             Ok(len) => self.put(field, kind, Some(len), value),
             Err(_too_long) => {
@@ -134,87 +101,59 @@ impl ArgBuf {
 
     #[inline]
     pub(crate) fn u64(&mut self, field: u8, value: u64) {
-        self.put(field, U64, None, &value.to_le_bytes());
+        self.put(field, ValueKind::U64, None, &value.to_le_bytes());
     }
 
     #[inline]
     pub(crate) fn i64(&mut self, field: u8, value: i64) {
-        self.put(field, I64, None, &value.to_le_bytes());
+        self.put(field, ValueKind::I64, None, &value.to_le_bytes());
     }
 
     #[inline]
     pub(crate) fn f64(&mut self, field: u8, value: f64) {
-        self.put(field, F64, None, &value.to_le_bytes());
+        self.put(field, ValueKind::F64, None, &value.to_le_bytes());
     }
 
     #[inline]
     pub(crate) fn bool(&mut self, field: u8, value: bool) {
-        self.put(field, BOOL, None, &[u8::from(value)]);
+        self.put(field, ValueKind::Bool, None, &[u8::from(value)]);
     }
 
     #[inline]
     pub(crate) fn str(&mut self, field: u8, value: &str) {
-        self.put_slice(field, STR, value.as_bytes());
+        self.put_slice(field, ValueKind::Str, value.as_bytes());
     }
 
     #[inline]
     pub(crate) fn bytes(&mut self, field: u8, value: &[u8]) {
-        self.put_slice(field, RAW, value);
+        self.put_slice(field, ValueKind::Bytes, value);
     }
 }
 
 /// The arguments of a recorded mark, in the order they were set.
 #[derive(Clone, Debug, Default)]
-pub struct Args<'a> {
-    rest: &'a [u8],
-}
+pub struct Args<'a>(logweaver_core::Args<'a>);
 
 impl<'a> Args<'a> {
     pub(crate) const fn new(encoded: &'a [u8]) -> Self {
-        Self { rest: encoded }
+        Self(logweaver_core::Args::new(encoded))
     }
-}
-
-fn take<'a, const N: usize>(input: &mut &'a [u8]) -> Option<&'a [u8; N]> {
-    let (head, rest) = input.split_first_chunk::<N>()?;
-    *input = rest;
-    Some(head)
-}
-
-fn take_slice<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
-    let [len] = *take::<1>(input)?;
-    let (head, rest) = input.split_at_checked(usize::from(len))?;
-    *input = rest;
-    Some(head)
-}
-
-/// Reads a value of `kind` off the front of `input`.
-fn value<'a>(kind: u8, input: &mut &'a [u8]) -> Option<Value<'a>> {
-    Some(match kind {
-        U64 => Value::U64(u64::from_le_bytes(*take(input)?)),
-        I64 => Value::I64(i64::from_le_bytes(*take(input)?)),
-        F64 => Value::F64(f64::from_le_bytes(*take(input)?)),
-        BOOL => Value::Bool(take::<1>(input)? != &[0]),
-        STR => Value::Str(str::from_utf8(take_slice(input)?).ok()?),
-        RAW => Value::Bytes(take_slice(input)?),
-        _ => return None,
-    })
 }
 
 impl<'a> Iterator for Args<'a> {
     type Item = Arg<'a>;
 
     fn next(&mut self) -> Option<Arg<'a>> {
-        let [tag] = *take::<1>(&mut self.rest)?;
-        let field = tag.wrapping_shr(FIELD_SHIFT);
-        let value = value(tag & KIND_MASK, &mut self.rest)?;
-        Some(Arg { field, value })
+        let arg = self.0.next()?;
+        debug_assert!(arg.is_ok(), "ArgBuf writes only arguments that read back: {arg:?}");
+        arg.ok()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FIELDS_MAX;
 
     #[test]
     fn every_kind_round_trips() {
