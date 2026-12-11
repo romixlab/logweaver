@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_core", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Roman Isaikin <romix.lab@gmail.com>"]
 edition = "2024"
 rust-version = "1.100"
