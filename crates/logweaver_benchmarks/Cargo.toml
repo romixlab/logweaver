@@ -44,5 +44,10 @@ harness = false
 name = "tracing_layer"
 harness = false
 
+# What a span costs in stacks that record nothing, beside the subscriber and the layer: the layer's floor (CAP-19)
+[[bench]]
+name = "tracing_floor"
+harness = false
+
 [lints]
 workspace = true

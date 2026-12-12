@@ -68,21 +68,7 @@ pub fn on(
     set_thread_buffer(settings.thread_buffer);
     let dropped_before = counts().dropped;
     let draining = Draining::start(Tally::default(), settings.drain_every)?;
-    let start = Barrier::new(usize::try_from(threads.get()).unwrap_or(usize::MAX));
-    let samples: Vec<Picos> = thread::scope(|scope| {
-        let marking: Vec<_> = (0..threads.get())
-            .map(|_| {
-                scope.spawn(|| {
-                    for _ in 0..settings.calls_on.get() {
-                        mark();
-                    }
-                    start.wait();
-                    latency::sample(settings.batches, settings.calls_on, &mark)
-                })
-            })
-            .collect();
-        marking.into_iter().filter_map(|t| t.join().ok()).flatten().collect()
-    });
+    let samples = sampled(settings, threads, &mark);
     let tally = draining
         .stop()
         .map_err(|_panic| std::io::Error::other("the drain thread panicked"))?;
@@ -99,6 +85,27 @@ pub fn on(
         drains: tally.drains,
         buffer,
     }))
+}
+
+/// The time of each timed batch of [`Settings::calls_on`] calls of `call`, on `threads` threads at once.
+///
+/// Each thread runs one untimed batch first; the threads start timing together.
+pub fn sampled(settings: &Settings, threads: NonZeroU32, call: impl Fn() + Sync) -> Vec<Picos> {
+    let start = Barrier::new(usize::try_from(threads.get()).unwrap_or(usize::MAX));
+    thread::scope(|scope| {
+        let calling: Vec<_> = (0..threads.get())
+            .map(|_| {
+                scope.spawn(|| {
+                    for _ in 0..settings.calls_on.get() {
+                        call();
+                    }
+                    start.wait();
+                    latency::sample(settings.batches, settings.calls_on, &call)
+                })
+            })
+            .collect();
+        calling.into_iter().filter_map(|t| t.join().ok()).flatten().collect()
+    })
 }
 
 /// Fills a buffer of [`Settings::thread_buffer`] bytes with calls of `mark`, each making `records_a_call` records,
