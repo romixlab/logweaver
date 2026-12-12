@@ -12,9 +12,9 @@ cargo bench -p logweaver_benchmarks --bench marks
 |---|---|
 | `marks` | The cost limits of `logweaver_marks`. It prints a report and fails when a limit is missed. |
 | `tracing` | The same limits for the subscriber of `logweaver_tracing`: an `info_span!` entered and closed. |
-| `tracing_layer` | The same spans, frames and allocations for its layer form, on a Registry with the marks' layer alone. Its limits are the subscriber's. |
+| `tracing_layer` | The same spans, frames and allocations for its layer, `layer()`, on a Registry with the marks' layer alone. Its limits are the subscriber's. |
 | `log` | Quill's message through `log::info!` and `logweaver_log`, formatted and as key-values, next to `info!` and `tracing`'s `info!` on the subscriber. The four run in one process, so a loaded machine slows each alike. |
-| `tracing_floor` | An `info_span!` in `tracing` stacks that record nothing, beside the subscriber and the layer. Its lines have no limit. |
+| `tracing_floor` | An `info_span!` in `tracing` stacks that record nothing, beside the subscriber and both forms of the layer. Its lines have no limit. |
 
 The limited benches time:
 
@@ -27,4 +27,4 @@ Each record a measurement makes must be handed on by the drain thread or dropped
 
 The benches turn the byte budgets per target off (`set_target_budget(None)`): they measure the cost of a record, and one target makes all of their records.
 
-`tracing_floor`'s stacks are a Registry with a no-op layer, with a per-layer filter and with a global filter. Each stack runs in a process of its own, as its default. A Registry alone is left out: it frees a span only under a layer.
+`tracing_floor`'s stacks are a Registry with a no-op layer, with a per-layer filter and with a global filter, and the layer as `layer()` and as `layer_own_filter()`. Each stack runs in a process of its own, as its default. A Registry alone is left out: it frees a span only under a layer.

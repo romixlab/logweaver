@@ -1,5 +1,6 @@
-//! The layer form: stacked with `fmt` over a Registry, each with its own filter; budgets and boosts as in the
-//! subscriber; spans across threads; a warm span allocates nothing.
+//! The layer forms: stacked with `fmt` over a Registry, the marks' filter the stack's global filter or the layer's
+//! own; filter replaces and boosts in both; budgets as in the subscriber; spans across threads; a warm span allocates
+//! nothing.
 
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -10,7 +11,9 @@ use logweaver_marks::fakes::Owned;
 use logweaver_marks::{Boost, Drain, FilterOrigin, boost, end_boost, set_target_budget};
 use logweaver_marks::{Filter, Level, set_filter};
 use logweaver_testkit::alloc::allocations;
+use tracing_subscriber::Layer;
 use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::registry::LookupSpan;
 
 use crate::{arg, drained, name, named, text};
 
@@ -42,24 +45,58 @@ impl io::Write for Printed {
     }
 }
 
-/// Installs a Registry with the fmt layer, which prints every level, and the marks' layer as the process's default.
+/// The form of the marks' layer a stack holds, and where.
+#[derive(Clone, Copy)]
+enum Form {
+    /// `layer()` above fmt: the marks' filter is the stack's.
+    Global,
+    /// `layer()` below fmt, nearer the Registry.
+    GlobalUnderFmt,
+    /// `layer_own_filter()` above fmt: the marks' filter is the layer's alone.
+    OwnFilter,
+}
+
+/// A fmt layer that prints every level into `printed`.
 #[cfg(test)]
-fn install_stack() -> Printed {
-    let printed = Printed::default();
-    let writer = printed.clone();
-    let fmt = tracing_subscriber::fmt::layer()
+fn fmt_into<S>(printed: Printed) -> impl Layer<S>
+where
+    S: tracing::Subscriber + for<'a> LookupSpan<'a>,
+{
+    tracing_subscriber::fmt::layer()
         .without_time()
-        .with_writer(move || writer.clone());
-    let subscriber = tracing_subscriber::registry()
-        .with(fmt)
-        .with(logweaver_tracing::layer());
-    tracing::subscriber::set_global_default(subscriber).unwrap();
+        .with_writer(move || printed.clone())
+}
+
+/// Installs a Registry with the fmt layer, which prints every level, and the marks' layer in `form` as the process's
+/// default.
+#[cfg(test)]
+fn install_stack(form: Form) -> Printed {
+    use tracing::subscriber::set_global_default;
+    let printed = Printed::default();
+    let fmt = printed.clone();
+    let registry = tracing_subscriber::registry();
+    match form {
+        Form::Global => set_global_default(registry.with(fmt_into(fmt)).with(logweaver_tracing::layer())),
+        Form::GlobalUnderFmt => set_global_default(registry.with(logweaver_tracing::layer()).with(fmt_into(fmt))),
+        Form::OwnFilter => set_global_default(registry.with(fmt_into(fmt)).with(logweaver_tracing::layer_own_filter())),
+    }
+    .unwrap();
     printed
 }
 
 #[test]
 fn fmt_prints_and_the_layer_records_the_same_spans_and_events() {
-    let printed = install_stack();
+    fmt_and_marks(Form::Global);
+}
+
+#[test]
+fn fmt_prints_and_the_layer_behind_its_own_filter_records_the_same() {
+    fmt_and_marks(Form::OwnFilter);
+}
+
+#[cfg(test)]
+fn fmt_and_marks(form: Form) {
+    let printed = install_stack(form);
     set_filter(Filter::up_to(Level::Debug));
     {
         let _read = tracing::info_span!("read", piece = 7_u64).entered();
@@ -89,9 +126,64 @@ fn fmt_prints_and_the_layer_records_the_same_spans_and_events() {
     assert_eq!(text(arg(event, "message")), Some("read a piece"), "and its message");
 }
 
+/// Events and spans of three targets at three levels, twice.
+#[cfg(test)]
+fn three_targets() {
+    for _ in 0..2 {
+        tracing::info!(target: "app", "app event");
+        tracing::debug!(target: "ww_tape::read", "debug read");
+        tracing::trace!(target: "ww_tape::read", "trace read");
+        drop(tracing::debug_span!(target: "ww_tape::write", "write").entered());
+    }
+}
+
+#[test]
+fn the_marks_filter_is_the_stacks_and_fmt_prints_what_it_selects() {
+    global_filter(Form::Global);
+}
+
+#[test]
+fn the_marks_filter_is_the_stacks_with_the_layer_under_fmt() {
+    global_filter(Form::GlobalUnderFmt);
+}
+
+#[cfg(test)]
+fn global_filter(form: Form) {
+    let printed = install_stack(form);
+    set_filter(Filter::OFF);
+    three_targets();
+    assert!(drained().marks.is_empty(), "the layer recorded nothing");
+    assert_eq!(printed.text(), "", "and fmt printed nothing");
+
+    set_filter("ww_tape=debug".parse().unwrap());
+    three_targets();
+    let sink = drained();
+    let messages: Vec<&str> = sink.marks.iter().filter_map(|m| text(arg(m, "message"))).collect();
+    assert_eq!(
+        messages,
+        ["debug read", "debug read"],
+        "the replace turned ww_tape's debug on"
+    );
+    assert_eq!(named(&sink, "write").len(), 2, "and its spans");
+    assert_eq!(
+        printed.lines_with("debug read"),
+        2,
+        "fmt printed the same: {}",
+        printed.text()
+    );
+    assert_eq!(printed.lines_with("app event"), 0, "and nothing the filter left out");
+    assert_eq!(printed.lines_with("trace read"), 0, "at no finer level");
+
+    set_filter(Filter::OFF);
+    let before = printed.text();
+    three_targets();
+    assert!(drained().marks.is_empty(), "a replace turned them off again");
+    assert_eq!(printed.text(), before, "for fmt as well");
+}
+
 #[test]
 fn the_marks_filter_is_the_layers_own_and_leaves_fmt_whole() {
-    let printed = install_stack();
+    let printed = install_stack(Form::OwnFilter);
     set_filter(Filter::OFF);
     tracing::info!(target: "app", "while off");
     tracing::trace!(target: "ww_tape::read", "fine");
@@ -100,12 +192,7 @@ fn the_marks_filter_is_the_layers_own_and_leaves_fmt_whole() {
     assert_eq!(printed.lines_with("fine"), 1, "and the trace event");
 
     set_filter("ww_tape=debug".parse().unwrap());
-    for _ in 0..2 {
-        tracing::info!(target: "app", "app event");
-        tracing::debug!(target: "ww_tape::read", "debug read");
-        tracing::trace!(target: "ww_tape::read", "trace read");
-        drop(tracing::debug_span!(target: "ww_tape::write", "write").entered());
-    }
+    three_targets();
     let sink = drained();
     let messages: Vec<&str> = sink.marks.iter().filter_map(|m| text(arg(m, "message"))).collect();
     assert_eq!(
@@ -125,7 +212,7 @@ fn the_marks_filter_is_the_layers_own_and_leaves_fmt_whole() {
 #[test]
 fn a_budget_drops_a_flooding_targets_records_and_fmt_prints_them() {
     const FLOOD: usize = 20_000;
-    let printed = install_stack();
+    let printed = install_stack(Form::Global);
     set_filter(Filter::up_to(Level::Trace));
     set_target_budget(Some(Bytes::new(32 << 10)));
     for i in 0..FLOOD {
@@ -150,8 +237,26 @@ fn a_budget_drops_a_flooding_targets_records_and_fmt_prints_them() {
 }
 
 #[test]
-fn a_boost_raises_the_layers_level_until_it_ends() {
-    install_stack();
+fn a_boost_shows_its_target_in_every_layer_until_it_ends() {
+    let printed = boosted(Form::Global);
+    assert_eq!(
+        printed.lines_with("fine"),
+        1,
+        "fmt printed it while boosted: {}",
+        printed.text()
+    );
+}
+
+#[test]
+fn a_boost_raises_the_level_of_the_layer_behind_its_own_filter() {
+    let printed = boosted(Form::OwnFilter);
+    assert_eq!(printed.lines_with("fine"), 3, "fmt printed each, by its own filter");
+}
+
+/// A trace event of a target past the filter, before, during and after a boost of it: recorded only during.
+#[cfg(test)]
+fn boosted(form: Form) -> Printed {
+    let printed = install_stack(form);
     set_filter(Filter::up_to(Level::Info));
     let fine = || tracing::trace!(target: "ww_tape::read", "fine");
     fine();
@@ -167,11 +272,12 @@ fn a_boost_raises_the_layers_level_until_it_ends() {
         .filter(|m| text(arg(m, "message")) == Some("fine"))
         .count();
     assert_eq!(recorded, 1, "only while the boost was in force");
+    printed
 }
 
 #[test]
 fn a_span_made_in_a_span_and_entered_on_another_thread_names_its_parent() {
-    install_stack();
+    install_stack(Form::Global);
     set_filter(Filter::up_to(Level::Trace));
     let request = tracing::info_span!("request").entered();
     let work = tracing::info_span!("work", n = 7_u64, later = tracing::field::Empty);

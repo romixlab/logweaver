@@ -6,6 +6,20 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: `logweaver_tracing::layer()` is the stack's global filter; fmt prints only what it records (CAP-19).
+- The tracing layer's span: 144 to 92-101 ns net on 1 thread (CAP-19).
+
+### Added
+
+- `logweaver_tracing::layer_own_filter()`: the layer behind its own per-layer filter, the former `layer()` (CAP-19).
+- Bench `tracing_floor` shows both layer forms (CAP-19).
+
+### Removed
+
+- Breaking: type `logweaver_tracing::Marks`; `OwnFiltered` names the per-layer form (CAP-19).
+
 ## [0.6.0] - 2026-12-12
 
 ### Changed

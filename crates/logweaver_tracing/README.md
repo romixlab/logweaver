@@ -5,13 +5,22 @@ A tracing subscriber and layer that record the spans and events of libraries as 
 Libraries that report through `tracing` land in the same buffers per thread as the application's own marks, on one timeline. The crate offers two forms:
 
 - `MarksSubscriber` is a subscriber of its own and costs the least. Off, a `tracing` macro costs what it costs without a subscriber. On, span state sits in atomics of a slab per thread, so spans are made, entered, and closed without a lock.
-- `layer()` is a `tracing_subscriber` layer over a Registry. It stacks with the `fmt` layer, so an application keeps its console output and records the same spans and events into a run. The Registry adds to the cost of each span, and its span extensions allocate once for each span the layer records.
+- `layer()` is a `tracing_subscriber` layer over a Registry. It stacks with the `fmt` layer, so an application keeps its console output and records the same spans and events into a run. The marks' filter is the stack's global filter: `fmt` prints what the run records. A warm span allocates nothing.
+- `layer_own_filter()` is the same layer behind a per-layer filter of its own. `fmt` prints what its own filter selects, whatever the run records. `tracing`'s per-layer filters cost each span about 40 ns more.
 
-In both forms, the marks' filter (`LOGWEAVER_LOG`, `set_filter`), the byte budgets per target, and the level boosts decide what is recorded. In the layer form, that filter applies to the marks' layer alone: `fmt` prints what its own filter selects.
+In every form, the marks' filter (`LOGWEAVER_LOG`, `set_filter`), the byte budgets per target, and the level boosts decide what is recorded. A replace of the filter and each start and end of a boost reach `tracing`'s callsites at once.
+
+| Form | `fmt` prints | An `info_span!` on 1 thread, net of the clock (M1, Linux) |
+|---|---|---|
+| `MarksSubscriber` | (no `fmt`) | 41 ns |
+| `layer()` | what the run records | 92 to 101 ns; BENCH-1's limit is 100 ns |
+| `layer_own_filter()` | what its own filter selects | 138 to 143 ns; no limit |
+
+Pick `layer()` unless the console must show what the run leaves out.
 
 ## Console output and a project file
 
-The example below prints every span and event with `fmt` and records those that `LOGWEAVER_LOG` selects into a run of a new project file. A drain thread writes the marks into the run every 10 ms; stopping it drains once more, and the run is closed after.
+The example below records the spans and events that `LOGWEAVER_LOG` selects into a run of a new project file, and prints the same with `fmt`. A drain thread writes the marks into the run every 10 ms; stopping it drains once more, and the run is closed after.
 
 ```rust
 use std::error::Error;

@@ -66,11 +66,18 @@
 //! # Ok::<(), tracing::subscriber::SetGlobalDefaultError>(())
 //! ```
 //!
-//! The layer's span ids are the Registry's, and each span's extensions hold the id of its state, kept as the
-//! subscriber keeps it. The marks' filter, the byte budgets per target and the level boosts apply as in the
-//! subscriber. The filter is the layer's own ([`MarksFilter`]): each layer of the stack sees what its own filter
-//! selects. The Registry costs a span more than the subscriber does, and its extensions allocate once per span the
-//! layer records; `cargo bench -p logweaver_benchmarks --bench tracing_layer` measures it.
+//! The layer's span ids are the Registry's; it finds each span's state in a table of its own, so a warm span
+//! allocates nothing. The marks' filter, the byte budgets per target and the level boosts apply as in the
+//! subscriber. The layer comes in two forms:
+//!
+//! | Form | Filter | `fmt` prints | A span on 1 thread |
+//! |---|---|---|---|
+//! | [`layer`] | the marks' filter is the stack's global filter | what the marks record | about 95 ns net of the clock; BENCH-1's limit is 100 ns |
+//! | [`layer_own_filter`] | the marks' filter is the layer's own ([`MarksFilter`]) | what its own filter selects | about 40 ns more, no limit |
+//!
+//! Pick [`layer`] unless the console must show what the run leaves out. `tracing`'s per-layer filters cost each
+//! span about as much again as the Registry does. `cargo bench -p logweaver_benchmarks --bench tracing_layer`
+//! measures [`layer`] against its limits; `--bench tracing_floor` shows both forms beside `tracing`'s own floor.
 
 mod callsites;
 mod entered;
@@ -87,7 +94,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use exact_units::{Count, units};
 
-pub use layer::{Marks, MarksFilter, MarksLayer, layer};
+pub use layer::{MarksFilter, MarksLayer, OwnFiltered, layer, layer_own_filter};
 pub use logweaver_marks::{Level, TEXT_MAX};
 pub use subscriber::MarksSubscriber;
 

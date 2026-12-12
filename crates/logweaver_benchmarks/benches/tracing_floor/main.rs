@@ -1,5 +1,5 @@
-//! What a span costs in `tracing` stacks that record nothing, beside `logweaver_tracing`'s subscriber and layer: the
-//! floor the layer form stands on (CAP-19).
+//! What a span costs in `tracing` stacks that record nothing, beside `logweaver_tracing`'s subscriber and both forms
+//! of its layer: the floor each form stands on (CAP-19).
 //!
 //! `cargo bench -p logweaver_benchmarks --bench tracing_floor`. A stack is installed as the process's default, as in
 //! the benches of BENCH-1, so each one runs in a process of its own: the bench runs itself once per stack and prints
@@ -24,7 +24,7 @@ const STACK_ARG: &str = "--stack";
 /// The stacks, by the name a run is given, and what each is.
 ///
 /// A Registry alone is not one: it frees a span's slot only under a layer, so it would measure a leak.
-const STACKS: [(&str, &str); 5] = [
+const STACKS: [(&str, &str); 6] = [
     ("noop", "a Registry and a no-op layer"),
     (
         "noop-layer-filter",
@@ -35,7 +35,14 @@ const STACKS: [(&str, &str); 5] = [
         "a Registry, a global filter (LevelFilter) and a no-op layer",
     ),
     ("subscriber", "the subscriber of `logweaver_tracing`"),
-    ("layer", "a Registry and the layer of `logweaver_tracing`"),
+    (
+        "layer",
+        "a Registry and the layer of `logweaver_tracing`, the stack's global filter",
+    ),
+    (
+        "layer-own-filter",
+        "a Registry and the layer of `logweaver_tracing` behind its own per-layer filter",
+    ),
 ];
 
 /// A layer that does nothing.
@@ -59,6 +66,7 @@ fn install(name: &str) -> std::io::Result<bool> {
         "noop-global-filter" => install(registry.with(LevelFilter::TRACE).with(Noop)).map(|()| false),
         "subscriber" => install(logweaver_tracing::MarksSubscriber::new()).map(|()| true),
         "layer" => install(registry.with(logweaver_tracing::layer())).map(|()| true),
+        "layer-own-filter" => install(registry.with(logweaver_tracing::layer_own_filter())).map(|()| true),
         _ => return Err(std::io::Error::other(format!("no stack named {name}"))),
     };
     marks.map_err(std::io::Error::other)

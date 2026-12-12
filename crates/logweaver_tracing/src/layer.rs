@@ -14,8 +14,9 @@ use crate::count_span_lost;
 use crate::recorder::{self, Recorder};
 use crate::tracked::Tracked;
 
-/// The layer of the marks over a Registry, filtered by the marks' filter: what [`layer`] gives.
-pub type Marks<S> = Filtered<MarksLayer, MarksFilter, S>;
+/// The layer of the marks behind a filter of its own, so the other layers see what their filters select: what
+/// [`layer_own_filter`] gives.
+pub type OwnFiltered<S> = Filtered<MarksLayer, MarksFilter, S>;
 
 /// A layer that records `tracing`'s spans and events as marks, beside the other layers of a Registry.
 ///
@@ -31,6 +32,10 @@ pub type Marks<S> = Filtered<MarksLayer, MarksFilter, S>;
 /// tracing::info_span!("read", piece = 7_u64).in_scope(|| tracing::debug!(bytes = 4096_u64, "read a piece"));
 /// # Ok::<(), tracing::subscriber::SetGlobalDefaultError>(())
 /// ```
+///
+/// The marks' filter is the stack's global filter: the layer answers `register_callsite`, `enabled` and
+/// `max_level_hint` from it, so a span or event it does not select reaches no layer. [`layer_own_filter`] puts it
+/// behind [`MarksFilter`] instead, which leaves the other layers their own filters at a higher cost.
 ///
 /// A span's state sits where [`crate::MarksSubscriber`] keeps it. The layer finds it in a table of its own, by the
 /// Registry's id of the span, rather than in the span's extensions: a warm span allocates nothing. A stack holds one
@@ -50,25 +55,50 @@ pub struct MarksFilter {
     _made_by_layer: PhantomData<()>,
 }
 
-/// The layer of the marks, filtered by the marks' filter alone, for a stack over a Registry.
+impl MarksLayer {
+    /// A layer with no span recorded; adds the hook that rebuilds `tracing`'s interest cache.
+    fn new() -> Self {
+        recorder::hook_replace();
+        Self {
+            recorder: Recorder::new(),
+            spans: Tracked::new(),
+        }
+    }
+}
+
+/// The layer of the marks, whose filter is the stack's global filter: the fastest form over a Registry.
+///
+/// Every layer of the stack sees only what the marks' filter selects: `fmt` prints the spans and events recorded,
+/// and nothing else. A span costs a Registry's span and the marks' own work: about 95 ns on 1 thread, net of the
+/// clock, against BENCH-1's limit of 100 ns.
 ///
 /// The first one made adds a hook to the marks' filter ([`logweaver_marks::on_replace`]) that rebuilds `tracing`'s
-/// interest cache, so that each replace of the filter turns `tracing`'s callsites on or off at once.
+/// interest cache and level hint, so that each replace of the filter and each start and end of a boost turns
+/// `tracing`'s callsites on or off at once, in every layer.
 ///
 /// # Panics
 ///
 /// When it is the first one, no [`crate::MarksSubscriber`] was made before, and [`logweaver_marks::HOOKS_MAX`]
 /// hooks are added already.
-pub fn layer<S>() -> Marks<S>
+pub fn layer() -> MarksLayer {
+    MarksLayer::new()
+}
+
+/// The layer of the marks behind a per-layer filter of its own ([`MarksFilter`]), for a stack whose other layers
+/// keep their own filters.
+///
+/// `fmt` then prints what its own filter selects, whatever the marks' filter selects. `tracing`'s per-layer filters
+/// cost each span about twice the Registry's own: this form takes about 40 ns more a span than [`layer`], and has no
+/// cost limit.
+///
+/// # Panics
+///
+/// As [`layer`].
+pub fn layer_own_filter<S>() -> OwnFiltered<S>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
-    recorder::hook_replace();
-    let layer = MarksLayer {
-        recorder: Recorder::new(),
-        spans: Tracked::new(),
-    };
-    layer.with_filter(MarksFilter {
+    MarksLayer::new().with_filter(MarksFilter {
         _made_by_layer: PhantomData,
     })
 }
@@ -85,10 +115,24 @@ impl fmt::Debug for MarksFilter {
     }
 }
 
+// Behind `MarksFilter`, `Filtered` ignores the interest of `register_callsite` and asks `enabled` only of what the
+// filter selected, so the two answer alike.
 impl<S> Layer<S> for MarksLayer
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
+    fn register_callsite(&self, meta: &'static Metadata<'static>) -> Interest {
+        recorder::interest(meta)
+    }
+
+    fn enabled(&self, meta: &Metadata<'_>, _ctx: Context<'_, S>) -> bool {
+        recorder::enabled(meta)
+    }
+
+    fn max_level_hint(&self) -> Option<LevelFilter> {
+        Some(recorder::level_hint())
+    }
+
     fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, _ctx: Context<'_, S>) {
         let explicit = attrs.parent().and_then(|parent| self.spans.get(parent.into_u64()));
         let Some(state) = self.recorder.make(attrs, explicit) else {
