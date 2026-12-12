@@ -17,3 +17,5 @@ mod filters;
 mod losses;
 #[cfg(test)]
 mod sample;
+#[cfg(test)]
+mod setup;

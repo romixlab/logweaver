@@ -181,6 +181,11 @@ impl Writer {
         self.failure.as_ref()
     }
 
+    /// Takes the first error met while writing, if any; [`Self::failure`] is `None` after.
+    pub fn take_failure(&mut self) -> Option<WriteError> {
+        self.failure.take()
+    }
+
     /// Records the writer took but could not write, since it started.
     pub fn lost(&self) -> Count<units::Record, u64> {
         Count::new(self.lost)

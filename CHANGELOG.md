@@ -8,6 +8,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Added
 
+- `logweaver::start!` and `setup!`: a run, its filter and its drain in one call, ended by a guard (CAP-21).
+- `Writer::take_failure`: the writer's first error, taken out (CAP-21).
+- `logweaver_testkit::file`: a run of a project file read back (CAP-21).
 - `Filter::from_env_or`: `LOGWEAVER_LOG`'s directives, or a given default when it is not set (CAP-21).
 
 ## [0.7.0] - 2026-12-12

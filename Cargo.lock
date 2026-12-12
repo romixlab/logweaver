@@ -674,6 +674,7 @@ dependencies = [
  "shrink_wrap",
  "tempfile",
  "ww_tape",
+ "ww_version",
 ]
 
 [[package]]

@@ -1,0 +1,144 @@
+//! The guard of a setup's logging: it ends the drain thread and closes the run.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
+
+use eventfull_store::{CloseAs, RunClosed};
+use exact_units::{Count, units};
+use logweaver_marks::Draining;
+
+use super::{FinishError, StartError};
+use crate::Writer;
+
+/// Whether a guard lives. The marks' buffers and drains are the process's, so this module owns the one flag that
+/// keeps a second writer from splitting the records with the first.
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Guards whose drop met an error, since the process started.
+static DROP_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+/// The first error a guard's drop met and nobody took yet: a drop cannot return it, and library code never prints.
+static DROP_FAILURE: Mutex<Option<FinishError>> = Mutex::new(None);
+
+/// The process's one claim to log: taken at a start, given back when its guard ends or the start fails.
+#[derive(Debug)]
+pub(super) struct Claim(());
+
+impl Claim {
+    pub(super) fn take() -> Result<Self, StartError> {
+        RUNNING
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| Self(()))
+            .map_err(|_running| StartError::Running)
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        RUNNING.store(false, Ordering::Release);
+    }
+}
+
+/// Logging into a run: the drain thread and the writer, until finished or dropped.
+///
+/// [`Self::finish`] stops the drain thread after a last drain, writes the losses, seals and closes the run, and
+/// returns the first error met. A drop does the same and keeps that error for [`take_drop_failure`].
+///
+/// Records marked after the end stay in their threads' buffers until a next start drains them.
+#[must_use = "dropping the guard ends the logging at once"]
+#[derive(Debug)]
+pub struct Logging {
+    draining: Option<Draining<Writer>>,
+    path: Option<PathBuf>,
+    _claim: Claim,
+}
+
+impl Logging {
+    pub(super) fn new(draining: Draining<Writer>, path: Option<PathBuf>, claim: Claim) -> Self {
+        Self {
+            draining: Some(draining),
+            path,
+            _claim: claim,
+        }
+    }
+
+    /// The project file the run is written into.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// Stops the drain thread after a last drain, then finishes and closes the run.
+    ///
+    /// # Errors
+    ///
+    /// The first error met: the drain thread's panic, a write that failed while the run was written, the writer's
+    /// last seal, or the close.
+    pub fn finish(mut self) -> Result<RunClosed, FinishError> {
+        #[expect(
+            clippy::unreachable,
+            reason = "only finish, which takes the guard, and its drop take the draining out"
+        )]
+        let Some(draining) = self.draining.take() else {
+            unreachable!("a guard holds its draining until finish or drop takes it")
+        };
+        end(draining)
+    }
+}
+
+impl Drop for Logging {
+    fn drop(&mut self) {
+        if let Some(draining) = self.draining.take()
+            && let Err(e) = end(draining)
+        {
+            DROP_FAILURES.fetch_add(1, Ordering::Relaxed);
+            DROP_FAILURE
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get_or_insert(e);
+        }
+    }
+}
+
+/// Stops `draining` and closes its writer's run.
+fn end(draining: Draining<Writer>) -> Result<RunClosed, FinishError> {
+    match draining.stop() {
+        Ok(writer) => close(writer),
+        Err(panic) => Err(FinishError::Drain(panic_message(&*panic))),
+    }
+}
+
+/// Finishes and closes the run of `writer`, also after a write failed, and returns the first error met.
+fn close(mut writer: Writer) -> Result<RunClosed, FinishError> {
+    let failed = writer.take_failure();
+    let lost = writer.lost();
+    let closed = writer
+        .finish()
+        .map_err(FinishError::Finish)
+        .and_then(|run| run.close(CloseAs::Closed).map_err(FinishError::Close));
+    match failed {
+        Some(first) => Err(FinishError::Write { first, lost }),
+        None => closed,
+    }
+}
+
+/// The text of a panic's payload, as `panic!` gives it.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        (*text).to_owned()
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        "a panic without a message".to_owned()
+    }
+}
+
+/// Guards whose drop met an error, since the process started.
+pub fn drop_failures() -> Count<units::Event, u64> {
+    Count::new(DROP_FAILURES.load(Ordering::Relaxed))
+}
+
+/// Takes the first error a guard's drop met, if any not taken yet.
+pub fn take_drop_failure() -> Option<FinishError> {
+    DROP_FAILURE.lock().unwrap_or_else(PoisonError::into_inner).take()
+}

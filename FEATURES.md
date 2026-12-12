@@ -216,6 +216,16 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_log` (`lib.rs` the logger, `callsites.rs`, `values.rs`); `max_level_boosted` in `crates/logweaver_marks/src/filter.rs`; `Text` in `crates/logweaver_marks/src/text.rs`, shared with `logweaver_tracing`.
 - Tested: `crates/logweaver_log/tests/it/run.rs` (a dependency's `log::info!` in a run read back), `records.rs`, `filter.rs` (filter, boost, budget, maximum level), `tracing_route.rs`, `warm.rs`; `--bench log` (BENCH-1).
 
+### 🚧 CAP-21 one-call-setup
+- An application starts logging in one call and ends it with a guard:
+  - `logweaver::start!(path)` creates a project file, begins a run, puts the filter in force and starts the drain thread. It returns a `Logging` guard. `setup!(path)` gives the `Setup` builder first: filter, drain period, writer settings, probe, project and run options.
+  - The producer comes from the calling crate (`producer!`): its binary's name, else its package's, and the package's version. A git SHA is optional.
+  - The filter is `LOGWEAVER_LOG`'s unless given (`filter`, `default_filter`). One guard at a time: a second start is refused.
+  - `Logging::finish` stops the drain after a last drain, then finishes and closes the run. It returns the first error: the drain's panic, a failed write, the last seal, the close. A drop does the same and keeps the error (`drop_failures`, `take_drop_failure`).
+- Where: `crates/logweaver/src/setup` (`mod.rs` the builder and macros, `logging.rs` the guard, `producer.rs`, `error.rs`); `Filter::from_env_or` in `crates/logweaver_marks/src/filter.rs`.
+- Tested: `crates/logweaver/tests/it/setup.rs` (finish, drop, a refused start, a failed write, `LOGWEAVER_LOG` in a child process).
+- Open: the bridges beside it, the example, the README.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring

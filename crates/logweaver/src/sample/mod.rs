@@ -38,6 +38,13 @@ pub trait Probe: Send {
     fn read(&mut self) -> Reading;
 }
 
+/// A probe chosen at run time, as [`crate::Setup::sample`] keeps it.
+impl Probe for Box<dyn Probe> {
+    fn read(&mut self) -> Reading {
+        (**self).read()
+    }
+}
+
 /// A sampled quantity: its series track and how its sample comes from two readings.
 #[derive(Clone, Copy, Debug)]
 enum Quantity {

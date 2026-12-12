@@ -4,6 +4,7 @@ use eventfull_core::TrackId;
 use eventfull_store::{ChainReader, EventItem, MemoryBound, MemoryChain, ReadMode, RunOptions};
 use logweaver::{Settings, Writer};
 use logweaver_core::{CallsiteDefOwned, LossOwned, MarkItemOwned};
+use logweaver_testkit::file::FileRun;
 use logweaver_testkit::run::{self, memory_run};
 use shrink_wrap::prelude::*;
 use ww_tape::TrackDefOwned;
@@ -103,4 +104,19 @@ pub fn dimension(def: &TrackDefOwned, name: &str) -> Option<String> {
 /// The callsite named `name` among `defs`.
 pub fn named<'a>(defs: &'a [CallsiteDefOwned], name: &str) -> &'a CallsiteDefOwned {
     defs.iter().find(|d| d.name == name).unwrap()
+}
+
+/// The run of the project file at `path`, and the names of the callsites of its lanes' marks, lane by lane.
+pub fn read_file(path: &std::path::Path) -> (FileRun, Vec<String>) {
+    let run = logweaver_testkit::file::read_file(path).unwrap().unwrap();
+    let defs: Vec<CallsiteDefOwned> = run
+        .labelled(logweaver::tracks::CALLSITES)
+        .map(|i| CallsiteDefOwned::from_ww_bytes_owned(&i.payload).unwrap())
+        .collect();
+    let marks = run
+        .with_dimension(logweaver::tracks::THREAD)
+        .map(|i| MarkItemOwned::from_ww_bytes_owned(&i.payload).unwrap().callsite)
+        .map(|id| defs.iter().find(|d| d.id == id).unwrap().name.clone())
+        .collect();
+    (run, marks)
 }
