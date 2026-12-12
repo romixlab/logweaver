@@ -18,6 +18,58 @@ logweaver is under construction. Built: the logging macros, buffers per thread, 
 - **For people and agents.** A timeline for people; compact queries for agents.
 - **Libraries' logs on the same timeline.** `logweaver_tracing` records `tracing` and `logweaver_log` records `log`, the two facades libraries log through. The marks macros stay the fast path for the application's own code.
 
+## Getting started in an application
+
+An application links `logweaver` for the run and `logweaver_marks` for the logging macros. Add `logweaver_tracing` when the application or its libraries log through `tracing`, and `logweaver_log` when they log through `log`:
+
+```toml
+[dependencies]
+logweaver = { git = "https://github.com/romixlab/logweaver" }
+logweaver_marks = { git = "https://github.com/romixlab/logweaver" }
+logweaver_tracing = { git = "https://github.com/romixlab/logweaver" }
+logweaver_log = { git = "https://github.com/romixlab/logweaver" }
+```
+
+Write the URLs in this https form. The eventfull crates under `logweaver` name `logweaver_marks` by the same URL, so Cargo builds one copy of it. Another form, such as an ssh URL, makes Cargo build two copies, and the writer drains buffers that no macro fills.
+
+One call starts the logging, and the guard it returns ends it:
+
+```rust
+use logweaver_marks::{Filter, Level, info};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let logging = logweaver::setup!("app.wwt")
+        .default_filter(Filter::up_to(Level::Info))
+        .start()?;
+    info!("started");
+    logging.finish()?;
+    Ok(())
+}
+```
+
+The `setup!` macro names the run's producer after the application's own package and version. The `start` method creates the project file `app.wwt` and begins a run in it. It then starts a thread that drains the logging buffers into the run every 10 ms:
+
+```mermaid
+flowchart LR
+    marks["logweaver_marks macros"] --> buffers["a buffer per thread"]
+    tracing["tracing, through logweaver_tracing"] --> buffers
+    log["log, through logweaver_log"] --> buffers
+    buffers -- "drain thread, every 10 ms" --> writer["writer"]
+    writer --> run["run in app.wwt"]
+    guard["Logging guard"] -. "finish or drop: last drain, close" .-> writer
+```
+
+The filter comes from the `LOGWEAVER_LOG` environment variable, such as `LOGWEAVER_LOG=info,ww_tape=debug`; `default_filter` applies when it is not set. Without a default, nothing is recorded until the variable selects something. The `Setup` builder also sets the drain period, the writer's settings, and a probe of the process's CPU and memory.
+
+The `finish` method drains a last time, closes the run, and returns the first error the run met. Dropping the guard does the same, and `logweaver::take_drop_failure` returns what went wrong then. For the defaults alone, `logweaver::start!("app.wwt")?` is the whole call.
+
+The bridges install beside the setup:
+
+- For `tracing`, add `logweaver_tracing::layer()` to the application's subscriber stack, next to `fmt` and any other layers. With an `EnvFilter` in the same stack, two filters decide what is printed and recorded; the [`logweaver_tracing` README](crates/logweaver_tracing/README.md) shows both stack shapes.
+- For `log`, call `logweaver_log::init()` once.
+
+The setup does not install the bridges itself. An application that already has a `tracing` stack adds the layer to that stack, which a setup call could not do for it.
+
 ## Crates
 
 <!-- spirit-level:crates -->

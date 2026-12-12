@@ -20,19 +20,13 @@ Pick `layer()` unless the console must show what the run leaves out.
 
 ## Console output and a project file
 
-The example below records the spans and events that `LOGWEAVER_LOG` selects into a run of a new project file, and prints the same with `fmt`. A drain thread writes the marks into the run every 10 ms; stopping it drains once more, and the run is closed after.
+The example below records the spans and events that `LOGWEAVER_LOG` selects into a run of a new project file, and prints the same with `fmt`. `logweaver::start!` opens the run and starts a drain thread that writes the marks into it every 10 ms. `finish` drains once more and closes the run; a drop of the guard does the same.
 
 ```rust
 use std::error::Error;
 use std::path::PathBuf;
 
-use eventfull_core::{ProducerOwned, RunRecordOwned};
-use eventfull_store::{CloseAs, ProjectOptions, RunFile, RunOptions};
-use exact_units::Millis;
-use logweaver::{Settings, Writer};
-use logweaver_marks::{Draining, Filter};
 use tracing_subscriber::layer::SubscriberExt;
-use ww_version::{FullVersionOwned, VersionOwned};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = PathBuf::from(std::env::args_os().nth(1).ok_or("the project file to write")?);
@@ -41,35 +35,29 @@ fn main() -> Result<(), Box<dyn Error>> {
         .with(tracing_subscriber::fmt::layer())
         .with(logweaver_tracing::layer());
     tracing::subscriber::set_global_default(subscriber)?;
-    logweaver_marks::set_filter(Filter::from_env()?);
-
-    let record = RunRecordOwned {
-        producer: ProducerOwned {
-            id: "fmt_and_file".into(),
-            version: FullVersionOwned::new("example".into(), VersionOwned::new(0, 1, 0)),
-            git_sha: String::new(),
-        },
-        settings: None,
-        inputs: Vec::new(),
-        covers: None,
-        application: None,
-        aliases: Vec::new(),
-    };
-    let options = logweaver::run_options(RunOptions::live());
-    let run = RunFile::create(&path, ProjectOptions::deterministic(), &record, options)?;
-    let draining = Draining::start(Writer::new(run, Settings::default())?, Millis::new(10))?;
+    let logging = logweaver::start!(&path)?;
 
     for piece in 0..3_u64 {
         let _read = tracing::info_span!("read", piece).entered();
         tracing::info!(bytes = 4096_u64, "read a piece");
     }
 
-    let writer = draining.stop().map_err(|_panic| "the drain thread panicked")?;
-    writer.finish()?.close(CloseAs::Closed)?;
+    logging.finish()?;
     Ok(())
 }
 ```
 
 The same program is [`examples/fmt_and_file.rs`](examples/fmt_and_file.rs). Run it with `LOGWEAVER_LOG=info cargo run -p logweaver_tracing --example fmt_and_file -- app.wwt`.
+
+## Beside an `EnvFilter`
+
+An application with its own stack keeps it and adds `layer()`. An `EnvFilter` added with `.with(...)` is a global filter as well, so two filters decide for every layer:
+
+| Stack | `fmt` prints | The run records |
+|---|---|---|
+| `EnvFilter` (`RUST_LOG`), `fmt`, `layer()` | what both filters select | what both filters select |
+| `fmt` behind `.with_filter(EnvFilter)`, `layer_own_filter()` | what `RUST_LOG` selects | what `LOGWEAVER_LOG` selects |
+
+With `RUST_LOG=debug` and `LOGWEAVER_LOG=info`, the first stack prints and records info alone; so it does with the two swapped. The second prints debug and records info.
 
 Part of [logweaver](https://github.com/romixlab/logweaver); see its README for the whole picture.
