@@ -131,6 +131,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 📋 CAP-11 trace-ring
 - The writer's run is held in memory up to a limit, a setting; the oldest pieces are dropped. 64 MiB holds about 4.5 M records.
 - As a flight recorder, the ring records at a more verbose filter than the file, such as debug. A save keeps the window around an error (CAP-12).
+- Its limits are CAP-22's `Keep`: bytes, and age once eventfull's memory bound takes a time.
 
 ### 📋 CAP-12 trace-save
 - A trace held in memory is saved into a project file on request.
@@ -226,6 +227,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver/src/setup` (`mod.rs` the builder and macros, `logging.rs` the guard, `producer.rs`, `error.rs`); `Filter::from_env_or` in `crates/logweaver_marks/src/filter.rs`.
 - Tested: `crates/logweaver/tests/it/setup.rs` (finish, drop, a refused start, a failed write, `LOGWEAVER_LOG` in a child process); `crates/logweaver_tracing/tests/it/setup.rs` (`EnvFilter`, fmt and each layer form); `crates/logweaver_log/tests/it/setup.rs`. The example `crates/logweaver_tracing/examples/fmt_and_file.rs` and the README's getting started use it.
 
+### 📋 CAP-22 cut-and-keep
+- An application's run is cut into pieces of its one project, a piece per local day by default, each piece a file that decodes alone. Cut by calendar period (hour, day, week, month; local, UTC or fixed zone), bytes or age; any trigger cuts.
+- Pieces are trimmed by a keep time, total bytes or count, oldest first; the writer trims at start and after each cut. All are `Setup` settings; `CutRule` and `KeepRule` take custom policies.
+- Open: needs eventfull's project in piece files with a head trim and keyed state tracks in a run, and ww_tape_fs's labelled piece names.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring
@@ -249,7 +255,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Uploads sealed blocks as they are written, or whole pieces, and resumes where an upload stopped.
 
 ### 📋 COL-6 retention
-- One piece per period (a day by default, a setting); pieces older than a setting are deleted.
+- The collector cuts and trims each application's run by CAP-22's policies: a piece per period, a day by default; the oldest pieces trimmed by a keep time.
 
 ## QRY: queries
 
