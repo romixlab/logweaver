@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-12
+
 ### Added
 
 - README: getting started in an application; the tracing README: `EnvFilter` beside the marks' filter (CAP-21).
