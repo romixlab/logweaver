@@ -10,9 +10,6 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 
-[lib]
-name = "logweaver_view"
-
 [dependencies]
 # The run a decoder is made for: its id
 eventfull_core = { workspace = true, features = ["std"] }

@@ -6,7 +6,7 @@
 
 Typed, crash-safe logs, spans and metrics for Rust applications, stored with [ww_tape](https://github.com/vhrdtech/ww_tape) and read on one timeline by people and agents.
 
-logweaver is at its start: the hot path (`logweaver_marks`) and its logging macros exist; the store, the collector and the queries do not yet. [FEATURES.md](FEATURES.md) lists what is done and what is planned.
+logweaver is under construction. Built: the logging macros, buffers per thread, the in-process writer, the `tracing` and `log` bridges, the system sampler, the remote filter and the decoder for eventfull's timeline. Not yet: the collector, the ring and the queries.
 
 ## The idea
 
@@ -34,7 +34,7 @@ logweaver is at its start: the hot path (`logweaver_marks`) and its logging macr
 | [`logweaver_tracing`](crates/logweaver_tracing) | bridges | A tracing subscriber and layer that record the spans and events of libraries as logweaver marks |
 | [`logweaver_collector`](crates/logweaver_collector) | collect | The collector of logweaver: reads applications' rings, seals their runs, records how each process ended and samples it from outside |
 | [`logweaver_query`](crates/logweaver_query) | query | Queries over logged runs for people and agents: spans by duration, errors by kind, runs compared |
-| [`logweaver_view`](crates/logweaver_view) | view | A run's spans, messages and fields named in eventfull's timeline, from the callsite definitions the run holds |
+| [`logweaver_decoder`](crates/logweaver_decoder) | view | A run's spans, messages and fields named in eventfull's timeline, from the callsite definitions the run holds |
 | [`logweaver_compile_fail`](crates/logweaver_compile_fail) | tests | Compile-fail cases of logweaver's logging macros: the calls they refuse, with the errors they give |
 | [`logweaver_testkit`](crates/logweaver_testkit) | tests | Tests only: a fixed clock, fake sinks and run builders for logweaver's tests |
 | [`logweaver_benchmarks`](crates/logweaver_benchmarks) | benches | Benchmarks of logweaver: per-call latency on the calling thread, measured as Quill's logger benchmarks do |

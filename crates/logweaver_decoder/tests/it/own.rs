@@ -25,9 +25,9 @@ fn the_own_run_names_a_callsite_registered_after_its_decoder() {
     runs::seal(&mut writer);
 
     let mut own = Decoders::default();
-    logweaver_view::register_with_own_run(&mut own, id);
+    logweaver_decoder::register_with_own_run(&mut own, id);
     let mut from_track = Decoders::default();
-    logweaver_view::register(&mut from_track);
+    logweaver_decoder::register(&mut from_track);
     let made_early = open(&path, id);
     let (live, _) = lane(&made_early, id, &own);
     let (saved, _) = lane(&made_early, id, &from_track);

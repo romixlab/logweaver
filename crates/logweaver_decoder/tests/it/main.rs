@@ -1,4 +1,4 @@
-//! Integration tests of `logweaver_view`: runs written by the writer, their marks named by the decoder made for each.
+//! Integration tests of `logweaver_decoder`: runs written by the writer, their marks named by the decoder made for each.
 //!
 //! The callsites and their numbers belong to the process: nextest runs each test in a process of its own. The
 //! modules are `cfg(test)`, so their helpers may unwrap as the tests do.
