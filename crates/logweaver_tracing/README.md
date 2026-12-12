@@ -13,8 +13,8 @@ In every form, the marks' filter (`LOGWEAVER_LOG`, `set_filter`), the byte budge
 | Form | `fmt` prints | An `info_span!` on 1 thread, net of the clock (M1, Linux) |
 |---|---|---|
 | `MarksSubscriber` | (no `fmt`) | 41 ns |
-| `layer()` | what the run records | 92 to 101 ns; BENCH-1's limit is 100 ns |
-| `layer_own_filter()` | what its own filter selects | 138 to 143 ns; no limit |
+| `layer()` | what the run records | 86 to 98 ns; BENCH-1's limit is 100 ns |
+| `layer_own_filter()` | what its own filter selects | 130 to 143 ns; no limit |
 
 Pick `layer()` unless the console must show what the run leaves out.
 

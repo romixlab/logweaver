@@ -69,7 +69,7 @@ impl MarksLayer {
 /// The layer of the marks, whose filter is the stack's global filter: the fastest form over a Registry.
 ///
 /// Every layer of the stack sees only what the marks' filter selects: `fmt` prints the spans and events recorded,
-/// and nothing else. A span costs a Registry's span and the marks' own work: about 95 ns on 1 thread, net of the
+/// and nothing else. A span costs a Registry's span and the marks' own work: about 90 ns on 1 thread, net of the
 /// clock, against BENCH-1's limit of 100 ns.
 ///
 /// The first one made adds a hook to the marks' filter ([`logweaver_marks::on_replace`]) that rebuilds `tracing`'s

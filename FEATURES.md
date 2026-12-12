@@ -185,16 +185,25 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - `layer()` is the stack's global filter: it answers `register_callsite`, `enabled` and `max_level_hint` from the marks' filter (CORE-4), with its boosts. A span or event the filter leaves out reaches no layer, so fmt prints only what the run records.
 - `layer_own_filter()` is the opt-in form: the same layer behind `MarksFilter`, a per-layer filter, so fmt keeps its own filter. `tracing`'s per-layer filter costs each span about 40 ns more; this form has no cost limit.
 - In both forms, each filter replace (CAP-15) and each start and end of a boost (CAP-17) rebuilds `tracing`'s interest cache and level hint.
-- `tracing`'s floor, raw on 1 thread: a Registry and a no-op layer take 49 ns. With a per-layer filter: 98 ns. With a global filter instead: 50 ns. The subscriber's own work is 41 to 43 ns net.
-- On m1-omarchy, pinned to the performance cores, at a load average of 4 to 6, 9 runs of `--bench tracing_layer`:
-  - `layer()` on 1 thread: 93.5 to 100.7 ns net. Kept in 8 runs, missed once by 0.7 ns.
-  - `layer()` on 4 threads: 105 to 205 ns net. Kept in 7 runs, missed at 171 and 205 ns. In those runs the floors on 4 threads rose too: per-layer to 196 ns, global to 81 ns.
-  - `layer()` off: 1.11 to 1.71 ns. A warm frame allocates nothing.
-  - `layer_own_filter()`, from `--bench tracing_floor`: 138 to 143 ns net on 1 thread, 146 to 194 ns on 4.
-  - Before, 0.5.0: 244 ns net on 1 thread, one allocation a span. 0.6.0: 134 to 144 ns, the per-layer form only.
-- Open: BENCH-1's 100 ns on 1 thread has about 5 ns of margin and is missed now and then.
-- The layer costs the global floor (50 ns raw) and the subscriber's work (41 to 43 ns net). The Registry's span and the table add about 10 ns.
-- Open: BENCH-1's 150 ns on 4 threads holds only on a quiet host.
+- The table reads a span's home entry before it walks its probes: a lookup takes 1.0 ns instead of 2.4 ns.
+- `tracing`'s floor, raw on 1 thread: a Registry and a no-op layer take 47 to 49 ns. With a per-layer filter: 95 ns. With a global filter instead: 48 to 49 ns. The subscriber's own work is 41 to 49 ns net.
+- The layer costs the global floor, the subscriber's work, and a few ns for its table.
+- A/B on m1-omarchy, pinned to cores 2-5, 6 runs each. Before the home lookup: 91.2 to 91.4 ns net on 1 thread. After: 86.0 ns.
+- On m1-omarchy, 9 runs of `--bench tracing_layer`, each beside `--bench tracing_floor`. They ran pinned to cores 2-9 (two clusters), at a load average of 4 to 6:
+
+  | | Before the home lookup | After |
+  |---|---|---|
+  | `layer()` on 1 thread, net | 93.5 to 100.7 ns, missed once | 89.5 to 98.2 ns, kept in all 9 |
+  | `layer()` on 4 threads, net | 105 to 205 ns, missed twice | 103 to 147 ns, kept in all 9 |
+  | `layer()` off | 1.11 to 1.71 ns | 1.10 to 2.22 ns, missed once |
+  | Floors on 4 threads, raw: per-layer, global | up to 196 ns, 81 ns | 97 to 208 ns, 48 to 162 ns |
+  | `layer_own_filter()` on 1 thread, net | 138 to 143 ns | 132 to 141 ns |
+
+  - In the runs before, both span misses came with risen floors on 4 threads.
+  - After, the off miss (2.22 ns, run 2) came with floors on 1 thread at their usual 47.6 and 95.5 ns.
+  - A warm frame allocates nothing. Before, 0.5.0: 244 ns net on 1 thread, one allocation a span. 0.6.0: 134 to 144 ns, the per-layer form only.
+- Open: BENCH-1's 2 ns for a span off was missed once in 9 runs, at 2.22 ns. The off path is `tracing`'s level check alone.
+- Open: on two clusters, a run's time varies by about 10 ns with where its threads run. Pinned to one cluster it varies by 0.3 ns.
 - Where: `crates/logweaver_tracing/src/layer.rs`, `src/tracked.rs`; the floor in `crates/logweaver_benchmarks/benches/tracing_floor`.
 - Tested: `crates/logweaver_tracing/tests/it/layer.rs` (fmt and each form, the layer above and under fmt, a filter replace and a boost reaching fmt); `--bench tracing_layer` and `--bench tracing_floor`.
 
@@ -286,7 +295,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested on an M1 Max (Linux):
   - marks: a mark off and `span!` off take 0.33 ns. A span on takes 68 ns on 1 thread and 73 ns on 4; `span!` with a field on takes 81 ns. A warm frame allocates nothing.
   - `logweaver_tracing`: `info_span!` off takes 1.12 ns. On, it takes 99 ns on 1 thread and 99 to 101 ns on 4; a clock read there is 19.5 ns.
-  - `logweaver_tracing`'s `layer()`, pinned to the performance cores: `info_span!` off takes 1.11 to 1.71 ns. On, 93.5 to 100.7 ns net on 1 thread, missed once in 9 runs. On 4 threads 105 to 205 ns, missed twice. A warm frame allocates nothing (CAP-19).
+  - `logweaver_tracing`'s `layer()`, pinned to the performance cores, 9 runs: `info_span!` off takes 1.10 to 2.22 ns, missed once. On, 89.5 to 98.2 ns net on 1 thread and 103 to 147 ns on 4. A warm frame allocates nothing (CAP-19).
   - with the filter (CORE-4), on the performance cores: a mark off takes 0.33 ns, `info_span!` on 98 to 99 ns.
   - the writer: a record of spans 3 deep into a run in memory takes 68 ns on the drain's thread. It holds 7.2 bytes, sealed.
   - `info!` with Quill's message: off 0.33 ns; on 56 ns on 1 thread and 56 ns on 4 (p99.9 up to 259 ns).

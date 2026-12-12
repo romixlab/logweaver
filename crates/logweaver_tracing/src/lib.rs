@@ -72,7 +72,7 @@
 //!
 //! | Form | Filter | `fmt` prints | A span on 1 thread |
 //! |---|---|---|---|
-//! | [`layer`] | the marks' filter is the stack's global filter | what the marks record | about 95 ns net of the clock; BENCH-1's limit is 100 ns |
+//! | [`layer`] | the marks' filter is the stack's global filter | what the marks record | about 90 ns net of the clock; BENCH-1's limit is 100 ns |
 //! | [`layer_own_filter`] | the marks' filter is the layer's own ([`MarksFilter`]) | what its own filter selects | about 40 ns more, no limit |
 //!
 //! Pick [`layer`] unless the console must show what the run leaves out. `tracing`'s per-layer filters cost each

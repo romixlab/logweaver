@@ -9,7 +9,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 ### Changed
 
 - Breaking: `logweaver_tracing::layer()` is the stack's global filter; fmt prints only what it records (CAP-19).
-- The tracing layer's span: 144 to 92-101 ns net on 1 thread (CAP-19).
+- The tracing layer's span: 144 to 90-98 ns net on 1 thread (CAP-19).
 
 ### Added
 
