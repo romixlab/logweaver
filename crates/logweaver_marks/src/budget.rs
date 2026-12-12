@@ -5,7 +5,6 @@
 //! under its own buffer's lock, so a record under budget costs a comparison and a subtraction.
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use exact_units::{Bytes, Count, Millis, Nanos, units};
@@ -30,9 +29,9 @@ const GRANT_MAX: u32 = 4096;
 /// A budget's share a thread takes at once, below [`GRANT_MAX`].
 const GRANT_SHARE: u32 = 16;
 
-/// [`BUDGET_INTERVAL`] in ns, not 0.
-const INTERVAL: NonZeroU64 =
-    NonZeroU64::new(BUDGET_INTERVAL.get().saturating_mul(1_000_000)).expect("an interval is not empty");
+/// [`BUDGET_INTERVAL`] in ns.
+const INTERVAL: Nanos<u64> = Nanos::new(BUDGET_INTERVAL.get().saturating_mul(1_000_000));
+const _: () = assert!(INTERVAL.get() != 0, "an interval is not empty: `nth` divides by it");
 
 /// [`target_budget`] while none is set.
 const NO_BUDGET: u64 = u64::MAX;
@@ -171,7 +170,7 @@ impl Credits {
         };
         if at >= credit.until {
             let nth = nth(at);
-            credit.until = Nanos::new(nth.saturating_add(1).saturating_mul(INTERVAL.get()));
+            credit.until = INTERVAL.saturating_mul(nth.saturating_add(1));
             credit.left = 0;
             credit.spent = false;
         }
@@ -207,9 +206,12 @@ impl Credits {
 }
 
 /// The number of the interval that `at` falls in, from 0 at the marks' epoch.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "INTERVAL is not 0, asserted at compile time, and a quotient of u64s does not overflow"
+)]
 fn nth(at: Nanos<u64>) -> u64 {
-    // spirit-level: allow(exact-units-in-bodies) whole intervals in a time: a count, which has no unit to keep
-    at.get() / INTERVAL
+    (at / INTERVAL).get()
 }
 
 /// A grant of at least `len` bytes of slot `slot`'s budget in the interval numbered `nth`; `None` when fewer are left.
@@ -278,13 +280,10 @@ mod tests {
             credits.spend(3, 100, Nanos::new(5)),
             "another target has a budget of its own"
         );
-        assert!(
-            credits.spend(2, 100, Nanos::new(INTERVAL.get())),
-            "the next interval starts afresh"
-        );
+        assert!(credits.spend(2, 100, INTERVAL), "the next interval starts afresh");
         set_target_budget(None);
         assert!(
-            (0..100).all(|_| credits.spend(4, 100, Nanos::new(INTERVAL.get()))),
+            (0..100).all(|_| credits.spend(4, 100, INTERVAL)),
             "no budget, nothing dropped"
         );
         assert_eq!(target_budget(), None);

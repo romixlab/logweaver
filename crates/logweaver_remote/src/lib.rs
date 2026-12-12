@@ -83,13 +83,13 @@ fn start_boost(directives: &str, span: &str, lasting: Millis<u32>) -> Result<Boo
 
 /// `boost` as [`LogFilter::boosts`] shows it at `now`, a time of the marks' clock.
 fn boost_shown(boost: &ActiveBoost, now: Nanos<u64>) -> Result<BoostShownOwned, wire_weaver::shrink_wrap::Error> {
-    let millis = |ns: u64| Nanos::new(ns).to_saturating::<Milli, u32>(Rounding::Truncate);
+    let millis = |span: Nanos<u64>| span.to_saturating::<Milli, u32>(Rounding::Truncate);
     Ok(BoostShownOwned {
         boost: Seq::new(boost.id.get()),
         directives: MaxLen::new(boost.filter.to_string())?,
         span: MaxLen::new(boost.span.as_deref().unwrap_or_default().to_owned())?,
-        lasting: millis(boost.until.get().saturating_sub(boost.since.get())),
-        left: millis(boost.until.get().saturating_sub(now.get())),
+        lasting: millis(boost.until.saturating_sub(boost.since)),
+        left: millis(boost.until.saturating_sub(now)),
     })
 }
 
