@@ -84,14 +84,11 @@ mod values;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use exact_units::{Bytes, Count, units};
+use exact_units::{Count, units};
 
 pub use layer::{Marks, MarksFilter, MarksLayer, layer};
-pub use logweaver_marks::Level;
+pub use logweaver_marks::{Level, TEXT_MAX};
 pub use subscriber::MarksSubscriber;
-
-/// Bytes of one `Debug` or `Display` value's text at most; past it, the text is cut and counted.
-pub const TEXT_MAX: Bytes<u8> = Bytes::new(120);
 
 /// Spans open at once at most; a span made past it is not recorded and counted ([`Counts::spans_lost`]).
 pub const SPANS_OPEN_MAX: usize = 1 << 20;

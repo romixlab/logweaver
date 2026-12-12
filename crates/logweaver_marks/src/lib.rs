@@ -150,6 +150,7 @@ mod gauge;
 mod macros;
 mod mark;
 mod record;
+mod text;
 mod thread;
 
 use exact_units::{Bytes, Millis};
@@ -177,6 +178,7 @@ pub use mark::{
     suppress,
 };
 pub use record::{Args, Mark, Records};
+pub use text::{TEXT_MAX, Text};
 pub use thread::{ThreadId, ThreadInfo, set_thread_buffer, thread_buffer};
 
 /// The proc macros the logging macros expand through; not an API of its own.

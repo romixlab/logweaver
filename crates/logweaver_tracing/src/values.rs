@@ -1,11 +1,11 @@
 //! Field values of `tracing`: onto a mark directly for an event, kept with the span until it is entered for a span.
 
-use std::fmt::{self, Write as _};
+use std::fmt;
 
-use logweaver_marks::{ARGS_MAX, FIELDS_MAX, Marker};
+use logweaver_marks::{ARGS_MAX, FIELDS_MAX, Marker, Text};
 use tracing_core::field::{Field, Visit};
 
-use crate::{TEXT_MAX, count_text_cut};
+use crate::count_text_cut;
 
 /// Where field values go: a mark, or a span's kept values.
 pub(crate) trait Put {
@@ -77,62 +77,11 @@ impl<P: Put + ?Sized> Visit for Visitor<'_, P> {
     }
 
     fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        let mut text = Text::new();
-        // A full buffer stops the formatting with an error; what fits is kept.
-        let _cut = write!(text, "{value:?}");
-        if text.cut {
+        let text = Text::format(format_args!("{value:?}"));
+        if text.is_cut() {
             count_text_cut();
         }
         self.0.str(mark_field(field), text.as_str());
-    }
-}
-
-/// [`TEXT_MAX`] in bytes of memory.
-#[expect(
-    clippy::as_conversions,
-    reason = "a u8 widens to usize, and `usize::from` is not const"
-)]
-const TEXT_LEN: usize = TEXT_MAX.get() as usize;
-
-/// A formatted value on the stack, cut at [`TEXT_MAX`] bytes on a character boundary.
-struct Text {
-    buf: [u8; TEXT_LEN],
-    len: usize,
-    cut: bool,
-}
-
-impl Text {
-    const fn new() -> Self {
-        Self {
-            buf: [0; TEXT_LEN],
-            len: 0,
-            cut: false,
-        }
-    }
-
-    fn as_str(&self) -> &str {
-        let written = self.buf.get(..self.len).unwrap_or_default();
-        // Only whole characters are copied in.
-        str::from_utf8(written).unwrap_or_default()
-    }
-}
-
-impl fmt::Write for Text {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        let room = TEXT_LEN.saturating_sub(self.len);
-        let fits = s.floor_char_boundary(room.min(s.len()));
-        let (head, rest) = s.split_at(fits);
-        let end = self.len.saturating_add(head.len());
-        if let Some(slot) = self.buf.get_mut(self.len..end) {
-            slot.copy_from_slice(head.as_bytes());
-            self.len = end;
-        }
-        if rest.is_empty() {
-            Ok(())
-        } else {
-            self.cut = true;
-            Err(fmt::Error)
-        }
     }
 }
 
