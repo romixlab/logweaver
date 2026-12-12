@@ -3,7 +3,7 @@
 use eventfull_store::PROJECT_CUT_BYTES_DEFAULT;
 use exact_units::{Bytes, Secs};
 
-use super::{Now, Period, Piece, Zone, host_elapsed_ns, secs_ns, wall_elapsed_ns};
+use super::{Label, Now, Period, Piece, Zone, host_elapsed_ns, secs_ns, wall_elapsed_ns};
 
 /// [`Cut::period`] unless the application sets one: a day of the machine's zone.
 pub const CUT_PERIOD_DEFAULT: Option<Period> = Some(Period::Day(Zone::Local));
@@ -18,6 +18,12 @@ pub const CUT_AGE_MAX_DEFAULT: Option<Secs<u64>> = None;
 pub trait CutRule: Send {
     /// Whether `piece`, the one being written, is closed at `now`.
     fn due(&self, piece: &Piece, now: &Now) -> bool;
+
+    /// The label of the piece a cut at `now` begins, which its file is named with; `None` keeps the label in force.
+    fn label(&self, now: &Now) -> Option<Label> {
+        let _ = now;
+        None
+    }
 }
 
 /// Cut at a calendar period's boundary, at a size or at an age: any trigger set cuts.
@@ -70,5 +76,10 @@ impl CutRule for Cut {
             age_ns >= secs_ns(max)
         });
         by_period || by_bytes || by_age
+    }
+
+    /// The label of the period `now` lies in, when a period is set.
+    fn label(&self, now: &Now) -> Option<Label> {
+        self.period.map(|period| period.label(now.wall, &now.zone))
     }
 }

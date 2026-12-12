@@ -1,24 +1,32 @@
 //! One call that starts logging into a run, and the guard that ends it.
 //!
 //! [`setup!`](crate::setup) names the application from its own Cargo package and gives a [`Setup`] with defaults;
-//! [`Setup::start`] opens the run, puts the filter in force and starts the drain thread. The [`Logging`] guard it
-//! returns ends both: [`Logging::finish`] returns what went wrong, a drop keeps it ([`take_drop_failure`]).
+//! [`Setup::start`] opens the application's project, begins a run in it, puts the filter in force and starts the
+//! drain thread. The [`Logging`] guard it returns ends both: [`Logging::finish`] returns what went wrong, a drop keeps
+//! it ([`take_drop_failure`]).
 
 mod error;
+mod instance;
 mod logging;
 mod producer;
 
-use std::path::PathBuf;
+use std::num::NonZeroU16;
+use std::path::{Path, PathBuf};
 
-use eventfull_core::{Actor, ActorId};
-use eventfull_store::{ProjectOptions, RunFile, RunOptions};
+use eventfull_core::{Actor, ActorId, RunRecordOwned};
+use eventfull_store::{ProjectLayout, ProjectOptions, RunFile, RunOptions, StoreError};
 use exact_units::Millis;
+use logweaver_core::Instance;
 use logweaver_marks::{Draining, Filter};
+use shrink_wrap::prelude::*;
+use ww_tape::CutPolicy;
 
+use crate::files::{Cut, CutRule, Keep, KeepRule, NowSource};
 use crate::sample::Probe;
-use crate::{Settings, Writer};
+use crate::{Cutting, Settings, Writer};
 
 pub use error::{FinishError, StartError};
+pub use instance::{INSTANCE_ID_BYTES_MAX, INSTANCES_MAX_DEFAULT};
 pub use logging::{Logging, drop_failures, take_drop_failure};
 pub use producer::Producer;
 
@@ -42,12 +50,12 @@ macro_rules! producer {
     };
 }
 
-/// A [`Setup`] of a run in a new project file at `path`, by the calling crate's [`producer!`], with the defaults.
+/// A [`Setup`] of a run in the project at `path`, by the calling crate's [`producer!`], with the defaults.
 ///
 /// ```no_run
 /// use logweaver_marks::{Filter, Level};
 ///
-/// let logging = logweaver::setup!("app.wwt")
+/// let logging = logweaver::setup!("logs/app")
 ///     .default_filter(Filter::up_to(Level::Info))
 ///     .start()?;
 /// logweaver_marks::info!("started");
@@ -61,10 +69,10 @@ macro_rules! setup {
     };
 }
 
-/// Starts logging into a new project file at `path` with the defaults: [`setup!`]`(path).start()`.
+/// Starts logging into the project at `path` with the defaults: [`setup!`]`(path).start()`.
 ///
 /// ```no_run
-/// let _logging = logweaver::start!("app.wwt")?;
+/// let _logging = logweaver::start!("logs/app")?;
 /// logweaver_marks::info!("started");
 /// # Ok::<(), logweaver::StartError>(())
 /// ```
@@ -74,6 +82,9 @@ macro_rules! start {
         $crate::setup!($path).start()
     };
 }
+
+/// Bytes of an [`Instance`]'s fixed fields, past its id.
+const INSTANCE_BYTES_FIXED: usize = 16;
 
 /// How often the drain thread hands the threads' buffers to the writer, unless [`Setup::drain_every`] says otherwise.
 pub const DRAIN_EVERY_DEFAULT: Millis<u64> = Millis::new(10);
@@ -87,7 +98,15 @@ enum FilterFrom {
     Given(Filter),
 }
 
-/// What [`Setup::start`] opens and starts: a run in a project file, the filter, the writer and its drain thread.
+/// What [`Setup::start`] opens and starts: a run in the application's project, the filter, the writer and its drain
+/// thread.
+///
+/// The project is a folder of piece files, one piece per day by default: `logs/app/00000003-2026-12-12.wwt`. A start
+/// opens the project when it exists, else creates it, and begins a new run in it, so the runs of one application
+/// follow each other in one project. One process writes a project at a time: a start takes the first project no other
+/// process holds, `logs/app`, then `logs/app_1`, `logs/app_2` and on; with an instance id
+/// ([`Self::instance`]), `logs/app-id`, then `logs/app-id_1` and on. The run records which ([`Instance`]), and
+/// [`Logging::path`] names the project taken.
 ///
 /// [`Setup::new`] fills in the defaults; each method replaces one.
 ///
@@ -96,14 +115,20 @@ enum FilterFrom {
 /// | filter | [`Filter::from_env`]: `LOGWEAVER_LOG`'s directives, nothing selected when it is not set |
 /// | drain period | [`DRAIN_EVERY_DEFAULT`], 10 ms |
 /// | writer | [`Settings::default`], no probe sampled |
-/// | project | actor 0, the machine's host name, wall times as read |
-/// | run | [`RunOptions::live`], with [`crate::run_options`] on top |
+/// | cut | [`Cut::default`]: at the machine's midnight and at 64 MiB |
+/// | keep | [`Keep::default`]: every piece |
+/// | instances | none named, [`INSTANCES_MAX_DEFAULT`] projects tried |
+/// | project | piece files, actor 0, the machine's host name, wall times as read |
+/// | run | [`RunOptions::live`] with no cut of its own, and [`crate::run_options`] on top |
 pub struct Setup {
     path: PathBuf,
     producer: Producer,
     filter: FilterFrom,
     drain_every: Millis<u64>,
     settings: Settings,
+    cutting: Cutting,
+    instance: Option<String>,
+    instances_max: NonZeroU16,
     project: ProjectOptions,
     run: RunOptions,
     probe: Option<Box<dyn Probe>>,
@@ -117,32 +142,87 @@ impl std::fmt::Debug for Setup {
             .field("filter", &self.filter)
             .field("drain_every", &self.drain_every)
             .field("settings", &self.settings)
+            .field("instance", &self.instance)
+            .field("instances_max", &self.instances_max)
             .field("sampled", &self.probe.is_some())
             .finish_non_exhaustive()
     }
 }
 
 impl Setup {
-    /// A setup of a run by `producer` in a new project file at `path`, with the defaults.
+    /// A setup of a run by `producer` in the project at `path`, a folder, with the defaults.
     ///
     /// [`setup!`](crate::setup) makes the producer from the caller's Cargo package.
     pub fn new(path: impl Into<PathBuf>, producer: Producer) -> Self {
+        let mut project = ProjectOptions::new(
+            Actor {
+                id: ActorId(0),
+                session: 0,
+            },
+            machine(),
+        );
+        project.layout = ProjectLayout::Pieces;
+        let mut run = RunOptions::live();
+        // the writer cuts by its Cut, which labels each piece and trims after it
+        run.cut = CutPolicy::default();
         Self {
             path: path.into(),
             producer,
             filter: FilterFrom::Env(Filter::OFF),
             drain_every: DRAIN_EVERY_DEFAULT,
             settings: Settings::default(),
-            project: ProjectOptions::new(
-                Actor {
-                    id: ActorId(0),
-                    session: 0,
-                },
-                machine(),
-            ),
-            run: RunOptions::live(),
+            cutting: Cutting::default(),
+            instance: None,
+            instances_max: INSTANCES_MAX_DEFAULT,
+            project,
+            run,
             probe: None,
         }
+    }
+
+    /// Writes instance `id`'s own project, `path-id`, so a restart of the instance continues it. When another
+    /// process holds it, the start takes `path-id_1`, `path-id_2` and on, and the run records it.
+    ///
+    /// `id` holds ASCII letters, digits, `.`, `_` and `-`, at most [`INSTANCE_ID_BYTES_MAX`] bytes; another is
+    /// refused at the start ([`StartError::Instance`]).
+    pub fn instance(mut self, id: impl Into<String>) -> Self {
+        self.instance = Some(id.into());
+        self
+    }
+
+    /// Tries at most `max` projects at the start, the first included; when other processes hold them all, the start
+    /// is refused ([`StartError::Held`]).
+    pub fn instances_max(mut self, max: NonZeroU16) -> Self {
+        self.instances_max = max;
+        self
+    }
+
+    /// Cuts the project into a new piece as `cut` says.
+    pub fn cut(self, cut: Cut) -> Self {
+        self.cut_rule(cut)
+    }
+
+    /// Keeps the pieces `keep` keeps: the writer trims the oldest others at its start and after each cut.
+    pub fn keep(self, keep: Keep) -> Self {
+        self.keep_rule(keep)
+    }
+
+    /// Cuts the project into a new piece as the application's own rule says.
+    pub fn cut_rule(mut self, rule: impl CutRule + 'static) -> Self {
+        self.cutting = self.cutting.cut(rule);
+        self
+    }
+
+    /// Keeps the pieces the application's own rule keeps.
+    pub fn keep_rule(mut self, rule: impl KeepRule + 'static) -> Self {
+        self.cutting = self.cutting.keep(rule);
+        self
+    }
+
+    /// Decides the cuts and trims by the time `now` gives, in place of the system's: a test's clock.
+    pub fn now(mut self, now: impl NowSource + 'static) -> Self {
+        self.cutting = self.cutting.now(now);
+        self
     }
 
     /// Puts `filter` in force at the start, whatever `LOGWEAVER_LOG` says.
@@ -170,9 +250,13 @@ impl Setup {
         self
     }
 
-    /// The options the project file is created with.
+    /// The options the project is opened or created with. Its layout stays piece files, its first piece is named by
+    /// the cut rule's label, and a clock given to [`Self::now`] dates its entries.
     pub fn project_options(mut self, options: ProjectOptions) -> Self {
-        self.project = options;
+        self.project = ProjectOptions {
+            layout: ProjectLayout::Pieces,
+            ..options
+        };
         self
     }
 
@@ -188,39 +272,90 @@ impl Setup {
         self
     }
 
-    /// Creates the project file, begins the run in it, puts the filter in force and starts the drain thread.
+    /// Opens the application's project, or creates it, begins a run in it, puts the filter in force and starts the
+    /// drain thread; the writer trims the oldest pieces the keep rule lets go.
     ///
     /// The marks are the process's: one guard at a time. A start while another guard lives is refused.
     ///
     /// # Errors
     ///
-    /// When a guard lives already, the filter or the producer's version does not parse, the project file exists or
-    /// cannot be written, the writer cannot begin, or the thread cannot be started. Nothing is left running then,
-    /// and the filter in force before stays.
+    /// When a guard lives already, the filter, the producer's version or the instance id does not parse, other
+    /// processes hold every project tried, a project cannot be opened or written, the writer cannot begin, or the
+    /// thread cannot be started. Nothing is left running then, and the filter in force before stays.
     pub fn start(self) -> Result<Logging, StartError> {
         let claim = logging::Claim::take()?;
         let filter = match self.filter {
             FilterFrom::Env(default) => Filter::from_env_or(default)?,
             FilterFrom::Given(filter) => filter,
         };
-        let record = self.producer.record()?;
+        let id = self.instance.as_deref();
+        if let Some(id) = id {
+            instance::check_id(id)?;
+        }
+        let mut record = self.producer.record()?;
         let options = crate::run_options(self.run);
-        let run = RunFile::create(&self.path, self.project, &record, options)?;
+        let mut project = self.project.clone();
+        project.label = self.cutting.label_now();
+        if let Some(wall) = self.cutting.wall_clock() {
+            project.wall = wall;
+        }
+        let mut taken = None;
+        for (fallback, path) in instance::candidates(&self.path, id, self.instances_max) {
+            record.application = Some(instance_item(Instance { id, fallback })?);
+            match open_run(&path, project.clone(), &record, options.clone()) {
+                Ok(run) => {
+                    taken = Some(run);
+                    break;
+                }
+                Err(e) if instance::held(&e) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        let Some(run) = taken else {
+            return Err(StartError::Held {
+                tried: self.instances_max,
+            });
+        };
         let path = run.path().map(PathBuf::from);
-        let mut writer = Writer::new(run, self.settings)?;
+        let mut writer = Writer::new(run, self.settings)?.cutting(self.cutting)?;
         if let Some(probe) = self.probe {
             writer = writer.sample(probe)?;
         }
+        let trimmer = writer.trimmer();
         let before = logweaver_marks::filter();
         logweaver_marks::set_filter(filter);
         match Draining::start(writer, self.drain_every) {
-            Ok(draining) => Ok(Logging::new(draining, path, claim)),
+            Ok(draining) => Ok(Logging::new(draining, (path, trimmer), claim)),
             Err(e) => {
                 logweaver_marks::set_filter(before);
                 Err(StartError::Drain(e))
             }
         }
     }
+}
+
+/// Opens the project at `path`, or creates it, and begins the run of `record` in it.
+fn open_run(
+    path: &Path,
+    project: ProjectOptions,
+    record: &RunRecordOwned,
+    options: RunOptions,
+) -> Result<RunFile, StoreError> {
+    RunFile::open(path, project, record, options)
+}
+
+/// `instance` as the run record's application item.
+fn instance_item(instance: Instance<'_>) -> Result<ww_tape::TypedItemOwned, StartError> {
+    let size = instance.id.map_or(0, str::len).saturating_add(INSTANCE_BYTES_FIXED);
+    let mut buf = vec![0; size];
+    let value = instance
+        .to_ww_bytes(&mut buf)
+        .map_err(|e| StartError::Write(e.into()))?
+        .to_vec();
+    Ok(ww_tape::TypedItemOwned {
+        ty: crate::tracks::core_type("Instance"),
+        value,
+    })
 }
 
 /// The machine's host name, for the project's open entry; `-` where it cannot be read.

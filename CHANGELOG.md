@@ -6,6 +6,16 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+- `Setup::cut`, `keep`, `cut_rule`, `keep_rule`: the writer cuts pieces by period and trims the oldest (CAP-22).
+- `Logging::trim`, `trim_failures`: trims on request; a failed delete is counted and retried, never failing logging (CAP-22).
+- `Setup::instance` and `instances_max`: a held project sends a start to the next, numbered `_1`, `_2` (CAP-22).
+- `logweaver_core::Instance` on wire line w1.2: the run's instance id and the projects passed over (CAP-22).
+
+### Changed
+- `Setup::start` opens the app's project, a folder of piece files, and begins a new run in it (CAP-22).
+- A second process no longer fails to start: it takes the next free project (CAP-22).
+
 ## [0.8.0] - 2026-12-13
 
 ### Added

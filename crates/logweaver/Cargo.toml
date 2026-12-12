@@ -30,6 +30,8 @@ logweaver_marks = { workspace = true }
 shrink_wrap = { workspace = true, features = ["std"] }
 # Track definitions: kinds, items, dimensions and keys
 ww_tape = { workspace = true, features = ["std"] }
+# The lock error of a project another process holds: a start takes the next free project (CAP-22)
+ww_tape_fs = { workspace = true }
 # The producer's version in the run's record (CAP-21)
 ww_version = { workspace = true, features = ["std"] }
 

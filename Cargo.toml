@@ -44,6 +44,8 @@ eventfull_core = { git = "https://github.com/vhrdtech/eventfull", default-featur
 eventfull_store = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
 eventfull_time = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
 ww_tape = { git = "https://github.com/vhrdtech/ww_tape", default-features = false }
+# A project file held by another writer (ww_tape_fs::FsError::Locked): a start takes the next instance's project (CAP-22)
+ww_tape_fs = { git = "https://github.com/vhrdtech/ww_tape", default-features = false }
 # logweaver_decoder: the decoders of eventfull's timeline lanes, made per run (TL-90); no egui
 eventfull_view = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
 # The host's monotonic clock read without std's opaque Instant (clock_gettime), the process's CPU ticks and page size

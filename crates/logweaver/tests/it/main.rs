@@ -12,6 +12,8 @@ mod contract;
 #[cfg(test)]
 mod crash;
 #[cfg(test)]
+mod cut;
+#[cfg(test)]
 mod files;
 #[cfg(test)]
 mod filters;
@@ -19,6 +21,8 @@ mod filters;
 mod losses;
 #[cfg(test)]
 mod pieces;
+#[cfg(test)]
+mod project;
 #[cfg(test)]
 mod sample;
 #[cfg(test)]

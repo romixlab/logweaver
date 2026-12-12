@@ -1,7 +1,10 @@
 //! Runs to write into and their reading.
 
+use std::sync::{Arc, Mutex};
+
 use eventfull_core::TrackId;
 use eventfull_store::{ChainReader, EventItem, MemoryBound, MemoryChain, ReadMode, RunOptions};
+use logweaver::files::{Now, NowSource, Tick, TimeZone, Timestamp};
 use logweaver::{Settings, Writer};
 use logweaver_core::{CallsiteDefOwned, LossOwned, MarkItemOwned};
 use logweaver_testkit::file::FileRun;
@@ -129,4 +132,40 @@ pub fn read_file(path: &std::path::Path) -> (FileRun, Vec<String>) {
         .map(|id| defs.iter().find(|d| d.id == id).unwrap().name.clone())
         .collect();
     (run, marks)
+}
+
+/// A clock a test sets: the time every decision of the writer is made at, and the wall time of its entries.
+#[derive(Clone, Debug)]
+pub struct TestNow(Arc<Mutex<Now>>);
+
+impl TestNow {
+    pub fn at(wall: &str) -> Self {
+        Self(Arc::new(Mutex::new(now(wall, 0))))
+    }
+
+    /// Moves the clock to `wall`, the host clock `host_s` seconds after boot.
+    pub fn set(&self, wall: &str, host_s: i64) {
+        *self.0.lock().unwrap() = now(wall, host_s);
+    }
+}
+
+impl eventfull_store::WallSource for TestNow {
+    fn now(&self) -> eventfull_time::Tick {
+        let ns = NowSource::now(self).wall.as_nanosecond();
+        eventfull_time::Tick(i64::try_from(ns).unwrap())
+    }
+}
+
+impl NowSource for TestNow {
+    fn now(&self) -> Now {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+pub fn now(wall: &str, host_s: i64) -> Now {
+    Now {
+        wall: wall.parse::<Timestamp>().unwrap(),
+        host: Tick(host_s.saturating_mul(1_000_000_000)),
+        zone: TimeZone::UTC,
+    }
 }

@@ -25,6 +25,7 @@
 
 mod args;
 mod callsite;
+mod instance;
 mod item;
 mod level;
 mod message;
@@ -34,6 +35,9 @@ pub use args::{Arg, Args, ArgsError, Value, ValueKind};
 pub use callsite::{ArgKind, CallsiteDef, CallsiteId, FIELDS_MAX, FieldDef, MarkKind};
 #[cfg(feature = "std")]
 pub use callsite::{CallsiteDefOwned, FieldDefOwned};
+pub use instance::Instance;
+#[cfg(feature = "std")]
+pub use instance::InstanceOwned;
 pub use item::{BoostChange, BoostEnd, FilterChange, FilterOrigin, Loss, MarkItem};
 #[cfg(feature = "std")]
 pub use item::{BoostChangeOwned, FilterChangeOwned, LossOwned, MarkItemOwned};

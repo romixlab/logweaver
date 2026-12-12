@@ -1,0 +1,348 @@
+//! The writer's cuts of its project into pieces and its trims of the oldest (CAP-22).
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+
+use eventfull_store::{PieceListed, ProjectFile, StoreError, WallClock, WallSource};
+use exact_units::{Bytes, Count, Seq, units};
+use jiff::Timestamp;
+
+use crate::WriteError;
+/// A piece's number in its project: its place in the chain of pieces.
+type PieceSeq = Seq<units::Segment, u64>;
+
+/// The host clock at the start and at the close of the pieces a writer began or closed, by eventfull's piece number.
+type Hosts = BTreeMap<u64, (Option<Tick>, Option<Tick>)>;
+
+use crate::files::{Cut, CutRule, Keep, KeepRule, Now, NowSource, Piece, SystemNow, Tick, pieces_to_trim};
+
+/// When the writer cuts its project into a new piece, which of the oldest pieces it trims, and the time it decides by.
+///
+/// [`Cutting::default`] cuts at the machine's midnight and at 64 MiB, keeps every piece, and reads the system's time.
+pub struct Cutting {
+    cut: Box<dyn CutRule>,
+    keep: Box<dyn KeepRule>,
+    /// The time decided by and stamped on the project's entries; `None` for the system's.
+    now: Option<Arc<dyn NowSource>>,
+}
+
+impl std::fmt::Debug for Cutting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cutting").finish_non_exhaustive()
+    }
+}
+
+impl Default for Cutting {
+    fn default() -> Self {
+        Self::new(Cut::default(), Keep::default())
+    }
+}
+
+impl Cutting {
+    /// Cuts as `cut` says and keeps what `keep` keeps, by the system's time.
+    pub fn new(cut: impl CutRule + 'static, keep: impl KeepRule + 'static) -> Self {
+        Self {
+            cut: Box::new(cut),
+            keep: Box::new(keep),
+            now: None,
+        }
+    }
+
+    /// Cuts as `cut` says.
+    pub fn cut(mut self, cut: impl CutRule + 'static) -> Self {
+        self.cut = Box::new(cut);
+        self
+    }
+
+    /// Keeps what `keep` keeps.
+    pub fn keep(mut self, keep: impl KeepRule + 'static) -> Self {
+        self.keep = Box::new(keep);
+        self
+    }
+
+    /// Decides by the time `now` gives, a test's clock; the project's entries take their wall time from it too.
+    pub fn now(mut self, now: impl NowSource + 'static) -> Self {
+        self.now = Some(Arc::new(now));
+        self
+    }
+
+    /// The time now, by the source given or the system's.
+    pub(crate) fn read_now(&self) -> Now {
+        self.now.as_ref().map_or_else(|| SystemNow.now(), |source| source.now())
+    }
+
+    /// The label the cut rule gives the period of now: a new project's first piece is named with it.
+    pub(crate) fn label_now(&self) -> Option<String> {
+        self.cut.label(&self.read_now()).map(|label| label.to_string())
+    }
+
+    /// The wall clock of the project's entries: the source given, else `None` for the project's own.
+    pub(crate) fn wall_clock(&self) -> Option<WallClock> {
+        let source = Arc::clone(self.now.as_ref()?);
+        Some(WallClock::Source(Arc::new(WallOf(source))))
+    }
+}
+
+/// A [`NowSource`] as the wall clock of a project's entries, so a piece's cut is dated by the time it was decided at.
+struct WallOf(Arc<dyn NowSource>);
+
+impl std::fmt::Debug for WallOf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WallOf").finish_non_exhaustive()
+    }
+}
+
+impl WallSource for WallOf {
+    fn now(&self) -> Tick {
+        let ns = self.0.now().wall.as_nanosecond();
+        Tick(i64::try_from(ns).unwrap_or(if ns < 0 { i64::MIN } else { i64::MAX }))
+    }
+}
+
+/// A trim asked for from another thread, and where its answer goes.
+type TrimAsked = mpsc::SyncSender<Result<usize, StoreError>>;
+
+/// What the writer's trims met, shared with the handles of the writer ([`Trimmer`]).
+#[derive(Debug, Default)]
+struct Trims {
+    failures: AtomicU64,
+    first: Mutex<Option<StoreError>>,
+}
+
+impl Trims {
+    /// A trim failed: counted, and `error` kept when it is the first kept.
+    fn failed(&self, error: Option<StoreError>) {
+        self.failures.fetch_add(1, Ordering::Relaxed);
+        if let Some(e) = error {
+            self.first
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get_or_insert(e);
+        }
+    }
+}
+
+/// A handle to the writer's trims from another thread: a trim on request, and the failures of the trims so far.
+#[derive(Clone, Debug)]
+pub struct Trimmer {
+    asks: mpsc::Sender<TrimAsked>,
+    trims: Arc<Trims>,
+}
+
+/// Why [`Trimmer::trim`] trimmed nothing.
+#[derive(Debug)]
+pub enum TrimError {
+    /// The writer is not drained any more: it was finished, or its drain thread stopped.
+    Stopped,
+    /// The store refused the trim or failed in it. It is counted in [`Trimmer::failures`] too, and the pieces it
+    /// left are tried again at the next trim.
+    Store(StoreError),
+}
+
+impl std::fmt::Display for TrimError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Stopped => f.write_str("the writer is not drained any more"),
+            Self::Store(_) => f.write_str("the trim of the project's oldest pieces failed"),
+        }
+    }
+}
+
+impl std::error::Error for TrimError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Stopped => None,
+            Self::Store(e) => Some(e),
+        }
+    }
+}
+
+impl Trimmer {
+    /// Trims now, at the writer's next drain, and waits for it: how many pieces went.
+    ///
+    /// Blocks until the writer's next drain; call it from a thread other than the one that drains the writer.
+    ///
+    /// # Errors
+    ///
+    /// When the writer is not drained any more, or the store failed in the trim.
+    pub fn trim(&self) -> Result<usize, TrimError> {
+        let (answer, answered) = mpsc::sync_channel(1);
+        self.asks.send(answer).map_err(|_gone| TrimError::Stopped)?;
+        answered
+            .recv()
+            .map_err(|_gone| TrimError::Stopped)?
+            .map_err(TrimError::Store)
+    }
+
+    /// Trims that failed since the writer began, its own and those asked for; the pieces each left are tried again
+    /// at the next trim.
+    pub fn failures(&self) -> Count<units::Event, u64> {
+        Count::new(self.trims.failures.load(Ordering::Relaxed))
+    }
+
+    /// Takes the first error of the writer's own trims, at its start and after its cuts, if any not taken yet. A trim
+    /// asked for ([`Self::trim`]) returns its error instead.
+    pub fn take_failure(&self) -> Option<StoreError> {
+        self.trims.first.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+/// The piece being written, as the cut rule sees it.
+#[derive(Debug)]
+struct Current {
+    seq: PieceSeq,
+    path: PathBuf,
+    piece: Piece,
+}
+
+/// The writer's state of its cuts: the rules, the piece being written, the host clock at the cuts it made.
+pub(crate) struct Cuts {
+    rules: Cutting,
+    current: Current,
+    /// The host clock at the start and at the close of each piece this writer began or closed, by seq.
+    hosts: Hosts,
+    trims: Arc<Trims>,
+    asks: mpsc::Receiver<TrimAsked>,
+    asked: mpsc::Sender<TrimAsked>,
+}
+
+impl Cuts {
+    /// The cuts of `project` by `rules`, the piece being written read from its list.
+    pub(crate) fn new(rules: Cutting, project: &ProjectFile) -> Result<Self, WriteError> {
+        let now = rules.read_now();
+        let listed = project.pieces()?;
+        let current = current(&listed, &BTreeMap::new(), &now)?;
+        let (asked, asks) = mpsc::channel();
+        Ok(Self {
+            rules,
+            current,
+            hosts: BTreeMap::new(),
+            trims: Arc::default(),
+            asks,
+            asked,
+        })
+    }
+
+    /// A handle to the trims from another thread.
+    pub(crate) fn trimmer(&self) -> Trimmer {
+        Trimmer {
+            asks: self.asked.clone(),
+            trims: Arc::clone(&self.trims),
+        }
+    }
+
+    /// The time now, by the rules' source.
+    pub(crate) fn now(&self) -> Now {
+        self.rules.read_now()
+    }
+
+    /// Whether the piece being written is cut at `now`.
+    pub(crate) fn due(&self, now: &Now) -> bool {
+        self.rules.cut.due(&self.current.piece, now)
+    }
+
+    /// Reads the size of the piece being written from its file.
+    pub(crate) fn measure(&mut self) -> Result<(), WriteError> {
+        let metadata = std::fs::metadata(&self.current.path).map_err(WriteError::PieceSize)?;
+        self.current.piece.bytes = Bytes::new(metadata.len());
+        Ok(())
+    }
+
+    /// Cuts `project` at `now`: the piece begun is named by the rule's label, or by the label in force.
+    pub(crate) fn cut(&mut self, project: &ProjectFile, now: &Now) -> Result<(), WriteError> {
+        match self.rules.cut.label(now) {
+            Some(label) => project.cut_labelled(Some(&label.to_string()))?,
+            None => project.cut()?,
+        }
+        let closed = self.hosts.entry(self.current.seq.get()).or_default();
+        closed.1 = Some(now.host);
+        let listed = project.pieces()?;
+        let mut current = current(&listed, &self.hosts, now)?;
+        current.piece.wall_first = now.wall;
+        current.piece.host_began = Some(now.host);
+        self.hosts.entry(current.seq.get()).or_default().0 = Some(now.host);
+        self.current = current;
+        Ok(())
+    }
+
+    /// Trims the oldest pieces of `project` that the keep rule lets go at `now`: how many went. A failure never
+    /// fails the writer: it is counted and kept, and the pieces it left are tried again at the next trim.
+    pub(crate) fn trim(&mut self, project: &ProjectFile, now: &Now) -> usize {
+        self.trim_once(project, now).unwrap_or_else(|e| {
+            self.trims.failed(Some(e));
+            0
+        })
+    }
+
+    /// Answers the trims asked for since the last drain, each with its own result; a failure is counted.
+    pub(crate) fn answer_asks(&mut self, project: &ProjectFile) {
+        while let Ok(answer) = self.asks.try_recv() {
+            let now = self.now();
+            let trimmed = self.trim_once(project, &now);
+            if trimmed.is_err() {
+                self.trims.failed(None);
+            }
+            // the asker may have gone: its answer is then let go
+            let _sent = answer.send(trimmed);
+        }
+    }
+
+    fn trim_once(&mut self, project: &ProjectFile, now: &Now) -> Result<usize, StoreError> {
+        let listed = project.pieces()?;
+        let pieces = facts(&listed, &self.hosts, now);
+        let gone = pieces_to_trim(&*self.rules.keep, &pieces, now);
+        let Some(kept) = listed.get(gone) else {
+            return Ok(0);
+        };
+        if gone == 0 {
+            return Ok(0);
+        }
+        let removed = project.trim(kept.seq)?;
+        self.hosts.retain(|seq, _| *seq >= kept.seq);
+        Ok(removed)
+    }
+}
+
+/// The piece being written: the last of `listed`.
+fn current(listed: &[PieceListed], hosts: &Hosts, now: &Now) -> Result<Current, WriteError> {
+    let pieces = facts(listed, hosts, now);
+    match (listed.last(), pieces.last()) {
+        (Some(last), Some(piece)) => Ok(Current {
+            seq: PieceSeq::new(last.seq),
+            path: last.path.clone(),
+            piece: *piece,
+        }),
+        _ => Err(WriteError::NoPiece),
+    }
+}
+
+/// What the cut and keep rules know of `listed`, oldest first: a piece's last wall time is the next one's first, the
+/// last piece's is `now`.
+fn facts(listed: &[PieceListed], hosts: &Hosts, now: &Now) -> Vec<Piece> {
+    let mut out = Vec::with_capacity(listed.len());
+    for (k, p) in listed.iter().enumerate() {
+        let next_first = listed.get(k.saturating_add(1)).and_then(|n| n.first_wall);
+        let first = p.first_wall.map_or(now.wall, timestamp);
+        let last = match next_first {
+            Some(next) => timestamp(next),
+            None if k.saturating_add(1) == listed.len() => now.wall,
+            None => p.last_wall.map_or(first, timestamp),
+        };
+        let (host_began, host_closed) = hosts.get(&p.seq).copied().unwrap_or_default();
+        out.push(Piece {
+            bytes: Bytes::new(p.bytes),
+            wall_first: first,
+            wall_last: last,
+            host_began,
+            host_closed,
+        });
+    }
+    out
+}
+
+/// `wall`, ns since the Unix epoch, as a timestamp: clamped to the calendar's range.
+fn timestamp(wall: Tick) -> Timestamp {
+    Timestamp::from_nanosecond(i128::from(wall.0)).unwrap_or(if wall.0 < 0 { Timestamp::MIN } else { Timestamp::MAX })
+}

@@ -53,7 +53,7 @@ pub fn boost_key(id: BoostId) -> [u8; 8] {
 }
 
 /// A reference to `path`, a type of `logweaver_core`, in the bundle the run carries.
-fn core_type(path: &str) -> TypeRefOwned {
+pub(crate) fn core_type(path: &str) -> TypeRefOwned {
     TypeRefOwned {
         bundle: logweaver_core::SOURCE_API_HASH.to_vec(),
         krate: logweaver_core::CRATE.make_owned(),

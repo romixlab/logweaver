@@ -6,7 +6,7 @@
 //! their count; each limit trims until it holds. [`CutRule`] and [`KeepRule`] take policies of the application's own.
 //!
 //! Everything here is a decision over the facts of pieces ([`Piece`]) at a time ([`Now`]): nothing is read or
-//! written. The caller injects the time, so a test sets any day, zone or clock jump.
+//! written. The caller injects the time ([`NowSource`]), so a test sets any day, zone or clock jump.
 //!
 //! ```
 //! use exact_units::{Bytes, Secs};
@@ -70,6 +70,22 @@ impl Now {
             host: Tick(host_now()),
             zone: TimeZone::system(),
         }
+    }
+}
+
+/// Where the time of a cut or a trim comes from: [`SystemNow`], or a test's own.
+pub trait NowSource: Send + Sync {
+    /// The time now.
+    fn now(&self) -> Now;
+}
+
+/// The system's time: [`Now::system`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SystemNow;
+
+impl NowSource for SystemNow {
+    fn now(&self) -> Now {
+        Now::system()
     }
 }
 

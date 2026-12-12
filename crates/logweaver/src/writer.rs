@@ -11,6 +11,7 @@ use shrink_wrap::prelude::*;
 use ww_tape::TrackRepeat;
 
 use crate::clock::{self, Epoch, Wall};
+use crate::cutting::{Cuts, Cutting, Trimmer};
 use crate::sample::{Probe, Sampler};
 use crate::{WriteError, tracks};
 
@@ -88,6 +89,11 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 /// The state tracks are carried into each piece of the run's project, so a piece read alone names every mark and
 /// knows the filter and boosts in force at its start.
 ///
+/// Given a [`Cutting`] ([`Self::cutting`]), the writer cuts its project, kept in piece files, at the first drain at
+/// which the cut rule is due: it seals every track, cuts with the rule's label, writes a segment of the map to UTC
+/// into the new piece and trims the oldest pieces the keep rule lets go. It trims at its start too, and when a
+/// [`Trimmer`] asks. A trim that fails never fails the writer: it is counted ([`Trimmer::failures`]).
+///
 /// What a crash loses:
 /// - of the process: the records not drained yet, and those in chunks not sealed yet ([`Settings::seal_every`])
 ///   unless the run's live log wrote them. What was sealed was handed to the system;
@@ -112,6 +118,7 @@ pub struct Writer {
     lost_written: u64,
     sealed: Nanos<u64>,
     sampler: Option<Sampler>,
+    cuts: Option<Cuts>,
     failure: Option<WriteError>,
 }
 
@@ -207,8 +214,29 @@ impl Writer {
             lost_written: 0,
             sealed: logweaver_marks::now(),
             sampler: None,
+            cuts: None,
             failure: None,
         })
+    }
+
+    /// Cuts the run's project into pieces and trims the oldest as `rules` say, from the next drain on; trims once
+    /// now. The project must be kept in piece files ([`eventfull_store::ProjectLayout::Pieces`]).
+    ///
+    /// # Errors
+    ///
+    /// When the project's pieces cannot be listed: it is in one file or in memory.
+    pub fn cutting(mut self, rules: Cutting) -> Result<Self, WriteError> {
+        let mut cuts = Cuts::new(rules, self.run.project())?;
+        let now = cuts.now();
+        cuts.trim(self.run.project(), &now);
+        self.cuts = Some(cuts);
+        Ok(self)
+    }
+
+    /// A handle that asks for trims from another thread and counts their failures; `None` without
+    /// [`Self::cutting`].
+    pub fn trimmer(&self) -> Option<Trimmer> {
+        self.cuts.as_ref().map(Cuts::trimmer)
     }
 
     /// Samples `probe` every [`Settings::sample_every`] from the next drain on, each quantity into a series track on
@@ -251,7 +279,32 @@ impl Writer {
             sampler.seal()?;
         }
         self.run.project().flush()?;
+        if let Some(cuts) = &mut self.cuts {
+            cuts.measure()?;
+        }
         self.sealed = logweaver_marks::now();
+        Ok(())
+    }
+
+    /// Answers the trims asked for, and cuts the project when the cut rule is due: sealed first, so the piece
+    /// closed holds every record drained before.
+    fn cut_due(&mut self) -> Result<(), WriteError> {
+        let Some(cuts) = &mut self.cuts else {
+            return Ok(());
+        };
+        cuts.answer_asks(self.run.project());
+        let now = cuts.now();
+        if !cuts.due(&now) {
+            return Ok(());
+        }
+        self.seal()?;
+        let Some(cuts) = &mut self.cuts else {
+            return Ok(());
+        };
+        cuts.cut(self.run.project(), &now)?;
+        let wall = Wall::read()?;
+        push_segment(&mut self.own.wall, &wall.segment(wall.host)?)?;
+        cuts.trim(self.run.project(), &now);
         Ok(())
     }
 
@@ -661,6 +714,9 @@ impl Sink for Writer {
         if since >= self.settings.seal_every.get().saturating_mul(1_000_000)
             && let Err(e) = self.seal()
         {
+            self.fail(e, 0);
+        }
+        if let Err(e) = self.cut_due() {
             self.fail(e, 0);
         }
     }

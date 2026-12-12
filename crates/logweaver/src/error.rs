@@ -39,6 +39,10 @@ pub enum WriteError {
     /// A thread's records did not read back to their end: the marks' buffers hold only what the marks wrote, so
     /// this is a broken invariant of the marks crate.
     Broken,
+    /// The project lists no piece being written: it is not kept in piece files.
+    NoPiece,
+    /// The size of the piece being written could not be read from its file.
+    PieceSize(std::io::Error),
 }
 
 impl fmt::Display for WriteError {
@@ -54,6 +58,8 @@ impl fmt::Display for WriteError {
             Self::TooManyLanes => f.write_str("a record needs a lane past the writer's lanes_max"),
             Self::SampleEvery { every } => write!(f, "sample_every of {} ms is 0 or too long", every.get()),
             Self::Broken => f.write_str("a thread's records did not read back"),
+            Self::NoPiece => f.write_str("the project lists no piece being written"),
+            Self::PieceSize(_) => f.write_str("the size of the piece being written could not be read"),
         }
     }
 }
@@ -65,12 +71,14 @@ impl std::error::Error for WriteError {
             Self::Clock(e) => Some(e),
             Self::Map(e) => Some(e),
             Self::Encode(e) => Some(e),
+            Self::PieceSize(e) => Some(e),
             Self::Time { .. }
             | Self::WallTime
             | Self::TooDeep { .. }
             | Self::TooManyLanes
             | Self::SampleEvery { .. }
-            | Self::Broken => None,
+            | Self::Broken
+            | Self::NoPiece => None,
         }
     }
 }

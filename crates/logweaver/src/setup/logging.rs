@@ -9,7 +9,7 @@ use exact_units::{Count, units};
 use logweaver_marks::Draining;
 
 use super::{FinishError, StartError};
-use crate::Writer;
+use crate::{TrimError, Trimmer, Writer};
 
 /// Whether a guard lives. The marks' buffers and drains are the process's, so this module owns the one flag that
 /// keeps a second writer from splitting the records with the first.
@@ -51,21 +51,47 @@ impl Drop for Claim {
 pub struct Logging {
     draining: Option<Draining<Writer>>,
     path: Option<PathBuf>,
+    trimmer: Option<Trimmer>,
     _claim: Claim,
 }
 
 impl Logging {
-    pub(super) fn new(draining: Draining<Writer>, path: Option<PathBuf>, claim: Claim) -> Self {
+    pub(super) fn new(
+        draining: Draining<Writer>,
+        (path, trimmer): (Option<PathBuf>, Option<Trimmer>),
+        claim: Claim,
+    ) -> Self {
         Self {
             draining: Some(draining),
             path,
+            trimmer,
             _claim: claim,
         }
     }
 
-    /// The project file the run is written into.
+    /// The project the run is written into: the first that no other process held.
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    /// Trims the project's oldest pieces that the keep rule lets go, at the next drain, and waits for it: how many
+    /// went.
+    ///
+    /// # Errors
+    ///
+    /// When the store failed in the trim; it is counted in [`Self::trim_failures`] too.
+    pub fn trim(&self) -> Result<usize, TrimError> {
+        self.trimmer.as_ref().ok_or(TrimError::Stopped)?.trim()
+    }
+
+    /// Trims that failed since the start; the pieces each left are tried again at the next trim.
+    pub fn trim_failures(&self) -> Count<units::Event, u64> {
+        self.trimmer.as_ref().map_or(Count::new(0), Trimmer::failures)
+    }
+
+    /// Takes the first error of the writer's own trims, at its start and after its cuts, if any not taken yet.
+    pub fn take_trim_failure(&self) -> Option<eventfull_store::StoreError> {
+        self.trimmer.as_ref().and_then(Trimmer::take_failure)
     }
 
     /// Stops the drain thread after a last drain, then finishes and closes the run.

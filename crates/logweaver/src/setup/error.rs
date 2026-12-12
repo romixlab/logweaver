@@ -1,6 +1,7 @@
 //! What can go wrong at the start and at the end of a setup's logging.
 
 use std::fmt;
+use std::num::NonZeroU16;
 
 use eventfull_store::StoreError;
 use exact_units::{Count, units};
@@ -17,7 +18,14 @@ pub enum StartError {
     Filter(FilterError),
     /// The producer's version is not semantic-version text.
     Version(String),
-    /// The project file could not be created, or the run not begun in it.
+    /// The instance id names no file alone ([`crate::Setup::instance`]).
+    Instance(String),
+    /// Other processes hold every project the start tried ([`crate::Setup::instances_max`]).
+    Held {
+        /// The projects tried.
+        tried: NonZeroU16,
+    },
+    /// The project could not be opened or created, or the run not begun in it.
     Store(StoreError),
     /// The writer could not begin its run or its sampler.
     Write(WriteError),
@@ -31,7 +39,9 @@ impl fmt::Display for StartError {
             Self::Running => f.write_str("logweaver is logging already: one guard at a time"),
             Self::Filter(_) => f.write_str("the filter was refused"),
             Self::Version(text) => write!(f, "the producer's version `{text}` is not a semantic version"),
-            Self::Store(_) => f.write_str("the run's project file could not be created"),
+            Self::Instance(id) => write!(f, "the instance id `{id}` does not name a file alone"),
+            Self::Held { tried } => write!(f, "other processes hold all {tried} projects tried"),
+            Self::Store(_) => f.write_str("the run's project could not be opened"),
             Self::Write(_) => f.write_str("the writer could not begin"),
             Self::Drain(_) => f.write_str("the drain thread could not be started"),
         }
@@ -45,7 +55,7 @@ impl std::error::Error for StartError {
             Self::Store(e) => Some(e),
             Self::Write(e) => Some(e),
             Self::Drain(e) => Some(e),
-            Self::Running | Self::Version(_) => None,
+            Self::Running | Self::Version(_) | Self::Instance(_) | Self::Held { .. } => None,
         }
     }
 }

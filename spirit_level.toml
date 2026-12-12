@@ -70,6 +70,7 @@ ww_version = { git = "https://github.com/vhrdtech/ww_base", role = "contract" }
 eventfull_core = { git = "https://github.com/vhrdtech/eventfull", role = "contract" }
 eventfull_time = { git = "https://github.com/vhrdtech/eventfull", role = "contract" }
 ww_tape = { git = "https://github.com/vhrdtech/ww_tape", role = "contract" }
+ww_tape_fs = { git = "https://github.com/vhrdtech/ww_tape", role = "capture" }
 eventfull_store = { git = "https://github.com/vhrdtech/eventfull", role = "capture" }
 eventfull_view = { git = "https://github.com/vhrdtech/eventfull", role = "view" }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", role = "contract" }

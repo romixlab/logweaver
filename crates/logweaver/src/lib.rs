@@ -18,6 +18,7 @@
 //! [`setup!`] gives the [`Setup`] to change the defaults first.
 
 mod clock;
+mod cutting;
 mod error;
 pub mod files;
 pub mod sample;
@@ -26,8 +27,10 @@ pub mod tracks;
 mod writer;
 
 pub use clock::{HOST_CLOCK, MARKS_CLOCK, UTC_CLOCK};
+pub use cutting::{Cutting, TrimError, Trimmer};
 pub use error::WriteError;
 pub use setup::{
-    DRAIN_EVERY_DEFAULT, FinishError, Logging, Producer, Setup, StartError, drop_failures, take_drop_failure,
+    DRAIN_EVERY_DEFAULT, FinishError, INSTANCE_ID_BYTES_MAX, INSTANCES_MAX_DEFAULT, Logging, Producer, Setup,
+    StartError, drop_failures, take_drop_failure,
 };
 pub use writer::{Settings, Writer, run_options};
