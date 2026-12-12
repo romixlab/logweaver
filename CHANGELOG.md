@@ -6,6 +6,11 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- `logweaver_tracing::layer()`: a `tracing_subscriber` layer that stacks with fmt over a Registry (CAP-14).
+- Bench `tracing_layer`: the tracing layer's cost under the subscriber's limits (BENCH-1).
+
 ## [0.5.0] - 2026-12-11
 
 ### Added
