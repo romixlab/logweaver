@@ -114,12 +114,6 @@ pub fn spans_net(what: &str, measured: Spans, limit: Picos, clock: Option<Picos>
         return vec![missing(format!("{what}: clock read"))];
     };
     let spent = clock.get().saturating_mul(CLOCK_READS_A_SPAN);
-    let net = |at: Picos| Picos::new(at.get().saturating_sub(spent));
-    let latency = Latency {
-        p50: net(measured.latency.p50),
-        p99: net(measured.latency.p99),
-        p999: net(measured.latency.p999),
-    };
     let [_, lost] = spans(what, measured, limit);
     vec![
         Line {
@@ -134,9 +128,51 @@ pub fn spans_net(what: &str, measured: Spans, limit: Picos, clock: Option<Picos>
             limit: String::new(),
             kept: true,
         },
-        timed(format!("{what}: net of the clock"), latency, limit),
+        timed(format!("{what}: net of the clock"), net(measured.latency, clock), limit),
         lost,
     ]
+}
+
+/// `latency` less the clock reads a span takes, each `clock`.
+fn net(latency: Latency, clock: Picos) -> Latency {
+    let spent = clock.get().saturating_mul(CLOCK_READS_A_SPAN);
+    let less = |at: Picos| Picos::new(at.get().saturating_sub(spent));
+    Latency {
+        p50: less(latency.p50),
+        p99: less(latency.p99),
+        p999: less(latency.p999),
+    }
+}
+
+/// A line of the time of spans with no limit: a floor to compare with.
+///
+/// Raw for a stack that reads no clock; given the `clock` read of a stack that records marks, also net of the reads a
+/// span takes.
+pub fn floor(what: String, latency: Latency, clock: Option<Picos>) -> Line {
+    let measured = match clock {
+        None => format!(
+            "raw p50 {}  p99 {}  p99.9 {}",
+            Ns(latency.p50),
+            Ns(latency.p99),
+            Ns(latency.p999)
+        ),
+        Some(clock) => {
+            let net = net(latency, clock);
+            format!(
+                "raw p50 {}  net p50 {}  p99 {}  p99.9 {}",
+                Ns(latency.p50),
+                Ns(net.p50),
+                Ns(net.p99),
+                Ns(net.p999)
+            )
+        }
+    };
+    Line {
+        what,
+        measured,
+        limit: String::new(),
+        kept: true,
+    }
 }
 
 /// A line of a frame's marks as a share of the `frame` period, kept when the median is within `limit`.

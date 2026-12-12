@@ -14,6 +14,11 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_marks::max_level_boosted`: the finest level the filter and its boosts select (CAP-20).
 - `logweaver_marks::Text` and `TEXT_MAX`: the bounded text formatter, shared by the bridges (CAP-20).
 - Bench `log`: `log::info!` next to `info!` and `tracing`'s subscriber in one run (BENCH-1).
+- Bench `tracing_floor`: a span's cost in `tracing` stacks that record nothing, beside the subscriber and the layer (CAP-19).
+
+### Changed
+
+- The tracing layer keeps its spans in its own table: 244 to 144 ns a span, no allocation (CAP-19).
 
 ## [0.5.0] - 2026-12-11
 
