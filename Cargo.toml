@@ -63,6 +63,9 @@ tracing-core = { version = "0.1.36", default-features = false }
 # The layer form of logweaver_tracing: the Registry's span ids and extensions, per-layer filters; fmt in tests
 tracing-subscriber = { version = "0.3.23", default-features = false }
 
+# The calendar of logweaver::files' cut periods: days, weeks and months in the local zone, UTC or a fixed offset
+jiff = { version = "1.1", default-features = false }
+
 # The log facade: logweaver_log's Log, its records and their key-values
 log = { version = "0.4.33", default-features = false }
 # logweaver_log's callsite tables: a fast hasher for a few words a record

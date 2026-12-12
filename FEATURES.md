@@ -230,7 +230,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 📋 CAP-22 cut-and-keep
 - An application's run is cut into pieces of its one project, a piece per local day by default, each piece a file that decodes alone. Cut by calendar period (hour, day, week, month; local, UTC or fixed zone), bytes or age; any trigger cuts.
 - Pieces are trimmed by a keep time, total bytes or count, oldest first; the writer trims at start and after each cut. All are `Setup` settings; `CutRule` and `KeepRule` take custom policies.
-- Open: needs eventfull's project in piece files with a head trim and keyed state tracks in a run, and ww_tape_fs's labelled piece names.
+- Built: the decisions, without I/O, in `logweaver::files`. Time comes in as a `Now`: wall time, host clock and the machine's zone. The calendar is `jiff`.
+- `Cut` cuts when `now` lies in a later period than the piece's first record. So a clock set back never cuts twice for one label. Defaults: a local day and 64 MiB.
+- `Keep` counts the oldest pieces past each limit; `pieces_to_trim` never takes the piece being written. The default keeps everything.
+- Where: `crates/logweaver/src/files` (`cut.rs`, `keep.rs`, `period.rs`).
+- Tested: `crates/logweaver/tests/it/files.rs`. Days in UTC and in CET with 23 and 25 hours, a clock set back, a repeated hour, week 53, months. Keep by age, bytes and count, alone and combined.
+- Open: the writer does not cut or trim yet. Needs eventfull's project in piece files with a head trim and keyed state tracks in a run, and ww_tape_fs's labelled piece names. `Setup::cut` and `Setup::keep` come with them.
 
 ## RING: application to collector
 

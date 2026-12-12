@@ -19,6 +19,7 @@
 
 mod clock;
 mod error;
+pub mod files;
 pub mod sample;
 mod setup;
 pub mod tracks;

@@ -19,6 +19,9 @@ eventfull_store = { workspace = true }
 eventfull_time = { workspace = true, features = ["std"] }
 # Times in ns and ms, sizes in bytes, counts of records
 exact_units = { workspace = true, features = ["time", "counting", "information", "dimensionless"] }
+# The calendar of the cut periods (CAP-22): the local zone from the system, its rules from the zoneinfo database
+# (bundled on Windows and wasm only)
+jiff = { workspace = true, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 # Callsite definitions, the records' payloads and the losses as saved data
 logweaver_core = { workspace = true, features = ["std"] }
 # What the writer drains: the threads' records, the callsites and the counts of what was lost
