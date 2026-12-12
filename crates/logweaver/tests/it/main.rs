@@ -14,6 +14,8 @@ mod crash;
 #[cfg(test)]
 mod cut;
 #[cfg(test)]
+mod example;
+#[cfg(test)]
 mod files;
 #[cfg(test)]
 mod filters;

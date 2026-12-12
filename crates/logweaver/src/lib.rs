@@ -9,13 +9,25 @@
 //! [`finish`](Logging::finish) to see what went wrong:
 //!
 //! ```no_run
-//! let logging = logweaver::start!("app.wwt")?;
+//! let logging = logweaver::start!("logs/app")?;
 //! logweaver_marks::info!("started");
 //! logging.finish()?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`setup!`] gives the [`Setup`] to change the defaults first.
+//! [`setup!`] gives the [`Setup`] to change the defaults first. The project is a folder with a piece file for each
+//! day; every piece is kept until the application sets a keep time:
+//!
+//! ```no_run
+//! use exact_units::Secs;
+//! use logweaver::files::Keep;
+//!
+//! let logging = logweaver::setup!("logs/app")
+//!     .keep(Keep { age_max: Some(Secs::new(14 * 86_400)), ..Keep::default() })
+//!     .start()?;
+//! # drop(logging);
+//! # Ok::<(), logweaver::StartError>(())
+//! ```
 
 mod clock;
 mod cutting;

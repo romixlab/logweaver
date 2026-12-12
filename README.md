@@ -20,11 +20,12 @@ logweaver is under construction. Built: the logging macros, buffers per thread, 
 
 ## Getting started in an application
 
-An application links `logweaver` for the run and `logweaver_marks` for the logging macros. Add `logweaver_tracing` when the application or its libraries log through `tracing`, and `logweaver_log` when they log through `log`:
+An application links `logweaver` for the run, `logweaver_marks` for the logging macros, and `exact_units` for the keep time. Add `logweaver_tracing` when the application or its libraries log through `tracing`, and `logweaver_log` when they log through `log`:
 
 ```toml
 [dependencies]
 logweaver = { git = "https://github.com/romixlab/logweaver" }
+exact_units = { git = "https://github.com/romixlab/exact_units" }
 logweaver_marks = { git = "https://github.com/romixlab/logweaver" }
 logweaver_tracing = { git = "https://github.com/romixlab/logweaver" }
 logweaver_log = { git = "https://github.com/romixlab/logweaver" }
@@ -35,11 +36,14 @@ Write the URLs in this https form. The eventfull crates under `logweaver` name `
 One call starts the logging, and the guard it returns ends it:
 
 ```rust
+use exact_units::Secs;
+use logweaver::files::Keep;
 use logweaver_marks::{Filter, Level, info};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let logging = logweaver::setup!("app.wwt")
+    let logging = logweaver::setup!("logs/app")
         .default_filter(Filter::up_to(Level::Info))
+        .keep(Keep { age_max: Some(Secs::new(14 * 86_400)), ..Keep::default() })
         .start()?;
     info!("started");
     logging.finish()?;
@@ -47,7 +51,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The `setup!` macro names the run's producer after the application's own package and version. The `start` method creates the project file `app.wwt` and begins a run in it. It then starts a thread that drains the logging buffers into the run every 10 ms:
+The `setup!` macro names the run's producer after the application's own package and version. The `start` method opens the project `logs/app`, a folder of piece files with one piece for each day. It creates the project when it does not exist, but its parent folder must exist. It then begins a run in the project. The `keep` call deletes pieces whose last record is older than 14 days; without it, every piece stays.
+
+A thread drains the logging buffers into the run every 10 ms:
 
 ```mermaid
 flowchart LR
@@ -55,13 +61,15 @@ flowchart LR
     tracing["tracing, through logweaver_tracing"] --> buffers
     log["log, through logweaver_log"] --> buffers
     buffers -- "drain thread, every 10 ms" --> writer["writer"]
-    writer --> run["run in app.wwt"]
+    writer --> run["run in the project logs/app"]
     guard["Logging guard"] -. "finish or drop: last drain, close" .-> writer
 ```
 
 The filter comes from the `LOGWEAVER_LOG` environment variable, such as `LOGWEAVER_LOG=info,ww_tape=debug`; `default_filter` applies when it is not set. Without a default, nothing is recorded until the variable selects something. The `Setup` builder also sets the drain period, the writer's settings, and a probe of the process's CPU and memory.
 
-The `finish` method drains a last time, closes the run, and returns the first error the run met. Dropping the guard does the same, and `logweaver::take_drop_failure` returns what went wrong then. For the defaults alone, `logweaver::start!("app.wwt")?` is the whole call.
+The `finish` method drains a last time, closes the run, and returns the first error the run met. Dropping the guard does the same, and `logweaver::take_drop_failure` returns what went wrong then. For the defaults alone, `logweaver::start!("logs/app")?` is the whole call.
+
+[Cut and keep logs by day](docs/logs-per-day.md) explains the pieces and the cut and keep policies. It also covers two processes of one application starting together.
 
 The bridges install beside the setup:
 
