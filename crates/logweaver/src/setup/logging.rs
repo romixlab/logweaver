@@ -79,7 +79,8 @@ impl Logging {
     ///
     /// # Errors
     ///
-    /// When the store failed in the trim; it is counted in [`Self::trim_failures`] too.
+    /// When the store failed in the trim, or left files of the pieces it took off ([`TrimError::Left`]); either is
+    /// counted in [`Self::trim_failures`] too.
     pub fn trim(&self) -> Result<usize, TrimError> {
         self.trimmer.as_ref().ok_or(TrimError::Stopped)?.trim()
     }

@@ -13,6 +13,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_core::Instance` on wire line w1.2: the run's instance id and the projects passed over (CAP-22).
 
 ### Changed
+- Updates to eventfull 0.96.0 and ww_tape 0.29.0: undeletable trimmed files are counted, never stopping writes (CAP-22).
 - `Setup::start` opens the app's project, a folder of piece files, and begins a new run in it (CAP-22).
 - A second process no longer fails to start: it takes the next free project (CAP-22).
 

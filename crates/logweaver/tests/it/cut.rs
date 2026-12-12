@@ -160,7 +160,6 @@ fn drains_within_a_day_cut_nothing_and_the_next_day_cuts_once() {
 /// CAP-22: a trim that cannot delete a piece fails no logging: it is counted and its error returned, and the next
 /// trim deletes the piece.
 #[test]
-#[ignore = "CAP-24: waits on ww_tape WRITE-20 and eventfull's trim mapping"]
 fn a_failed_trim_is_counted_and_the_next_trim_deletes_the_piece() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("app");
@@ -197,15 +196,27 @@ fn a_failed_trim_is_counted_and_the_next_trim_deletes_the_piece() {
     }
     let failed = trim(&mut writer, &mut drain);
     set_mode(0o755);
-    assert!(matches!(failed, Err(TrimError::Store(_))), "{failed:?}");
+    assert!(
+        matches!(failed, Err(TrimError::Left { removed: 1, .. })),
+        "the piece goes off the project, its file stays: {failed:?}"
+    );
     assert_eq!(trimmer.failures().get(), 1);
     assert!(writer.failure().is_none(), "the writer goes on: {:?}", writer.failure());
     info!("after the failed trim");
     drain.drain(&mut writer);
     writer.seal().unwrap();
 
+    assert_eq!(
+        writer.run().project().pieces().unwrap().len(),
+        2,
+        "the file left is listed until it is deleted"
+    );
     let trimmed = trim(&mut writer, &mut drain);
-    assert_eq!(trimmed.unwrap(), 1, "the piece left is deleted now");
+    assert_eq!(
+        trimmed.unwrap(),
+        0,
+        "no piece goes off the project now; the file left is deleted"
+    );
     assert_eq!(writer.run().project().pieces().unwrap().len(), 1);
     assert_eq!(trimmer.failures().get(), 1);
 }

@@ -102,7 +102,7 @@ impl WallSource for WallOf {
 }
 
 /// A trim asked for from another thread, and where its answer goes.
-type TrimAsked = mpsc::SyncSender<Result<usize, StoreError>>;
+type TrimAsked = mpsc::SyncSender<Result<usize, TrimError>>;
 
 /// What the writer's trims met, shared with the handles of the writer ([`Trimmer`]).
 #[derive(Debug, Default)]
@@ -136,9 +136,16 @@ pub struct Trimmer {
 pub enum TrimError {
     /// The writer is not drained any more: it was finished, or its drain thread stopped.
     Stopped,
-    /// The store refused the trim or failed in it. It is counted in [`Trimmer::failures`] too, and the pieces it
-    /// left are tried again at the next trim.
+    /// The store refused the trim or failed in it, and changed nothing. It is counted in [`Trimmer::failures`] too.
     Store(StoreError),
+    /// The trim took `removed` pieces off the project, but some of their files could not be deleted. It is counted in
+    /// [`Trimmer::failures`] too; the project writes on, and the next trim deletes the files left first.
+    Left {
+        /// The pieces taken off the project.
+        removed: usize,
+        /// Why the first file left was not deleted.
+        error: StoreError,
+    },
 }
 
 impl std::fmt::Display for TrimError {
@@ -146,6 +153,12 @@ impl std::fmt::Display for TrimError {
         match self {
             Self::Stopped => f.write_str("the writer is not drained any more"),
             Self::Store(_) => f.write_str("the trim of the project's oldest pieces failed"),
+            Self::Left { removed, .. } => {
+                write!(
+                    f,
+                    "the trim took {removed} pieces off the project but left files it could not delete"
+                )
+            }
         }
     }
 }
@@ -154,7 +167,7 @@ impl std::error::Error for TrimError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Stopped => None,
-            Self::Store(e) => Some(e),
+            Self::Store(e) | Self::Left { error: e, .. } => Some(e),
         }
     }
 }
@@ -166,14 +179,12 @@ impl Trimmer {
     ///
     /// # Errors
     ///
-    /// When the writer is not drained any more, or the store failed in the trim.
+    /// When the writer is not drained any more, the store failed in the trim, or files of the pieces it took off
+    /// were left ([`TrimError::Left`]).
     pub fn trim(&self) -> Result<usize, TrimError> {
         let (answer, answered) = mpsc::sync_channel(1);
         self.asks.send(answer).map_err(|_gone| TrimError::Stopped)?;
-        answered
-            .recv()
-            .map_err(|_gone| TrimError::Stopped)?
-            .map_err(TrimError::Store)
+        answered.recv().map_err(|_gone| TrimError::Stopped)?
     }
 
     /// Trims that failed since the writer began, its own and those asked for; the pieces each left are tried again
@@ -206,6 +217,9 @@ pub(crate) struct Cuts {
     trims: Arc<Trims>,
     asks: mpsc::Receiver<TrimAsked>,
     asked: mpsc::Sender<TrimAsked>,
+    /// The seq just past the piece files the last trim took off the project but left in its folder: the next trim
+    /// deletes them, even when the keep rule takes no piece.
+    left_past: Option<u64>,
 }
 
 impl Cuts {
@@ -219,6 +233,7 @@ impl Cuts {
             rules,
             current,
             hosts: BTreeMap::new(),
+            left_past: None,
             trims: Arc::default(),
             asks,
             asked,
@@ -270,10 +285,18 @@ impl Cuts {
     /// Trims the oldest pieces of `project` that the keep rule lets go at `now`: how many went. A failure never
     /// fails the writer: it is counted and kept, and the pieces it left are tried again at the next trim.
     pub(crate) fn trim(&mut self, project: &ProjectFile, now: &Now) -> usize {
-        self.trim_once(project, now).unwrap_or_else(|e| {
-            self.trims.failed(Some(e));
-            0
-        })
+        match self.trim_once(project, now) {
+            Ok(removed) => removed,
+            Err(TrimError::Left { removed, error }) => {
+                self.trims.failed(Some(error));
+                removed
+            }
+            Err(TrimError::Store(error)) => {
+                self.trims.failed(Some(error));
+                0
+            }
+            Err(TrimError::Stopped) => 0,
+        }
     }
 
     /// Answers the trims asked for since the last drain, each with its own result; a failure is counted.
@@ -289,19 +312,29 @@ impl Cuts {
         }
     }
 
-    fn trim_once(&mut self, project: &ProjectFile, now: &Now) -> Result<usize, StoreError> {
-        let listed = project.pieces()?;
+    /// Trims the pieces the keep rule takes, and the files an earlier trim left: how many pieces went off the project.
+    fn trim_once(&mut self, project: &ProjectFile, now: &Now) -> Result<usize, TrimError> {
+        let listed = project.pieces().map_err(TrimError::Store)?;
         let pieces = facts(&listed, &self.hosts, now);
         let gone = pieces_to_trim(&*self.rules.keep, &pieces, now);
-        let Some(kept) = listed.get(gone) else {
-            return Ok(0);
+        let kept = listed.get(gone).filter(|_| gone > 0).map(|p| p.seq);
+        let past = match (kept, self.left_past) {
+            (Some(kept), Some(left)) => kept.max(left),
+            (kept, left) => match kept.or(left) {
+                Some(past) => past,
+                None => return Ok(0),
+            },
         };
-        if gone == 0 {
-            return Ok(0);
+        let trimmed = project.trim(past).map_err(TrimError::Store)?;
+        self.hosts.retain(|seq, _| *seq >= past);
+        self.left_past = trimmed.left.as_ref().map(|_| past);
+        match trimmed.left {
+            None => Ok(trimmed.removed),
+            Some(left) => Err(TrimError::Left {
+                removed: trimmed.removed,
+                error: left.error,
+            }),
         }
-        let removed = project.trim(kept.seq)?;
-        self.hosts.retain(|seq, _| *seq >= kept.seq);
-        Ok(removed)
     }
 }
 

@@ -236,18 +236,14 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Pieces are trimmed by a keep time, total bytes or count, oldest first. `Setup::cut`, `keep`, `cut_rule` and `keep_rule` set the policies; the defaults are a local day, 64 MiB and keep everything.
 - `Setup::start` opens the project when it exists, else creates it, and begins a new run: starts in one day write their runs into one piece. A run a killed process left open is recovered at the next start.
 - Instances: without an instance id a start takes the first project no other process holds (`app`, `app_1`, `app_2`, ...); with `Setup::instance(id)` its own (`app-id`), numbered on a clash. `instances_max` (16) bounds the projects tried; `Logging::path()` names the one taken. The run record's application item is a `logweaver_core::Instance`: the id and the projects passed over.
-- The writer cuts at the first drain where the rule is due. It seals its lanes, cuts with the period's label (`00000003-2026-12-13.wwt`) and writes a map segment to UTC. It trims at start, after each cut and on `Logging::trim()`. A failed delete is counted (`Logging::trim_failures`, the first error kept) and retried at the next trim; it never fails logging. Until CAP-24 is fixed a failed delete still stops the writes.
+- The writer cuts at the first drain where the rule is due. It seals its lanes, cuts with the period's label (`00000003-2026-12-13.wwt`) and writes a map segment to UTC. It trims at start, after each cut and on `Logging::trim()`. A failed delete takes the piece off the project all the same (eventfull's `Trimmed::left`). It is counted (`Logging::trim_failures`, the first error kept), the project writes on, and the next trim deletes the file.
 - Decisions take time as a `Now` from a `NowSource` (`Setup::now`): wall time, host clock and zone. `Cut` cuts when `now` lies in a later period than the piece's first record, so a clock set back never cuts twice for one label. `Keep` never takes the piece being written. The calendar is `jiff`.
 - The project's entries are dated by that `Now` too, so a piece's start is its cut's time. Every cut is the writer's: the store's own cut by size is off.
 - Built for pieces that decode alone: callsites on a keyed state track, the filter and boosts in force on state tracks.
 - Where: `crates/logweaver/src/files` (`cut.rs`, `keep.rs`, `period.rs`), `cutting.rs` (`Cutting`, `Trimmer`), `writer.rs` (`cut_due`), `setup/mod.rs` and `setup/instance.rs`; `crates/logweaver_core/src/instance.rs`.
 - Tested: `crates/logweaver/tests/it/files.rs`: days in UTC and CET with 23 and 25 hours, a clock set back, week 53, keep by age, bytes and count.
-- Tested: `tests/it/cut.rs`: ten simulated days keep seven day pieces by count, and by a keep time of seven days over the cuts' dates. One cut per day; a failed trim counted (CAP-24).
+- Tested: `tests/it/cut.rs`: ten simulated days keep seven day pieces by count, and by a keep time of seven days over the cuts' dates. One cut per day; a failed delete counted, writes going on, the file deleted at the next trim.
 - Tested: `tests/it/project.rs`: two starts, a held project, named instances, a second process, kill -9 and a restart. And `tests/it/pieces.rs`.
-
-### 🐛 CAP-24 failed-delete-stops-writes
-- A trim whose delete fails (a folder made read-only) stops the project's writes: ww_tape fails the chain on it, so logging fails. CAP-22 says it is counted and retried.
-- Fix: ww_tape WRITE-20 keeps the chain writing; eventfull's trim then maps the refusal. `tests/it/cut.rs` `a_failed_trim_is_counted_and_the_next_trim_deletes_the_piece` is ignored until both land.
 
 ## RING: application to collector
 
@@ -380,4 +376,4 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ## Dropped and superseded
 
-None yet.
+- CAP-24 failed-delete-stops-writes: fixed before a release by eventfull 0.96.0 and ww_tape 0.29.0; folded into CAP-22.
