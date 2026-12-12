@@ -1,0 +1,236 @@
+// logweaver_remote_api 0.7.0 traits and types, saved by `ww api save`.
+// Do not edit, bump the crate version and save a new snapshot instead.
+// shrink_wrap sha256: 589247cbd06b35f048ed2b2d5adf20ce9f2c51ba155f0757d63ceec54abf4315
+(magic: 2837124336, ww_self_version: (major: 0, minor: 10, patch: 0), root: (docs: [
+    "The WireWeaver API of logweaver\'s remote filter: what a tool or an agent links to read and replace the filter of a",
+    "process\'s marks, and to raise it for a while with boosts that end by themselves.",
+    "",
+    "The process serves it with `logweaver_remote`; a tool generates its client from [`LogFilterApi`]. The API is on",
+    "wire line w0, the design line: calls only, no saved data.",
+], crate_idx: 0, trait_name: "logweaver_remote_api", items: [
+    (id: 0, kind: Trait(trait_idx: 0, omitted: None), multiplicity: Flat, since: None, ident: "LogFilterApi", docs: [], optional: None, meta: None, identity: None),
+], compact_id: None, meta: None), types: [
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "Why a filter\'s text was refused.",
+    ], ident: "FilterRefused", generics: [], variants: [
+        (docs: [
+            "It is longer than [`FILTER_TEXT_MAX`].",
+        ], ident: "TooLong", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "It holds more directives than the process takes.",
+        ], ident: "TooMany", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "A directive\'s level is not `off`, `error`, `warn`, `info`, `debug` or `trace`.",
+        ], ident: "Level", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "A directive has no target before its `=`.",
+        ], ident: "Target", fields: Unit, discriminant: 3, since: None),
+        (docs: [
+            "A directive is a span or regular-expression filter of `RUST_LOG`, which the filter does not hold.",
+        ], ident: "Unsupported", fields: Unit, discriminant: 4, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 1, type_name: "Fixed", signature: [
+        39,
+        178,
+        53,
+        34,
+        97,
+        14,
+        160,
+        86,
+        112,
+        38,
+        154,
+        64,
+        64,
+        128,
+        27,
+        14,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Second", signature: [
+        174,
+        215,
+        225,
+        154,
+        170,
+        32,
+        130,
+        223,
+        39,
+        67,
+        123,
+        132,
+        65,
+        116,
+        105,
+        158,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "prefix::Milli", signature: [
+        41,
+        50,
+        77,
+        155,
+        123,
+        218,
+        85,
+        176,
+        20,
+        12,
+        44,
+        102,
+        189,
+        119,
+        4,
+        110,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "Unbounded", signature: [
+        163,
+        17,
+        172,
+        236,
+        159,
+        77,
+        136,
+        72,
+        182,
+        248,
+        162,
+        21,
+        113,
+        96,
+        177,
+        36,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "Seq", signature: [
+        48,
+        174,
+        57,
+        26,
+        94,
+        224,
+        41,
+        53,
+        103,
+        25,
+        129,
+        191,
+        5,
+        130,
+        16,
+        247,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Event", signature: [
+        134,
+        213,
+        44,
+        164,
+        31,
+        198,
+        0,
+        245,
+        216,
+        109,
+        137,
+        6,
+        104,
+        212,
+        54,
+        112,
+    ]),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "Why a boost was refused.",
+    ], ident: "BoostRefused", generics: [], variants: [
+        (docs: [
+            "Its directives were refused.",
+        ], ident: "Filter", fields: Unnamed([
+            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 0), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 0, since: None),
+        (docs: [
+            "[`BOOSTS_MAX`] boosts are in force.",
+        ], ident: "TooMany", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "It lasts no time, or longer than the marks allow: an hour.",
+        ], ident: "Lasting", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "The name of its spans is longer than the marks take.",
+        ], ident: "Span", fields: Unit, discriminant: 3, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "A boost in force, as [`LogFilterApi::boosts`] shows it.",
+    ], ident: "BoostShown", generics: [], fields: Named([
+        (ident: Some("boost"), default: None, since: None, ty: Instance(type_idx: 5, args: [
+            Type(OutOfLine(type_idx: 6)),
+            Type(NumericAny(Base(U64))),
+        ]), docs: [
+            "Its number.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("directives"), default: None, since: None, ty: MaxLen(max_len: Fixed(4096), ty: String), docs: [
+            "The raise, as directives.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("span"), default: None, since: None, ty: MaxLen(max_len: Fixed(256), ty: String), docs: [
+            "The name of the spans it is in force inside; empty: on every thread.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("lasting"), default: None, since: None, ty: Instance(type_idx: 1, args: [
+            Type(OutOfLine(type_idx: 2)),
+            Type(OutOfLine(type_idx: 3)),
+            Type(NumericAny(Base(U32))),
+            Type(OutOfLine(type_idx: 4)),
+        ]), docs: [
+            "How long it lasts, from its start.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("left"), default: None, since: None, ty: Instance(type_idx: 1, args: [
+            Type(OutOfLine(type_idx: 2)),
+            Type(OutOfLine(type_idx: 3)),
+            Type(NumericAny(Base(U32))),
+            Type(OutOfLine(type_idx: 4)),
+        ]), docs: [
+            "How long it has left.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+], traits: [
+    InLine(level: (docs: [
+        "The filter of a process\'s marks.",
+    ], crate_idx: 0, trait_name: "LogFilterApi", items: [
+        (id: 0, kind: Method(args: [], return_ty: Some(MaxLen(max_len: Fixed(4096), ty: String)), errors: None), multiplicity: Flat, since: None, ident: "filter", docs: [
+            "The filter in force, as directives: the default level first, then the longest target first.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None)), identity: None),
+        (id: 1, kind: Method(args: [
+            (ident: "directives", ty: MaxLen(max_len: Fixed(4096), ty: String), default: Some("Default::default()"), flatten: false),
+        ], return_ty: Some(Result(ok_ty: MaxLen(max_len: Fixed(4096), ty: String), err_ty: OutOfLine(type_idx: 0))), errors: None), multiplicity: Flat, since: None, ident: "set_filter", docs: [
+            "Puts the filter of `directives` in force and returns it as [`LogFilterApi::filter`] shows it.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None)), identity: None),
+        (id: 2, kind: Method(args: [
+            (ident: "directives", ty: MaxLen(max_len: Fixed(4096), ty: String), default: None, flatten: false),
+            (ident: "span", ty: MaxLen(max_len: Fixed(256), ty: String), default: None, flatten: false),
+            (ident: "lasting", ty: Instance(type_idx: 1, args: [
+                Type(OutOfLine(type_idx: 2)),
+                Type(OutOfLine(type_idx: 3)),
+                Type(NumericAny(Base(U32))),
+                Type(OutOfLine(type_idx: 4)),
+            ]), default: None, flatten: false),
+        ], return_ty: Some(Result(ok_ty: Instance(type_idx: 5, args: [
+            Type(OutOfLine(type_idx: 6)),
+            Type(NumericAny(Base(U64))),
+        ]), err_ty: OutOfLine(type_idx: 7))), errors: None), multiplicity: Flat, since: None, ident: "boost", docs: [
+            "Raises the filter by `directives` for `lasting` and returns the boost\'s number; the filter in force before",
+            "comes back by itself at its end. With `span` empty the raise holds on every thread; otherwise inside each span",
+            "of that name and its children, on the thread that opened it.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None)), identity: None),
+        (id: 3, kind: Method(args: [
+            (ident: "boost", ty: Instance(type_idx: 5, args: [
+                Type(OutOfLine(type_idx: 6)),
+                Type(NumericAny(Base(U64))),
+            ]), default: None, flatten: false),
+        ], return_ty: Some(Bool), errors: None), multiplicity: Flat, since: None, ident: "end_boost", docs: [
+            "Ends boost `boost` before its time; `false` when it is not in force.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None)), identity: None),
+        (id: 4, kind: Method(args: [], return_ty: Some(MaxLen(max_len: Fixed(16), ty: Vec(OutOfLine(type_idx: 8)))), errors: None), multiplicity: Flat, since: None, ident: "boosts", docs: [
+            "The boosts in force, oldest first.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None)), identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+], ext_crates: [
+    (crate_id: "logweaver_remote_api", version: (major: 0, minor: 7, patch: 0, pre: None, build: None)),
+    (crate_id: "exact_units", version: (major: 0, minor: 1, patch: 1, pre: None, build: None)),
+], root_omitted: None, wire: Some((line: 0, revision: 0)), ext_wire: Some([
+    Some((line: 0, revision: 0)),
+]), settings: None, moved_types: None)
