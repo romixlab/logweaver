@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-12
+
 ### Added
 
 - `logweaver::files`: cut and keep policies by calendar period, size, age and count; decisions only (CAP-22).
