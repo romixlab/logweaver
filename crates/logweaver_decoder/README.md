@@ -1,4 +1,4 @@
-# logweaver_view
+# logweaver_decoder
 
 A run's spans, messages and fields named in eventfull's timeline, from the callsite definitions the run holds.
 

@@ -55,7 +55,7 @@ logweaver_tracing = { layer = "bridges" }
 logweaver_log = { layer = "bridges" }
 logweaver_collector = { layer = "collect" }
 logweaver_query = { layer = "query" }
-logweaver_view = { layer = "view" }
+logweaver_decoder = { layer = "view" }
 logweaver_testkit = { layer = "tests", unsafe = true }
 logweaver_compile_fail = { layer = "tests" }
 logweaver_benchmarks = { layer = "benches" }

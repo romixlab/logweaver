@@ -1,5 +1,5 @@
 [package]
-name = "logweaver_view"
+name = "logweaver_decoder"
 description = "A run's spans, messages and fields named in eventfull's timeline, from the callsite definitions the run holds"
 readme = "README.md"
 publish = false

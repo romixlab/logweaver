@@ -15,7 +15,7 @@
 //! use eventfull_view::decode::Decoders;
 //!
 //! let mut decoders = Decoders::default();
-//! logweaver_view::register(&mut decoders);
+//! logweaver_decoder::register(&mut decoders);
 //! // timeline.set_decoders(Arc::new(decoders));
 //! # let _ = Arc::new(decoders);
 //! ```

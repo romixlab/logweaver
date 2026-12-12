@@ -105,7 +105,7 @@ fn each_run_names_its_marks_from_its_own_callsites() {
     let (run_a, run_b) = (open(&path_a, id_a), open(&path_b, id_b));
 
     let mut decoders = Decoders::default();
-    logweaver_view::register(&mut decoders);
+    logweaver_decoder::register(&mut decoders);
     let named = |run, id| -> Vec<Vec<String>> {
         let (decoder, payloads) = lane(run, id, &decoders);
         assert_eq!(decoder.kind(), DecoderKind::Registered);
