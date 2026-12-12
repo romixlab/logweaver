@@ -180,7 +180,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - A boost inside spans does not reach `tracing`'s spans and events through the bridge: the subscriber asks `selects`, which knows only the boosts everywhere. A boost everywhere reaches them (the replace hook rebuilds `tracing`'s interest cache).
 - Where: `crates/logweaver_tracing/src/subscriber.rs`.
 
-### 🚧 CAP-19 tracing-layer-cost
+### ✅ CAP-19 tracing-layer-cost
 - The layer keeps each span's state id in a table of its own, by the Registry's span id. It needs no span lookup, lock or box. A warm span allocates nothing. The table's place drops the id's generation, so a thread's spans reuse one cache line.
 - `layer()` is the stack's global filter: it answers `register_callsite`, `enabled` and `max_level_hint` from the marks' filter (CORE-4), with its boosts. A span or event the filter leaves out reaches no layer, so fmt prints only what the run records.
 - `layer_own_filter()` is the opt-in form: the same layer behind `MarksFilter`, a per-layer filter, so fmt keeps its own filter. `tracing`'s per-layer filter costs each span about 40 ns more; this form has no cost limit.
@@ -202,8 +202,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - In the runs before, both span misses came with risen floors on 4 threads.
   - After, the off miss (2.22 ns, run 2) came with floors on 1 thread at their usual 47.6 and 95.5 ns.
   - A warm frame allocates nothing. Before, 0.5.0: 244 ns net on 1 thread, one allocation a span. 0.6.0: 134 to 144 ns, the per-layer form only.
-- Open: BENCH-1's 2 ns for a span off was missed once in 9 runs, at 2.22 ns. The off path is `tracing`'s level check alone.
-- Open: on two clusters, a run's time varies by about 10 ns with where its threads run. Pinned to one cluster it varies by 0.3 ns.
+- The one miss of a span off (2.22 ns) and the spread across two clusters are BENCH-4's.
 - Where: `crates/logweaver_tracing/src/layer.rs`, `src/tracked.rs`; the floor in `crates/logweaver_benchmarks/benches/tracing_floor`.
 - Tested: `crates/logweaver_tracing/tests/it/layer.rs` (fmt and each form, the layer above and under fmt, a filter replace and a boost reaching fmt); `--bench tracing_layer` and `--bench tracing_floor`.
 
@@ -327,6 +326,8 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 🐛 BENCH-4 off-on-efficiency-cores
 - `info_span! off` misses its 2 ns limit on a loaded host. Under a 4-job build, 23 of 80 runs of the `tracing` bench gave 2.9 to 3.0 ns.
 - Pinned to an M1 Max efficiency core (Icestorm, 2.06 GHz), it takes 2.9 to 3.0 ns. On a performance core it takes 1.12 ns. The scheduler puts the measuring thread on an efficiency core when the performance cores are busy.
+- Pinned to the performance cores, `layer()`'s `info_span!` off missed once in 9 runs, at 2.22 ns, with the floors at their usual values (CAP-19). The off path is `tracing`'s level check alone.
+- On two clusters, a run's time varies by about 10 ns with where its threads run. Pinned to one cluster it varies by 0.3 ns.
 - Where: the `off` measurements of `crates/logweaver_benchmarks/benches`; the `marks` bench's 2 ns limit likely too.
 
 ## BUILD: build and tooling
