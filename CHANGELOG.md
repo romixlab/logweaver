@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
 ### Added
 
 - Each piece of a run carries the callsites, the filter and the boosts in force, so it decodes alone (CAP-22).

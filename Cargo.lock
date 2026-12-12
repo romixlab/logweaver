@@ -713,7 +713,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "logweaver"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "eventfull_core",
  "eventfull_store",
@@ -732,7 +732,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_benchmarks"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "eventfull_store",
  "exact_units",
@@ -748,11 +748,11 @@ dependencies = [
 
 [[package]]
 name = "logweaver_collector"
-version = "0.7.2"
+version = "0.8.0"
 
 [[package]]
 name = "logweaver_compile_fail"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "logweaver_marks",
  "trybuild",
@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_core"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "exact_units",
  "logweaver_core",
@@ -772,7 +772,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_decoder"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "eventfull_core",
  "eventfull_store",
@@ -788,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_log"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "eventfull_store",
  "exact_units",
@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_macros"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -815,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_marks"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "exact_units",
  "logweaver_core",
@@ -826,11 +826,11 @@ dependencies = [
 
 [[package]]
 name = "logweaver_query"
-version = "0.7.2"
+version = "0.8.0"
 
 [[package]]
 name = "logweaver_remote"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "exact_units",
  "logweaver_marks",
@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_remote_api"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "exact_units",
  "logweaver_testkit",
@@ -855,11 +855,11 @@ dependencies = [
 
 [[package]]
 name = "logweaver_ring"
-version = "0.7.2"
+version = "0.8.0"
 
 [[package]]
 name = "logweaver_testkit"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "eventfull_core",
  "eventfull_store",
@@ -872,7 +872,7 @@ dependencies = [
 
 [[package]]
 name = "logweaver_tracing"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "exact_units",
  "logweaver",
