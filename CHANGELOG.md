@@ -6,6 +6,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: crate `logweaver_view` is renamed `logweaver_decoder` (CAP-13).
+
 ### Added
 
 - `logweaver_tracing::layer()`: a `tracing_subscriber` layer that stacks with fmt over a Registry (CAP-14).

@@ -709,6 +709,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "logweaver_decoder"
+version = "0.5.0"
+dependencies = [
+ "eventfull_core",
+ "eventfull_store",
+ "eventfull_view",
+ "exact_units",
+ "logweaver",
+ "logweaver_core",
+ "logweaver_marks",
+ "logweaver_testkit",
+ "shrink_wrap",
+ "tempfile",
+]
+
+[[package]]
 name = "logweaver_macros"
 version = "0.5.0"
 dependencies = [
@@ -787,22 +803,6 @@ dependencies = [
  "tracing-core",
  "tracing-subscriber",
  "ww_version",
-]
-
-[[package]]
-name = "logweaver_view"
-version = "0.5.0"
-dependencies = [
- "eventfull_core",
- "eventfull_store",
- "eventfull_view",
- "exact_units",
- "logweaver",
- "logweaver_core",
- "logweaver_marks",
- "logweaver_testkit",
- "shrink_wrap",
- "tempfile",
 ]
 
 [[package]]

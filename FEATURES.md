@@ -135,10 +135,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - A trace held in memory is saved into a project file on request.
 
 ### ✅ CAP-13 span-decoder
-- `logweaver_view` names the marks of a run in eventfull's timeline. A decoder made per run (eventfull TL-90) reads the run's `logweaver.callsites` track once and names each `MarkItem` from it. Runs of other processes give one number to other callsites; each is named from its own. An application registers it in one call (`register`). With `register_with_own_run`, the run the process writes is named from its live callsites, also those not sealed yet.
+- `logweaver_decoder` names the marks of a run in eventfull's timeline. A decoder made per run (eventfull TL-90) reads the run's `logweaver.callsites` track once and names each `MarkItem` from it. Runs of other processes give one number to other callsites; each is named from its own. An application registers it in one call (`register`). With `register_with_own_run`, the run the process writes is named from its live callsites, also those not sealed yet.
 - Labels, longest first: the message with its arguments filled in (`logweaver_core::pieces`) and the fields it does not place, the message alone, the callsite's name. The tooltip lists each field by name, the level, the place, the cause; the colour category is the level. A warm frame allocates nothing.
-- Where: `crates/logweaver_view/src` (`lib.rs` the factory, `table.rs` the run's and the live tables, `decoder.rs`); `crates/logweaver_core/src/message.rs`.
-- Tested: `crates/logweaver_view/tests/it/two_runs.rs`: two writer processes give callsite 1 to other callsites, each run is named from its own, a warm frame counts no allocation. `tests/it/own.rs`; the unit tests of `decoder.rs` and `message.rs`.
+- Where: `crates/logweaver_decoder/src` (`lib.rs` the factory, `table.rs` the run's and the live tables, `decoder.rs`); `crates/logweaver_core/src/message.rs`.
+- Tested: `crates/logweaver_decoder/tests/it/two_runs.rs`: two writer processes give callsite 1 to other callsites, each run is named from its own, a warm frame counts no allocation. `tests/it/own.rs`; the unit tests of `decoder.rs` and `message.rs`.
 
 ### ✅ CAP-14 tracing-layer-form
 - `logweaver_tracing::layer()`: CAP-8's subscriber as a `tracing_subscriber` layer over a Registry. It stacks with the fmt layer, so an application keeps its console output and records into a run.

@@ -34,7 +34,7 @@ pub fn open(path: &Path, id: RunId) -> RunReader {
 
 /// The lanes of `run` that hold marks: each track's id and items.
 pub fn lanes(run: &RunReader) -> Vec<(TrackId, ItemsOwned)> {
-    let mark = logweaver_view::mark_type();
+    let mark = logweaver_decoder::mark_type();
     run.events
         .tracks()
         .filter_map(|(id, def)| Some((id, def?.items.clone())))
