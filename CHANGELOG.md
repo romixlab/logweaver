@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
 ### Changed
 
 - Breaking: `logweaver_tracing::layer()` is the stack's global filter; fmt prints only what it records (CAP-19).
