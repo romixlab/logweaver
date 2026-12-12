@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
 ### Changed
 
 - Breaking: crate `logweaver_view` is renamed `logweaver_decoder` (CAP-13).
