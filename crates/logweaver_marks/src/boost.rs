@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use exact_units::{Bytes, Millis, Nanos, Rounding, Seq, units};
 
+use crate::Level;
 use crate::callsite::{Callsite, MarkKind};
 use crate::clock::now;
 use crate::filter::{self, Filter, FilterOrigin};
@@ -188,6 +189,16 @@ impl Boosts {
             .flatten()
             .filter(|b| b.span.is_none())
             .fold(filter.clone(), |raised, b| raised.raised(&b.filter))
+    }
+
+    /// The finest level a boost inside spans selects for any target; `None` while none is in force.
+    pub(crate) fn max_level_in_spans(&self) -> Option<Level> {
+        self.slots
+            .iter()
+            .flatten()
+            .filter(|b| b.span.is_some())
+            .map(|b| b.filter.max_level())
+            .fold(None, Option::max)
     }
 
     /// The slots of the boosts inside spans that select `callsite` (unless the filter in force does, `on`) and that

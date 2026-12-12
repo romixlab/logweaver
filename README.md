@@ -16,6 +16,7 @@ logweaver is at its start: the hot path (`logweaver_marks`) and its logging macr
 - **Crash safety.** A collector process holds the records an application writes, so a crash or an OOM kill of the application loses nothing it logged. Logging in the application's own process is the simpler option.
 - **Logs, spans and metrics together.** Spans join across processes by W3C trace context; metrics are series beside the logs.
 - **For people and agents.** A timeline for people; compact queries for agents.
+- **Libraries' logs on the same timeline.** `logweaver_tracing` records `tracing` and `logweaver_log` records `log`, the two facades libraries log through. The marks macros stay the fast path for the application's own code.
 
 ## Crates
 
@@ -29,6 +30,7 @@ logweaver is at its start: the hot path (`logweaver_marks`) and its logging macr
 | [`logweaver_macros`](crates/logweaver_macros) | capture | The proc macros behind logweaver_marks' error!, warn!, info!, debug!, trace!, span! and event! |
 | [`logweaver_marks`](crates/logweaver_marks) | capture | The hot path of logweaver: callsite statics, span guards and instants, buffers per thread and their drain |
 | [`logweaver_remote`](crates/logweaver_remote) | capture | The filter of logweaver's marks served as a WireWeaver resource, read and replaced by tools and agents |
+| [`logweaver_log`](crates/logweaver_log) | bridges | A log::Log that records the log calls of libraries as logweaver marks |
 | [`logweaver_tracing`](crates/logweaver_tracing) | bridges | A tracing subscriber and layer that record the spans and events of libraries as logweaver marks |
 | [`logweaver_collector`](crates/logweaver_collector) | collect | The collector of logweaver: reads applications' rings, seals their runs, records how each process ended and samples it from outside |
 | [`logweaver_query`](crates/logweaver_query) | query | Queries over logged runs for people and agents: spans by duration, errors by kind, runs compared |

@@ -23,6 +23,9 @@ logweaver_testkit = { workspace = true }
 eventfull_store = { workspace = true }
 # The writer whose time a record the marks bench measures
 logweaver = { workspace = true }
+# The log bench: the logger, and the log macros it measures
+log = { workspace = true }
+logweaver_log = { workspace = true }
 logweaver_tracing = { workspace = true }
 # The span and event macros the tracing benches measure
 tracing = { workspace = true, features = ["std"] }
@@ -42,6 +45,11 @@ harness = false
 # The same limits for logweaver_tracing's layer over a Registry (BENCH-1)
 [[bench]]
 name = "tracing_layer"
+harness = false
+
+# The cost of log::info! through logweaver_log next to info! and tracing's subscriber, in one run (BENCH-1)
+[[bench]]
+name = "log"
 harness = false
 
 [lints]

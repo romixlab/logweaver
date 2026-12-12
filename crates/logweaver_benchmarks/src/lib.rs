@@ -9,6 +9,9 @@
 //!
 //! The bench `tracing` checks the same limits for `logweaver_tracing`: an `info_span!` entered and closed with the
 //! subscriber off, and on one thread and on four at once: `cargo bench -p logweaver_benchmarks --bench tracing`.
+//!
+//! The bench `log` measures `log::info!` through `logweaver_log`, formatted and with key-values, next to `info!` and
+//! `tracing`'s `info!` on the subscriber, all in one process: `cargo bench -p logweaver_benchmarks --bench log`.
 
 pub mod latency;
 pub mod report;

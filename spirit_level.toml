@@ -52,6 +52,7 @@ logweaver_marks = { layer = "capture" }
 logweaver_remote = { layer = "capture" }
 logweaver_remote_api = { layer = "contract" }
 logweaver_tracing = { layer = "bridges" }
+logweaver_log = { layer = "bridges" }
 logweaver_collector = { layer = "collect" }
 logweaver_query = { layer = "query" }
 logweaver_view = { layer = "view" }
@@ -214,9 +215,9 @@ reason = "no finding left; a new one fails the run"
 [lints.dead-pub]
 level = "deny"
 reason = "no finding left; a new one fails the run"
-# The APIs of logweaver, logweaver_marks and logweaver_tracing are for applications and eventfull, outside the
+# The APIs of logweaver, logweaver_log, logweaver_marks and logweaver_tracing are for applications and eventfull, outside the
 # workspace; logweaver's clock keys and track names are the trace panel's contract
-skip = ["logweaver", "logweaver_marks", "logweaver_tracing"]
+skip = ["logweaver", "logweaver_log", "logweaver_marks", "logweaver_tracing"]
 
 [lints.dev-debug-off]
 level = "deny"

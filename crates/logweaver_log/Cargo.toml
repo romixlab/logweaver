@@ -1,0 +1,37 @@
+[package]
+name = "logweaver_log"
+description = "A log::Log that records the log calls of libraries as logweaver marks"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+# Counts of what the logger lost
+exact_units = { workspace = true, features = ["counting"] }
+# The Log trait, its records and their key-values (kv)
+log = { workspace = true, features = ["kv"] }
+logweaver_marks = { workspace = true }
+# The hasher of the callsite tables: a few words of a site hashed on each record
+rustc-hash = { workspace = true }
+
+[dev-dependencies]
+# The run a test writes and reads back
+eventfull_store = { workspace = true }
+logweaver = { workspace = true }
+logweaver_core = { workspace = true, features = ["std"] }
+shrink_wrap = { workspace = true, features = ["std"] }
+logweaver_marks = { workspace = true, features = ["fakes"] }
+# A dependency that logs, and the runs to write into
+logweaver_testkit = { workspace = true }
+logweaver_tracing = { workspace = true }
+# The tracing route beside the log route. Not its log feature: dev features unify across the workspace's builds and
+# would grow every tracing macro of the other crates' tests
+tracing = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true

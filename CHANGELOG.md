@@ -10,6 +10,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 - `logweaver_tracing::layer()`: a `tracing_subscriber` layer that stacks with fmt over a Registry (CAP-14).
 - Bench `tracing_layer`: the tracing layer's cost under the subscriber's limits (BENCH-1).
+- `logweaver_log`: a `log::Log` that records libraries' `log` calls as marks, key-values as fields (CAP-20).
+- `logweaver_marks::max_level_boosted`: the finest level the filter and its boosts select (CAP-20).
+- `logweaver_marks::Text` and `TEXT_MAX`: the bounded text formatter, shared by the bridges (CAP-20).
+- Bench `log`: `log::info!` next to `info!` and `tracing`'s subscriber in one run (BENCH-1).
 
 ## [0.5.0] - 2026-12-11
 

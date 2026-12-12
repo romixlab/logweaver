@@ -35,6 +35,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 | `logweaver_ring` | The shared-memory ring between an application and its collector. |
 | `logweaver` | What an application links: macros, call sites, buffers per thread, writers. |
 | `logweaver_tracing` | A `tracing` layer: libraries' events and spans as logweaver records. |
+| `logweaver_log` | A `log::Log`: libraries' `log` records as logweaver records. |
 | `logweaver_remote_api` | The remote filter's WireWeaver API, which tools and agents link. |
 | `logweaver_remote` | The marks' filter served over WireWeaver: read and replaced from outside the process. |
 | `logweaver_collector` | The collector: rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
@@ -61,7 +62,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### ✅ CORE-4 levels-and-targets
 - Levels, targets and the filter that selects them at run time, the same for the macros and the `tracing` layer.
 - A filter is directives in `RUST_LOG`'s form (`eventfull_store=debug,ww_tape::read=trace`): a default level and a level per target. The longest target that covers a callsite's target decides. An application reads it from `LOGWEAVER_LOG` at start (`Filter::from_env`) and replaces it at run time (`set_filter`). Span and regular-expression filters are refused.
-- Each callsite caches whether the filter selects it, decided at its first mark: a mark that is off stays one load and one branch. Replacing the filter recomputes the cache of every callsite seen, then runs the hooks of bridges; `logweaver_tracing`'s rebuilds `tracing`'s interest cache.
+- Each callsite caches whether the filter selects it, decided at its first mark: a mark that is off stays one load and one branch. Replacing the filter recomputes the cache of every callsite seen, then runs the hooks of bridges. `logweaver_tracing`'s rebuilds `tracing`'s interest cache; `logweaver_log`'s sets `log`'s maximum level.
 - Where: `Level` in `crates/logweaver_core/src/level.rs`, saved in 3 bits; `Filter`, `set_filter` and the hooks in `crates/logweaver_marks/src/filter.rs`, the cache in `src/callsite.rs`.
 - Tested: `crates/logweaver_marks/src/filter.rs` (directives), `tests/it/filter.rs` and `crates/logweaver_tracing/tests/it/filter.rs` (targets, replaces, a replace while threads mark); a mark off in BENCH-1.
 
@@ -186,6 +187,16 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - A table of the layer's own, from span id to state, would replace the extensions and their allocation. A span would still pay the Registry and the per-layer filter, 40 ns net, on top of the subscriber's 47 ns.
 - Where: `crates/logweaver_tracing/src/layer.rs`.
 
+### ✅ CAP-20 log-facade
+- `logweaver_log`: a `log::Log` that records the `log` calls of libraries as marks; `init()` installs it. The marks macros stay the fast path for the application's own code.
+- Each `log` site (target, file, line, level) becomes a marks callsite at its first record. A static message is the callsite's message and name; a formatted one goes into a `message` field, cut at `TEXT_MAX` and counted.
+- Key-values (log's `kv`) are the callsite's fields, named by their keys: numbers, booleans and text as they are, other values formatted. A key the callsite lacks is counted lost.
+- The filter, the budgets and the boosts apply as to the marks. `log`'s maximum level follows `max_level_boosted` through a replace hook, so a call finer than every selected level is `log`'s own check.
+- A warm call finds its callsite in a cache of its thread by the addresses of its file and target, and allocates nothing. A record made by hand, its file not static, looks in a shared table under a lock.
+- Beside `tracing`: one `log` logger per process, so `log` records go through `logweaver_log` or through `tracing_log::LogTracer` into `logweaver_tracing`, never both. `tracing`'s `log-always` would record each event twice; the crate docs and README say so.
+- Where: `crates/logweaver_log` (`lib.rs` the logger, `callsites.rs`, `values.rs`); `max_level_boosted` in `crates/logweaver_marks/src/filter.rs`; `Text` in `crates/logweaver_marks/src/text.rs`, shared with `logweaver_tracing`.
+- Tested: `crates/logweaver_log/tests/it/run.rs` (a dependency's `log::info!` in a run read back), `records.rs`, `filter.rs` (filter, boost, budget, maximum level), `tracing_route.rs`, `warm.rs`; `--bench log` (BENCH-1).
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring
@@ -249,6 +260,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - a mark off: 2 ns;
   - a span on: 100 ns on 1 thread, 150 ns on 4 at once, net of the two clock reads a span takes (BENCH-2);
   - a record into the run: 200 ns and 16 bytes;
+  - `log::info!` on through `logweaver_log`: 150 ns on 1 thread and 200 ns on 4 with key-values, 250 and 300 ns with a formatted message, as `tracing`'s formatted `info!`;
   - a frame's marks: under 1% of the frame;
   - a warm frame: no extra allocation.
 - Where: `crates/logweaver_benchmarks/benches`.
@@ -258,6 +270,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - `tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads.
   - `tracing` also: a frame's share, records lost and a warm frame's allocations.
   - `tracing_layer` (`--bench tracing_layer`): the same through `logweaver_tracing`'s layer on a Registry (CAP-14), under the same limits.
+  - `log` (`--bench log`): Quill's message through `info!`, `tracing`'s `info!` on the subscriber, and `log::info!` formatted and with key-values (CAP-20). All four run in one process, so a loaded machine slows each alike.
 - Tested on an M1 Max (Linux):
   - marks: a mark off and `span!` off take 0.33 ns. A span on takes 68 ns on 1 thread and 73 ns on 4; `span!` with a field on takes 81 ns. A warm frame allocates nothing.
   - `logweaver_tracing`: `info_span!` off takes 1.12 ns. On, it takes 99 ns on 1 thread and 99 to 101 ns on 4; a clock read there is 19.5 ns.
@@ -265,6 +278,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - with the filter (CORE-4), on the performance cores: a mark off takes 0.33 ns, `info_span!` on 98 to 99 ns.
   - the writer: a record of spans 3 deep into a run in memory takes 68 ns on the drain's thread. It holds 7.2 bytes, sealed.
   - `info!` with Quill's message: off 0.33 ns; on 56 ns on 1 thread and 56 ns on 4 (p99.9 up to 259 ns).
+  - `log` bench on m1-omarchy, 3 other sessions building: off, `log::info!` takes 0.33 ns, as `tracing::info!`; `info!` 1.32 ns.
+  - on, 1 and 4 threads: `info!` 57 ns, `tracing::info!` formatted 153 to 165 ns, `log::info!` formatted 146 ns, `log::info!` key-values 94 to 97 ns. Warm frames of `log` calls allocate nothing.
+  - `log` alone, with a logger that does nothing, takes 7 ns a call and 16 ns with a visit of three key-values.
   - a frame (a span and 10 instants), marks on: 484 ns, 0.0029% of a 60 Hz frame; through `logweaver_tracing` 720 ns, 0.0043%.
 - The frame is 1/60 s: its work is not timed, as marks of microseconds vanish in the noise of a real frame's work.
 

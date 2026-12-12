@@ -348,7 +348,10 @@ impl Selection {
         for callsite in &self.seen {
             decide(&self.in_force, &self.boosts, callsite);
         }
-        MAX_RANK.store(self.in_force.max_level().map_or(0, Level::rank), Ordering::Relaxed);
+        let max = self.in_force.max_level();
+        MAX_RANK.store(max.map_or(0, Level::rank), Ordering::Relaxed);
+        let boosted = max.max(self.boosts.max_level_in_spans());
+        MAX_RANK_BOOSTED.store(boosted.map_or(0, Level::rank), Ordering::Relaxed);
     }
 }
 
@@ -363,6 +366,9 @@ static SELECTION: Mutex<Selection> = Mutex::new(Selection {
 
 /// The rank of the finest level the filter selects anywhere; 0 for none.
 static MAX_RANK: AtomicU8 = AtomicU8::new(0);
+
+/// The rank of the finest level the filter or a boost inside spans selects anywhere; 0 for none.
+static MAX_RANK_BOOSTED: AtomicU8 = AtomicU8::new(0);
 
 /// The number of the latest change; 0 before the first.
 static CHANGE_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -464,6 +470,15 @@ pub fn filter() -> Filter {
 /// selects nothing.
 pub fn max_level() -> Option<Level> {
     Level::from_rank(MAX_RANK.load(Ordering::Relaxed))
+}
+
+/// The finest level a mark may be recorded at anywhere: [`max_level`], raised also by the boosts inside spans; `None`
+/// when nothing is selected.
+///
+/// A bridge whose API checks one global level before it calls the bridge, as `log` does, sets that level from it, so
+/// that a boost inside spans reaches the calls made within those spans.
+pub fn max_level_boosted() -> Option<Level> {
+    Level::from_rank(MAX_RANK_BOOSTED.load(Ordering::Relaxed))
 }
 
 /// Whether the filter in force, raised by the boosts everywhere, selects marks of `target` at `level`.

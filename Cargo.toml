@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_remote", "crates/logweaver_remote_api", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing", "crates/logweaver_view"]
+members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_log", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_remote", "crates/logweaver_remote_api", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing", "crates/logweaver_view"]
 
 [workspace.package]
 version = "0.5.0"
@@ -13,6 +13,7 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 logweaver = { path = "crates/logweaver" }
 logweaver_core = { path = "crates/logweaver_core" }
+logweaver_log = { path = "crates/logweaver_log" }
 logweaver_macros = { path = "crates/logweaver_macros" }
 logweaver_marks = { path = "crates/logweaver_marks" }
 logweaver_remote_api = { path = "crates/logweaver_remote_api" }
@@ -61,6 +62,11 @@ tracing = { version = "0.1.44", default-features = false }
 tracing-core = { version = "0.1.36", default-features = false }
 # The layer form of logweaver_tracing: the Registry's span ids and extensions, per-layer filters; fmt in tests
 tracing-subscriber = { version = "0.3.23", default-features = false }
+
+# The log facade: logweaver_log's Log, its records and their key-values
+log = { version = "0.4.33", default-features = false }
+# logweaver_log's callsite tables: a fast hasher for a few words a record
+rustc-hash = { version = "2.1", default-features = false }
 
 [workspace.lints.rust]
 # Unsafe code only in the crates spirit_level.toml's map marks unsafe; each sets unsafe_code = "deny" in its own [lints]

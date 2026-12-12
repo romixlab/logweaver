@@ -10,7 +10,8 @@ use exact_units::{Millis, Nanos, Seq};
 use logweaver_marks::fakes::Collect;
 use logweaver_marks::{
     ActiveBoost, BOOST_CHANGES_MAX, Boost, BoostChange, Callsite, Drain, Filter, FilterOrigin, Level, boost,
-    boost_from, boosts, end_boost, end_boosts_due, filter, instant, max_level, selects, set_filter, span,
+    boost_from, boosts, end_boost, end_boosts_due, filter, instant, max_level, max_level_boosted, selects, set_filter,
+    span,
 };
 
 static READ: Callsite = Callsite::span("tape.read").at("ww_tape::read", file!(), line!());
@@ -335,4 +336,17 @@ fn a_span_whose_boost_ended_stays_out_of_the_boost_that_took_its_slot() {
         [2],
         "inside the new boost's span only, not after it in the outer span"
     );
+}
+
+#[test]
+fn a_boost_inside_spans_raises_the_boosted_max_level_only() {
+    set_filter("info".parse().unwrap());
+    assert_eq!(max_level_boosted(), Some(Level::Info), "the filter's alone");
+    let id = boost(Boost::in_spans("app.frame", "ww_tape=trace".parse().unwrap(), LASTING)).unwrap();
+    assert_eq!(max_level(), Some(Level::Info), "outside the spans, the filter's");
+    assert_eq!(max_level_boosted(), Some(Level::Trace), "inside the spans, the boost's");
+    assert!(end_boost(id, FilterOrigin::Call), "in force until ended");
+    assert_eq!(max_level_boosted(), Some(Level::Info), "the filter's again");
+    set_filter(Filter::OFF);
+    assert_eq!(max_level_boosted(), None, "nothing selected");
 }
