@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-13
+
 ### Added
 - Docs page and example `logs_per_day`: logs cut per day and kept by a keep time (CAP-22).
 
