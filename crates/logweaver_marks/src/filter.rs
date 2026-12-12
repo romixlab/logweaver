@@ -127,9 +127,23 @@ impl Filter {
     ///
     /// When the variable is not Unicode, or [`Filter::parse`] refuses its text.
     pub fn from_env() -> Result<Self, FilterError> {
-        match std::env::var(FILTER_ENV) {
+        Self::from_env_or(Self::OFF)
+    }
+
+    /// The filter of the directives in [`FILTER_ENV`]; `default` when it is not set.
+    ///
+    /// # Errors
+    ///
+    /// When the variable is not Unicode, or [`Filter::parse`] refuses its text.
+    pub fn from_env_or(default: Self) -> Result<Self, FilterError> {
+        Self::from_var(std::env::var(FILTER_ENV), default)
+    }
+
+    /// The filter of a variable's value as read; `default` when it is not set.
+    fn from_var(var: Result<String, std::env::VarError>, default: Self) -> Result<Self, FilterError> {
+        match var {
             Ok(text) => Self::parse(&text),
-            Err(std::env::VarError::NotPresent) => Ok(Self::OFF),
+            Err(std::env::VarError::NotPresent) => Ok(default),
             Err(error) => Err(FilterError::Env(error)),
         }
     }
@@ -538,6 +552,23 @@ mod tests {
 
     fn parse(text: &str) -> Filter {
         Filter::parse(text).unwrap()
+    }
+
+    #[test]
+    fn a_variable_not_set_gives_the_default_and_a_set_one_its_directives() {
+        let default = Filter::up_to(Level::Info);
+        let unset = Filter::from_var(Err(std::env::VarError::NotPresent), default.clone());
+        assert_eq!(unset, Ok(default.clone()), "not set");
+        let set = Filter::from_var(Ok("warn".to_owned()), default.clone());
+        assert_eq!(
+            set,
+            Ok(Filter::up_to(Level::Warn)),
+            "its directives win over the default"
+        );
+        let empty = Filter::from_var(Ok(String::new()), default.clone());
+        assert_eq!(empty, Ok(Filter::OFF), "set and empty selects nothing");
+        let bad = Filter::from_var(Ok("ww_tape=loud".to_owned()), default);
+        assert!(matches!(bad, Err(FilterError::Level(_))), "{bad:?}");
     }
 
     #[test]

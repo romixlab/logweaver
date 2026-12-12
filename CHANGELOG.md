@@ -6,6 +6,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- `Filter::from_env_or`: `LOGWEAVER_LOG`'s directives, or a given default when it is not set (CAP-21).
+
 ## [0.7.0] - 2026-12-12
 
 ### Changed
