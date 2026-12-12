@@ -83,22 +83,38 @@ impl Tracked {
         from.iter().chain(wrapped).take(PROBES_MAX)
     }
 
+    /// The entry span `id` hashes to: where it is found unless its place was taken when it was made.
+    #[inline]
+    fn home(&self, id: u64) -> Option<&Entry> {
+        self.entries.get(place(id))
+    }
+
     /// Keeps `state` as the state of span `id`, new to the table; `false` when it holds [`SPANS_OPEN_MAX`] aside.
     #[inline]
     pub(crate) fn insert(&self, id: u64, state: NonZeroU64) -> bool {
-        let taken = self.probes(id).find(|entry| {
-            entry
-                .state
-                .compare_exchange(0, state.get(), Ordering::Acquire, Ordering::Relaxed)
-                .is_ok()
-        });
-        match taken {
-            Some(entry) => {
-                entry.id.store(id, Ordering::Release);
-                true
-            }
-            None => self.insert_aside(id, state),
+        match self.home(id) {
+            Some(entry) if Self::take(entry, id, state) => true,
+            _ => self.insert_probed(id, state),
         }
+    }
+
+    /// Takes `entry` for span `id` when it is free.
+    #[inline]
+    fn take(entry: &Entry, id: u64, state: NonZeroU64) -> bool {
+        let taken = entry
+            .state
+            .compare_exchange(0, state.get(), Ordering::Acquire, Ordering::Relaxed)
+            .is_ok();
+        if taken {
+            entry.id.store(id, Ordering::Release);
+        }
+        taken
+    }
+
+    /// Keeps span `id` in a later entry of its probes, or aside, when its home entry is taken.
+    #[inline(never)]
+    fn insert_probed(&self, id: u64, state: NonZeroU64) -> bool {
+        self.probes(id).any(|entry| Self::take(entry, id, state)) || self.insert_aside(id, state)
     }
 
     #[cold]
@@ -115,6 +131,17 @@ impl Tracked {
     /// The state of span `id`; `None` when the layer does not record it.
     #[inline]
     pub(crate) fn get(&self, id: u64) -> Option<NonZeroU64> {
+        match self.home(id) {
+            Some(entry) if entry.id.load(Ordering::Acquire) == id => {
+                NonZeroU64::new(entry.state.load(Ordering::Relaxed))
+            }
+            _ => self.get_probed(id),
+        }
+    }
+
+    /// The state of span `id` when its home entry holds another span.
+    #[inline(never)]
+    fn get_probed(&self, id: u64) -> Option<NonZeroU64> {
         match self.probes(id).find(|entry| entry.id.load(Ordering::Acquire) == id) {
             Some(entry) => NonZeroU64::new(entry.state.load(Ordering::Relaxed)),
             None => self.get_aside(id),
@@ -132,13 +159,26 @@ impl Tracked {
     /// Takes span `id` out of the table, at its close; its state, `None` when the layer does not record it.
     #[inline]
     pub(crate) fn remove(&self, id: u64) -> Option<NonZeroU64> {
+        match self.home(id) {
+            Some(entry) if entry.id.load(Ordering::Acquire) == id => Self::free(entry),
+            _ => self.remove_probed(id),
+        }
+    }
+
+    /// Frees `entry`; the state it held.
+    #[inline]
+    fn free(entry: &Entry) -> Option<NonZeroU64> {
+        let state = NonZeroU64::new(entry.state.load(Ordering::Relaxed));
+        entry.id.store(0, Ordering::Relaxed);
+        entry.state.store(0, Ordering::Release);
+        state
+    }
+
+    /// Takes span `id` out of a later entry of its probes, or aside, when its home entry holds another span.
+    #[inline(never)]
+    fn remove_probed(&self, id: u64) -> Option<NonZeroU64> {
         match self.probes(id).find(|entry| entry.id.load(Ordering::Acquire) == id) {
-            Some(entry) => {
-                let state = NonZeroU64::new(entry.state.load(Ordering::Relaxed));
-                entry.id.store(0, Ordering::Relaxed);
-                entry.state.store(0, Ordering::Release);
-                state
-            }
+            Some(entry) => Self::free(entry),
             None => self.remove_aside(id),
         }
     }
@@ -249,5 +289,20 @@ mod tests {
             }
         });
         assert_eq!(tracked.aside_len.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_span_past_its_taken_home_is_found_after_the_home_is_freed() {
+        let tracked = Tracked::new();
+        let [home, second, third] = colliding(3).try_into().unwrap();
+        assert!(tracked.insert(home, state(1)));
+        assert!(tracked.insert(second, state(2)), "past its home, taken by the first");
+        assert_eq!(tracked.remove(home), Some(state(1)));
+        assert_eq!(tracked.get(second), Some(state(2)), "found though its home is free");
+        assert!(tracked.insert(third, state(3)), "the free home taken again");
+        assert_eq!(tracked.get(third), Some(state(3)));
+        assert_eq!(tracked.remove(second), Some(state(2)), "removed from past its home");
+        assert_eq!(tracked.get(second), None);
+        assert_eq!(tracked.get(third), Some(state(3)), "the home's span untouched");
     }
 }
