@@ -201,7 +201,6 @@ struct State {
     entered: [Cell<u64>; BOOSTS_MAX],
 }
 
-// spirit-level: allow(thread-local-state) the calling thread's own marking state: the span guards, marks and suppress guards of that thread change it, nothing else reads it
 thread_local! {
     static STATE: State = const {
         State {
