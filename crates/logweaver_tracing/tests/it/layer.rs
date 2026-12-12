@@ -19,16 +19,16 @@ use crate::{arg, drained, name, named, text};
 
 /// What the fmt layer printed.
 #[derive(Clone, Default)]
-struct Printed(Arc<Mutex<Vec<u8>>>);
+pub(crate) struct Printed(Arc<Mutex<Vec<u8>>>);
 
 #[cfg(test)]
 impl Printed {
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
     }
 
     /// The lines printed that contain `part`.
-    fn lines_with(&self, part: &str) -> usize {
+    pub(crate) fn lines_with(&self, part: &str) -> usize {
         self.text().lines().filter(|line| line.contains(part)).count()
     }
 }
@@ -58,7 +58,7 @@ enum Form {
 
 /// A fmt layer that prints every level into `printed`.
 #[cfg(test)]
-fn fmt_into<S>(printed: Printed) -> impl Layer<S>
+pub(crate) fn fmt_into<S>(printed: Printed) -> impl Layer<S>
 where
     S: tracing::Subscriber + for<'a> LookupSpan<'a>,
 {

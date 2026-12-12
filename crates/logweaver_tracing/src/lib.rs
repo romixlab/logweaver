@@ -78,6 +78,19 @@
 //! Pick [`layer`] unless the console must show what the run leaves out. `tracing`'s per-layer filters cost each
 //! span about as much again as the Registry does. `cargo bench -p logweaver_benchmarks --bench tracing_layer`
 //! measures [`layer`] against its limits; `--bench tracing_floor` shows both forms beside `tracing`'s own floor.
+//!
+//! # Beside an `EnvFilter`
+//!
+//! An application with its own stack keeps it and adds [`layer`]; `logweaver::start!` opens the run beside it. An
+//! `EnvFilter` added with `.with(...)` is a global filter as well, so two filters decide for every layer:
+//!
+//! | Stack | `fmt` prints | The run records |
+//! |---|---|---|
+//! | `EnvFilter` (`RUST_LOG`), `fmt`, [`layer`] | what both filters select | what both filters select |
+//! | `fmt` behind `.with_filter(EnvFilter)`, [`layer_own_filter`] | what `RUST_LOG` selects | what `LOGWEAVER_LOG` selects |
+//!
+//! With `RUST_LOG=debug` and `LOGWEAVER_LOG=info`, the first stack prints and records info alone; so it does with
+//! the two swapped. The second prints debug and records info.
 
 mod callsites;
 mod entered;

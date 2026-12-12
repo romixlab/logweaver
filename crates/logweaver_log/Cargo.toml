@@ -29,6 +29,8 @@ logweaver_marks = { workspace = true, features = ["fakes"] }
 # A dependency that logs, and the runs to write into
 logweaver_testkit = { workspace = true }
 logweaver_tracing = { workspace = true }
+# The project file of the setup's run, in a scratch folder
+tempfile = { workspace = true }
 # The tracing route beside the log route. Not its log feature: dev features unify across the workspace's builds and
 # would grow every tracing macro of the other crates' tests
 tracing = { workspace = true, features = ["std"] }

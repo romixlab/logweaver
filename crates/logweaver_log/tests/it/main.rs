@@ -10,6 +10,7 @@ use logweaver_testkit::alloc::Counting;
 mod filter;
 mod records;
 mod run;
+mod setup;
 mod tracing_route;
 mod warm;
 
