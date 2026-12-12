@@ -87,9 +87,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - The run's shape, which eventfull's trace panel reads:
   - one events track per thread and depth, with `Ends::Spans` and the dimensions `depth` and `thread`, a `MarkItem` per record;
   - series tracks with a `group` dimension (CAP-10);
-  - callsite definitions as typed items (`CallsiteDef`), each once, on the track `logweaver.callsites`;
+  - callsite definitions as typed items (`CallsiteDef`), each put once, on the keyed state track `logweaver.callsites` (key: the callsite's number), which each piece of the run carries (CAP-22);
   - what was lost as `Loss` items on the track `logweaver.losses`: per thread, the marks' totals and the writer's own;
-  - each replace of the filter as a `FilterChange` on the track `logweaver.filters` (CAP-15);
+  - each replace of the filter as a `FilterChange` on the track `logweaver.filters` (CAP-15), and the filter in force on the state track `logweaver.filter_in_force`;
+  - the boosts in force on the keyed state track `logweaver.boosts_in_force` (CAP-17);
+  - a map track from the host clock to UTC (key 0x5554), its segment read at the writer's start (CAP-22);
   - times in ns of the host's monotonic clock (key 0x4057), which lines up with live data on the host clock with no map;
   - the marks' clock and its map to the host clock, read once at the start with an error bound;
   - the API bundle of `logweaver_core`, so a reader decodes the run without logweaver's crates (`run_options`).
@@ -137,7 +139,8 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - A trace held in memory is saved into a project file on request.
 
 ### ✅ CAP-13 span-decoder
-- `logweaver_decoder` names the marks of a run in eventfull's timeline. A decoder made per run (eventfull TL-90) reads the run's `logweaver.callsites` track once and names each `MarkItem` from it. Runs of other processes give one number to other callsites; each is named from its own. An application registers it in one call (`register`). With `register_with_own_run`, the run the process writes is named from its live callsites, also those not sealed yet.
+- `logweaver_decoder` names the marks of a run in eventfull's timeline. A decoder made per run (eventfull TL-90) reads the definitions in force on the run's keyed `logweaver.callsites` track once and names each `MarkItem` from them. Runs of other processes give one number to other callsites; each is named from its own. An application registers it in one call (`register`). With `register_with_own_run`, the run the process writes is named from its live callsites, also those not sealed yet.
+- A run whose first pieces are gone names its marks from the pieces left (CAP-22).
 - Labels, longest first: the message with its arguments filled in (`logweaver_core::pieces`) and the fields it does not place, the message alone, the callsite's name. The tooltip lists each field by name, the level, the place, the cause; the colour category is the level. A warm frame allocates nothing.
 - Where: `crates/logweaver_decoder/src` (`lib.rs` the factory, `table.rs` the run's and the live tables, `decoder.rs`); `crates/logweaver_core/src/message.rs`.
 - Tested: `crates/logweaver_decoder/tests/it/two_runs.rs`: two writer processes give callsite 1 to other callsites, each run is named from its own, a warm frame counts no allocation. `tests/it/own.rs`; the unit tests of `decoder.rs` and `message.rs`.
@@ -157,7 +160,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Every change of the filter is a record of the run, so a reader sees which records were selected when. Each replace is kept as a `FilterChange` (number, time, filter, origin), and the drain hands it to its sink before its records (`Sink::filter`).
 - Where: `set_filter_from`, `FilterChange` and the last `FILTER_CHANGES_MAX` changes in `crates/logweaver_marks/src/filter.rs`, handed on in `src/drain.rs`. The API in `crates/logweaver_remote_api`, served by `FilterServer` in `crates/logweaver_remote`.
 - Tested: `crates/logweaver_marks/tests/it/filter.rs` (each change once, a new drain, a gap past the max); `crates/logweaver_remote/tests/it/served.rs` (a client reads and replaces, refusals); the API snapshot in `crates/logweaver_remote_api/tests/it/evolution.rs`.
-- The writer saves each change as a `logweaver_core::FilterChange` on the track `logweaver.filters`, at the time it was put in force. A run's first change is the filter in force at the writer's first drain.
+- The writer saves each change as a `logweaver_core::FilterChange` on the track `logweaver.filters`, at the time it was put in force. A run's first change is the filter in force at the writer's first drain. The same change is put on the state track `logweaver.filter_in_force`, which each piece of the run carries.
 - Where of the record: `FilterChange` in `crates/logweaver_core/src/item.rs`, written in `crates/logweaver/src/writer.rs`; tested in `crates/logweaver/tests/it/filters.rs`.
 - Open: the collector's route (RING-1).
 
@@ -174,6 +177,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Routes, as CAP-15's: a call in the process (`boost`, `boost_from`, `end_boost`); the WireWeaver resource (`boost`, `end_boost` and `boosts` calls, recorded as `FilterOrigin::Remote`). The collector's route comes with CAP-15's (RING-1).
 - A drain ends the boosts due at its start. A span boost keeps its slot in each callsite's masks: a mark off and in no boost's raise stays one load and one branch.
 - Each start and end is a record of the run: kept as a `BoostChange`, handed to the sink (`Sink::boost`), saved as `logweaver_core::BoostChange` (wire w1.1) on the track `logweaver.boosts`. The boosts in force at the writer's first drain come first.
+- Each start is also put on the keyed state track `logweaver.boosts_in_force`, and deleted at its end. Each piece of the run carries the boosts in force (CAP-22).
 - Where: `crates/logweaver_marks/src/boost.rs` with the masks in `src/filter.rs`, `src/callsite.rs`, `src/thread.rs`; `write_boost` in `crates/logweaver/src/writer.rs`; the calls in `crates/logweaver_remote_api` and `crates/logweaver_remote`.
 - Tested: `crates/logweaver_marks/tests/it/boost.rs` (ends driven by `end_boosts_due` at chosen times, spans on their thread only, nesting, a gap past the max); `crates/logweaver/tests/it/boosts.rs`; `crates/logweaver_remote/tests/it/served.rs`; `crates/logweaver_core/tests/it/wire.rs`.
 
@@ -235,7 +239,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - `Keep` counts the oldest pieces past each limit; `pieces_to_trim` never takes the piece being written. The default keeps everything.
 - Where: `crates/logweaver/src/files` (`cut.rs`, `keep.rs`, `period.rs`).
 - Tested: `crates/logweaver/tests/it/files.rs`. Days in UTC and in CET with 23 and 25 hours, a clock set back, a repeated hour, week 53, months. Keep by age, bytes and count, alone and combined.
-- Open: the writer does not cut or trim yet. Needs eventfull's project in piece files with a head trim and keyed state tracks in a run, and ww_tape_fs's labelled piece names. `Setup::cut` and `Setup::keep` come with them.
+- Built for pieces that decode alone: callsites on a keyed state track and the filter and boosts in force on state tracks. A map from the host clock to UTC is read at the writer's start (`writer.rs`, `tracks.rs`, `clock.rs`).
+- Tested for pieces: in `crates/logweaver/tests/it/pieces.rs`: a memory run whose bound dropped its first pieces names every mark and knows its filter and boosts.
+- Open: the writer does not cut or trim yet, and writes the map to UTC only at its start. Needs eventfull's project in piece files with a head trim and keyed state tracks in a run, and ww_tape_fs's labelled piece names. `Setup::cut` and `Setup::keep` come with them.
 
 ## RING: application to collector
 

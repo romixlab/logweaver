@@ -6,6 +6,17 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- Each piece of a run carries the callsites, the filter and the boosts in force, so it decodes alone (CAP-22).
+- A map track from the host clock to UTC, read at the writer's start, dates a run's records (CAP-22).
+- `logweaver_testkit::keyed`: the values in force on a run's keyed state tracks (CAP-22).
+
+### Changed
+
+- `logweaver.callsites` is a keyed state track; `logweaver_decoder` reads this layout only (CAP-13).
+- `logweaver_decoder::CALLSITES_READ_MAX` is a `usize`: definitions kept, not read (CAP-13).
+
 ## [0.7.2] - 2026-12-12
 
 ### Added

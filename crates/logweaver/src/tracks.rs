@@ -1,7 +1,13 @@
-//! The run's track definitions: a lane per thread and depth, the callsite and loss tracks, and the sampler's series.
+//! The run's track definitions: a lane per thread and depth, the callsite and loss tracks, the filter's and boosts'
+//! tracks, and the sampler's series.
+//!
+//! The callsites, the filter in force and the boosts in force are state tracks: each piece of a run carries their
+//! values in force at its start, so a piece read alone, its earlier pieces gone, names every mark and knows the
+//! filter it was written under.
 
 use eventfull_core::{Ends, EventsDef};
 use exact_units::{Magnitude, Ratio64};
+use logweaver_marks::{BoostId, CallsiteId};
 use shrink_wrap::prelude::UNib32;
 use ww_tape::summary::{SeriesStats, SeriesSummarySpec};
 use ww_tape::{
@@ -12,14 +18,20 @@ use ww_tape::{
 /// The key space of logweaver's tracks.
 const KEY_SPACE: u64 = 0x4c57;
 
-/// The label of the track of callsite definitions.
+/// The label of the keyed state track of callsite definitions: a `CallsiteDef` per callsite, its key
+/// [`callsite_key`].
 pub const CALLSITES: &str = "logweaver.callsites";
 /// The label of the track of what the capture lost.
 pub const LOSSES: &str = "logweaver.losses";
 /// The label of the track of the filter's replaces.
 pub const FILTERS: &str = "logweaver.filters";
+/// The label of the state track of the filter in force: the `FilterChange` of [`FILTERS`] that put it in force.
+pub const FILTER_IN_FORCE: &str = "logweaver.filter_in_force";
 /// The label of the track of the level boosts' starts and ends.
 pub const BOOSTS: &str = "logweaver.boosts";
+/// The label of the keyed state track of the boosts in force: a boost's `BoostChange::Start`, its key [`boost_key`],
+/// deleted at its end.
+pub const BOOSTS_IN_FORCE: &str = "logweaver.boosts_in_force";
 /// The dimension naming a lane's thread.
 pub const THREAD: &str = "thread";
 /// The dimension naming a lane's depth: how many spans of its thread were open around its records.
@@ -29,6 +41,16 @@ pub const GROUP: &str = "group";
 
 /// A series' level-0 summary node holds `2^6` samples: 6.4 s at the default 100 ms.
 const SUMMARY_BASE_SHIFT: u8 = 6;
+
+/// The key of callsite `id` on the track [`CALLSITES`]: its number, big-endian, so keys sort by number.
+pub fn callsite_key(id: CallsiteId) -> [u8; 4] {
+    id.get().to_be_bytes()
+}
+
+/// The key of boost `id` on the track [`BOOSTS_IN_FORCE`]: its number, big-endian.
+pub fn boost_key(id: BoostId) -> [u8; 8] {
+    id.get().to_be_bytes()
+}
 
 /// A reference to `path`, a type of `logweaver_core`, in the bundle the run carries.
 fn core_type(path: &str) -> TypeRefOwned {
@@ -47,10 +69,10 @@ fn dimension(name: &str, value: String) -> DimensionOwned {
     }
 }
 
-/// A track numbered `number` on clock `clock`.
+/// A track numbered `number` on clock `clock`, its items repeating as `repeat` says.
 fn track(
     (number, clock): (u32, u32),
-    (key, label): (TrackKey, String),
+    (key, label, repeat): (TrackKey, String, TrackRepeat),
     dimensions: Vec<DimensionOwned>,
     (items, kind): (ItemsOwned, TrackKindOwned),
 ) -> TrackDefOwned {
@@ -61,7 +83,7 @@ fn track(
         dimensions,
         items,
         label,
-        repeat: TrackRepeat::Stream,
+        repeat,
         kind,
         owner: [0; 32],
         relations: Vec::new(),
@@ -81,7 +103,7 @@ pub(crate) fn lane(at: (u32, u32), (thread, name): (u32, &str), depth: u16) -> T
     );
     track(
         at,
-        (key, format!("{name} {depth}")),
+        (key, format!("{name} {depth}"), TrackRepeat::Stream),
         // in ascending order of name, as the store asks
         vec![dimension(DEPTH, depth.to_string()), dimension(THREAD, name.to_owned())],
         (
@@ -94,12 +116,13 @@ pub(crate) fn lane(at: (u32, u32), (thread, name): (u32, &str), depth: u16) -> T
     )
 }
 
-/// An instants track `label` of `logweaver_core` type `path`.
-pub(crate) fn instants(at: (u32, u32), label: &str, path: &str) -> TrackDefOwned {
+/// An instants track `label` of `logweaver_core` type `path`, its items repeating as `repeat` says: a stream of
+/// events, a state or a keyed state.
+pub(crate) fn instants(at: (u32, u32), (label, repeat): (&str, TrackRepeat), path: &str) -> TrackDefOwned {
     let key = ww_tape::track_key(KEY_SPACE, &[Segment::Name(label)]);
     track(
         at,
-        (key, label.to_owned()),
+        (key, label.to_owned(), repeat),
         Vec::new(),
         (
             ItemsOwned::ShrinkWrap(core_type(path)),
@@ -130,7 +153,7 @@ pub(crate) fn series(at: (u32, u32), (group, label): (&str, &str), period: Ratio
     let items = ItemsOwned::Numbers { element, unit: None };
     track(
         at,
-        (key, label.to_owned()),
+        (key, label.to_owned(), TrackRepeat::Stream),
         vec![dimension(GROUP, group.to_owned())],
         (items, kind),
     )

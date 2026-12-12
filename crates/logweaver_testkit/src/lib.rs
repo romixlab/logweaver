@@ -7,6 +7,8 @@
 //!
 //! [`file`](mod@file) reads a run of a project file back after its writer ended.
 //!
+//! [`keyed`] reads the values in force on a run's keyed state tracks.
+//!
 //! [`evolution`] checks the saved types of a crate against its API snapshots.
 //!
 //! [`library`] logs through the `log` facade from a crate of its own, as an application's dependencies do.
@@ -14,5 +16,6 @@
 pub mod alloc;
 pub mod evolution;
 pub mod file;
+pub mod keyed;
 pub mod library;
 pub mod run;

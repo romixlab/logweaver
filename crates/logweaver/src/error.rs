@@ -13,7 +13,7 @@ pub enum WriteError {
     Store(StoreError),
     /// A clock definition was refused.
     Clock(ClockError),
-    /// The map from the marks' clock to the host clock was refused.
+    /// A clock map was refused: the marks' clock to the host clock.
     Map(MapError),
     /// An item did not encode.
     Encode(shrink_wrap::Error),
@@ -22,6 +22,8 @@ pub enum WriteError {
         /// The time.
         at: Nanos<u64>,
     },
+    /// The wall clock reads before the Unix epoch, or past the range of a UTC tick (the year 2262).
+    WallTime,
     /// A record is deeper than [`crate::Settings::depth_max`].
     TooDeep {
         /// Its depth.
@@ -44,9 +46,10 @@ impl fmt::Display for WriteError {
         match self {
             Self::Store(_) => f.write_str("the store refused or failed"),
             Self::Clock(_) => f.write_str("a clock was refused"),
-            Self::Map(_) => f.write_str("the marks' clock map was refused"),
+            Self::Map(_) => f.write_str("a clock map was refused"),
             Self::Encode(_) => f.write_str("an item did not encode"),
             Self::Time { at } => write!(f, "marks time {} ns is outside the host clock's range", at.get()),
+            Self::WallTime => f.write_str("the wall clock reads outside the UTC clock's range"),
             Self::TooDeep { depth } => write!(f, "a record at depth {depth} is past the writer's depth_max"),
             Self::TooManyLanes => f.write_str("a record needs a lane past the writer's lanes_max"),
             Self::SampleEvery { every } => write!(f, "sample_every of {} ms is 0 or too long", every.get()),
@@ -62,9 +65,12 @@ impl std::error::Error for WriteError {
             Self::Clock(e) => Some(e),
             Self::Map(e) => Some(e),
             Self::Encode(e) => Some(e),
-            Self::Time { .. } | Self::TooDeep { .. } | Self::TooManyLanes | Self::SampleEvery { .. } | Self::Broken => {
-                None
-            }
+            Self::Time { .. }
+            | Self::WallTime
+            | Self::TooDeep { .. }
+            | Self::TooManyLanes
+            | Self::SampleEvery { .. }
+            | Self::Broken => None,
         }
     }
 }

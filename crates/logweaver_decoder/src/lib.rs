@@ -3,8 +3,9 @@
 //! A lane of a logweaver run holds marks as `MarkItem`s: a callsite's number, the arguments as the capture encoded
 //! them, and links. Numbers are given per process, in the order callsites first mark, so the same number names other
 //! callsites in runs of other processes. The decoder here is made per run (eventfull's `DecoderFactory`): it reads
-//! the run's callsite track ([`logweaver::tracks::CALLSITES`]) once into a table, and names each mark from that table.
-//! A lane of several runs names each layer's marks from its own run.
+//! the definitions in force on the run's keyed callsite track ([`logweaver::tracks::CALLSITES`]) once into a table,
+//! and names each mark from that table. Each piece of a run carries every definition put before it, so a run whose
+//! first pieces are gone still names its marks. A lane of several runs names each layer's marks from its own run.
 //!
 //! An application registers it with the timeline's decoders in one call, [`register`]. One that writes its own run
 //! and shows it ([`register_with_own_run`]) names that run's marks from its live callsites instead: a decoder is made
@@ -37,8 +38,9 @@ use eventfull_view::decode::{Decoder, DecoderFactory, Decoders, ItemType, RunAt}
 use crate::decoder::Marks;
 use crate::table::{Live, Saved};
 
-/// Callsite definitions read from a run at most: those past it are left out and their marks show their number.
-pub const CALLSITES_READ_MAX: u64 = 1 << 16;
+/// Callsite definitions kept from a run at most, the lowest keys first: those past it are left out and their marks
+/// show their number.
+pub const CALLSITES_READ_MAX: usize = 1 << 16;
 
 /// The item type of a lane of a logweaver run: `logweaver_core`'s `MarkItem`.
 pub fn mark_type() -> ItemType {

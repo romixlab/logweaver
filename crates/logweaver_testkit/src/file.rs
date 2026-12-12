@@ -11,7 +11,7 @@ use ww_tape::TrackDefOwned;
 pub struct Track {
     /// Its definition.
     pub def: TrackDefOwned,
-    /// Its items, sealed ones only.
+    /// Its items, sealed ones only; a keyed state track's as the store keeps them, each a key and its value.
     pub items: Vec<EventItem>,
 }
 
@@ -24,6 +24,8 @@ pub struct FileRun {
     pub record: RunRecordOwned,
     /// Its tracks in the project file, with their items.
     pub tracks: Vec<Track>,
+    /// The values in force at its end of each keyed state track, by label, in the order of their keys.
+    pub keyed: Vec<(String, Vec<Vec<u8>>)>,
 }
 
 impl FileRun {
@@ -31,6 +33,12 @@ impl FileRun {
     pub fn labelled(&self, label: &str) -> impl Iterator<Item = &EventItem> {
         let tracks = self.tracks.iter().filter(move |t| t.def.label == label);
         tracks.flat_map(|t| &t.items)
+    }
+
+    /// The values in force at the run's end of the keyed state track labelled `label`, in the order of their keys.
+    pub fn keyed(&self, label: &str) -> impl Iterator<Item = &[u8]> {
+        let tracks = self.keyed.iter().filter(move |(l, _)| l == label);
+        tracks.flat_map(|(_, values)| values.iter().map(Vec::as_slice))
     }
 
     /// The items of the tracks with a dimension named `name`, track by track.
@@ -61,9 +69,17 @@ pub fn read_file(path: &Path) -> Result<Option<FileRun>, StoreError> {
             });
         }
     }
+    // the chain's tracks list only those with items: a keyed track's puts are not
+    let mut keyed = Vec::new();
+    for def in r.events.described().tracks.values() {
+        if def.repeat == ww_tape::TrackRepeat::KEYED {
+            keyed.push((def.label.clone(), crate::keyed::values(&r.events, &def.label)?.0));
+        }
+    }
     Ok(Some(FileRun {
         state: state.clone(),
         record,
         tracks,
+        keyed,
     }))
 }

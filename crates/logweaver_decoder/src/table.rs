@@ -1,7 +1,8 @@
-//! The tables marks are named from: a run's callsite track, read once, or this process's live callsites.
+//! The tables marks are named from: a run's keyed callsite track, read once, or this process's live callsites.
 
 use std::collections::BTreeMap;
 
+use eventfull_core::Tick;
 use eventfull_view::decode::RunAt;
 use logweaver_core::{CallsiteDefOwned, MarkKind};
 use shrink_wrap::prelude::*;
@@ -9,31 +10,32 @@ use shrink_wrap::prelude::*;
 use crate::CALLSITES_READ_MAX;
 use crate::decoder::{Fields, Site, Table};
 
-/// The callsite definitions a run holds, by number, read from its callsite track once.
+/// The callsite definitions a run holds, by number, read from its keyed callsite track once.
 pub(crate) struct Saved {
     sites: BTreeMap<u32, CallsiteDefOwned>,
 }
 
 impl Saved {
-    /// The definitions of `run`'s callsite track, up to [`CALLSITES_READ_MAX`]; None when the run has no such track
-    /// or it does not read.
+    /// The definitions in force at the end of `run`'s callsite track, up to [`CALLSITES_READ_MAX`]; None when the run
+    /// has no such track or it does not read.
     ///
-    /// A definition that does not decode is left out, and so are those past a read that fails: their marks show
-    /// their callsite's number.
+    /// Each piece of the run carries every definition put before it, so a run whose first pieces are gone names its
+    /// marks from the pieces left. A definition that does not decode is left out: its marks show their callsite's
+    /// number.
     pub(crate) fn read(run: RunAt<'_>) -> Option<Self> {
         let track = run.track(logweaver::tracks::CALLSITES)?;
-        let reads = run.reader().chain_of(track).event_reads(track).ok()?;
-        let first = reads.first_ordinal().unwrap_or(0);
-        let end = reads.end_ordinal().min(first.saturating_add(CALLSITES_READ_MAX));
-        let mut sites = BTreeMap::new();
-        for ordinal in first..end {
-            let Ok(read) = reads.with_payload(ordinal, CallsiteDefOwned::from_ww_bytes_owned) else {
-                break;
-            };
-            if let Some(Ok(def)) = read {
-                sites.entry(def.id.get()).or_insert(def);
-            }
-        }
+        let keys = run
+            .reader()
+            .chain_of(track)
+            .keys_at(track, Tick(i64::MAX), b"")
+            .ok()??;
+        let sites = keys
+            .keys
+            .values()
+            .take(CALLSITES_READ_MAX)
+            .filter_map(|put| CallsiteDefOwned::from_ww_bytes_owned(&put.value).ok())
+            .map(|def| (def.id.get(), def))
+            .collect();
         Some(Self { sites })
     }
 }

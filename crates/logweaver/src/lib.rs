@@ -25,7 +25,7 @@ mod setup;
 pub mod tracks;
 mod writer;
 
-pub use clock::{HOST_CLOCK, MARKS_CLOCK};
+pub use clock::{HOST_CLOCK, MARKS_CLOCK, UTC_CLOCK};
 pub use error::WriteError;
 pub use setup::{
     DRAIN_EVERY_DEFAULT, FinishError, Logging, Producer, Setup, StartError, drop_failures, take_drop_failure,

@@ -5,6 +5,10 @@
 //! the marks' clock and the map with its error bound, so a reader knows how exact the conversion is. The writer's
 //! own tracks, the callsites and the losses, are on the marks' clock: a store writes a clock and its map only before
 //! data on it.
+//!
+//! The run also keeps a map track from the host clock to UTC ([`UTC_CLOCK`]): a segment read at the writer's start,
+//! from the marks' epoch on, so a reader dates the run's records. A wall clock step shows as a new segment. No track
+//! is on UTC, so the run names it by its key alone.
 
 use eventfull_time::{Clock, ClockError, ClockKey, ClockMap, ClockOrigin, MapSegment, Rate, Ratio64, Tick};
 use exact_units::Magnitude;
@@ -17,6 +21,9 @@ pub const HOST_CLOCK: ClockKey = ClockKey(0x4057);
 
 /// The marks' clock's key: nanoseconds since [`logweaver_marks::epoch`].
 pub const MARKS_CLOCK: ClockKey = ClockKey(0x4c57);
+
+/// The key of UTC, nanoseconds since the Unix epoch: the target of the run's map track from the host clock.
+pub const UTC_CLOCK: ClockKey = ClockKey(0x5554);
 
 /// The host clock: 1 GHz from boot, one tick its resolution. A tick is a nanosecond of `CLOCK_MONOTONIC`, the
 /// clock `std::time::Instant` reads on Linux.
@@ -96,6 +103,57 @@ impl Epoch {
     }
 }
 
+/// The wall clock read between two readings of the host clock: where a host tick lies in UTC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Wall {
+    /// The host tick of the reading: the middle of the two host readings.
+    pub(crate) host: i64,
+    /// The UTC tick read, in ns since the Unix epoch.
+    pub(crate) utc: i64,
+    /// How far the true host tick of the reading may lie from [`Self::host`], in ns.
+    pub(crate) error: Nanos<u64>,
+}
+
+impl Wall {
+    /// The system's wall clock, read between two readings of the host clock.
+    pub(crate) fn read() -> Result<Self, WriteError> {
+        let before = host_now();
+        let wall = std::time::SystemTime::now();
+        let after = host_now();
+        // before the Unix epoch, or past the range of a UTC tick
+        let utc = wall
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|since| i64::try_from(since.as_nanos()).ok())
+            .ok_or(WriteError::WallTime)?;
+        Self::between(before, utc, after)
+    }
+
+    /// The reading of UTC tick `utc` taken between host readings `before` and `after`: their middle, within half
+    /// their distance.
+    pub(crate) fn between(before: i64, utc: i64, after: i64) -> Result<Self, WriteError> {
+        let width = after
+            .checked_sub(before)
+            .filter(|w| *w >= 0)
+            .ok_or(WriteError::WallTime)?;
+        Ok(Self {
+            host: before.checked_add(width / 2).ok_or(WriteError::WallTime)?,
+            utc,
+            error: Nanos::new(width.unsigned_abs().div_ceil(2)),
+        })
+    }
+
+    /// The segment of the map from the host clock to UTC that this reading gives from host tick `from` on, at a
+    /// rate of 1: `from` may lie before the reading, as far as the host clock and the wall clock ran together.
+    pub(crate) fn segment(self, from: i64) -> Result<MapSegment, WriteError> {
+        let utc = from
+            .checked_sub(self.host)
+            .and_then(|d| self.utc.checked_add(d))
+            .ok_or(WriteError::WallTime)?;
+        MapSegment::new(Tick(from), None, Tick(utc), Ratio64::ONE, self.error.get()).ok_or(WriteError::WallTime)
+    }
+}
+
 /// The host clock's tick now.
 #[cfg(unix)]
 pub(crate) fn host_now() -> i64 {
@@ -142,6 +200,22 @@ mod tests {
         let map = e.map().unwrap();
         assert_eq!(map.from(), MARKS_CLOCK, "from the marks' clock");
         assert_eq!(map.to(), HOST_CLOCK, "to the host clock");
+    }
+
+    #[test]
+    fn a_wall_reading_maps_host_ticks_to_utc_at_rate_one() {
+        let w = Wall::between(1_000, 1_765_000_000_000_000_000, 1_011).unwrap();
+        assert_eq!(w.host, 1_005, "the middle of the host readings");
+        assert_eq!(w.error.get(), 6, "half the width, rounded up");
+        let s = w.segment(205).unwrap();
+        assert_eq!(s.a0(), Tick(205), "from the given host tick");
+        assert_eq!(
+            s.b0(),
+            Tick(1_765_000_000_000_000_000 - 800),
+            "UTC there, 800 ns before the reading"
+        );
+        assert!(Wall::between(10, 0, 5).is_err(), "the host clock went back");
+        assert!(w.segment(i64::MIN).is_err(), "a host tick too far before the reading");
     }
 
     #[test]

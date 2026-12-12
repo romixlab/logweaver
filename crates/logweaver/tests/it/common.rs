@@ -48,15 +48,25 @@ impl Read {
         track.map(|(id, _)| self.items(id)).unwrap_or_default()
     }
 
+    /// The puts of the state track labelled `label`, as (tick, item): none when the run has no such track.
+    pub fn puts(&self, label: &str) -> Vec<(i64, Vec<u8>)> {
+        let described = self.r.described();
+        let def = described.tracks.values().find(|d| d.label == label);
+        def.map(|d| self.r.state_records(d.number.get()).unwrap())
+            .unwrap_or_default()
+    }
+
     pub fn items(&self, track: TrackId) -> Vec<EventItem> {
         self.r.items(track, None).unwrap().items
     }
 
+    /// The callsite definitions in force at the run's end, by number.
     pub fn callsites(&self) -> Vec<CallsiteDefOwned> {
-        let items = self.labelled(logweaver::tracks::CALLSITES);
-        items
+        let (values, whole) = logweaver_testkit::keyed::values(&self.r, logweaver::tracks::CALLSITES).unwrap();
+        assert!(whole, "every callsite read");
+        values
             .iter()
-            .map(|i| CallsiteDefOwned::from_ww_bytes_owned(&i.payload).unwrap())
+            .map(|v| CallsiteDefOwned::from_ww_bytes_owned(v).unwrap())
             .collect()
     }
 
@@ -110,8 +120,8 @@ pub fn named<'a>(defs: &'a [CallsiteDefOwned], name: &str) -> &'a CallsiteDefOwn
 pub fn read_file(path: &std::path::Path) -> (FileRun, Vec<String>) {
     let run = logweaver_testkit::file::read_file(path).unwrap().unwrap();
     let defs: Vec<CallsiteDefOwned> = run
-        .labelled(logweaver::tracks::CALLSITES)
-        .map(|i| CallsiteDefOwned::from_ww_bytes_owned(&i.payload).unwrap())
+        .keyed(logweaver::tracks::CALLSITES)
+        .map(|v| CallsiteDefOwned::from_ww_bytes_owned(v).unwrap())
         .collect();
     let marks = run
         .with_dimension(logweaver::tracks::THREAD)

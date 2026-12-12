@@ -4,9 +4,10 @@ use std::collections::BTreeSet;
 
 use eventfull_core::{Ends, EventsDef};
 use exact_units::Millis;
-use logweaver::{HOST_CLOCK, MARKS_CLOCK, Settings};
+use logweaver::{HOST_CLOCK, MARKS_CLOCK, Settings, UTC_CLOCK};
 use logweaver_core::{ArgKind, MarkKind};
 use logweaver_marks::{Drain, Draining, Filter, Level, event, info, set_filter, span};
+use shrink_wrap::prelude::*;
 use ww_tape::{ItemsOwned, TrackKindOwned};
 
 use crate::common::{finish, memory_writer, named};
@@ -114,6 +115,8 @@ fn a_callsite_is_defined_once() {
     let read = finish(writer);
     let defs = read.callsites();
     assert_eq!(defs.iter().filter(|d| d.name == "tick").count(), 1, "one definition");
+    let puts = read.puts(logweaver::tracks::CALLSITES);
+    assert_eq!(puts.len(), defs.len(), "each callsite put once: {} puts", puts.len());
     let lane = read.lanes().into_iter().find(|l| l.depth == 0).unwrap();
     assert_eq!(lane.items.len(), 3, "three records");
 }
@@ -133,6 +136,53 @@ fn the_lanes_are_on_the_host_clock_mapped_from_the_marks() {
         described.maps.contains_key(&(marks, host)),
         "the marks' clock mapped onto the host's"
     );
+}
+
+/// The wall time now, in ns since the Unix epoch.
+fn utc_now() -> i64 {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    i64::try_from(since.as_nanos()).unwrap()
+}
+
+/// CAP-22: the run holds a map from the host clock to UTC, read at the writer's start: a mark
+/// taken before the writer began is dated between the wall times read around it.
+#[test]
+fn the_host_clock_is_mapped_to_utc_from_the_marks_epoch() {
+    set_filter(Filter::up_to(Level::Trace));
+    let before = utc_now();
+    event!("dated");
+    let mut writer = memory_writer(Settings::default());
+    let after = utc_now();
+    Drain::new().drain(&mut writer);
+    let read = finish(writer);
+
+    let (_, def) = read
+        .tracks()
+        .into_iter()
+        .find(|(_, d)| d.label == eventfull_store::MAP_TRACK_LABEL)
+        .unwrap();
+    let dims = def.dimensions.iter().map(|d| (d.name.as_str(), d.value.as_str()));
+    let pair = eventfull_core::map_track_pair(def.key.get(), dims);
+    assert_eq!(pair, Some((HOST_CLOCK, UTC_CLOCK)), "from the host clock to UTC");
+    let map = read.labelled(eventfull_store::MAP_TRACK_LABEL);
+    assert_eq!(map.len(), 1, "one segment, read at the start");
+    let segment = map.first().unwrap();
+    let item = eventfull_core::MapItem::from_ww_bytes(&segment.payload).unwrap();
+    assert_eq!(item.slope, eventfull_time::Ratio64::ONE, "host and UTC run at one rate");
+    assert!(item.one_way, "a wall clock set back makes the map one-way");
+
+    let lane = read.lanes().into_iter().next().unwrap();
+    let (mark, _, _) = *lane.items.first().unwrap();
+    let dated = mark
+        .checked_sub(segment.start)
+        .and_then(|d| item.b0.0.checked_add(d))
+        .unwrap();
+    let error = i64::try_from(item.error).unwrap();
+    let (earliest, latest) = (before.checked_sub(error).unwrap(), after.checked_add(error).unwrap());
+    assert!(earliest <= dated, "{earliest} <= {dated}");
+    assert!(dated <= latest, "{dated} <= {latest}");
 }
 
 #[test]

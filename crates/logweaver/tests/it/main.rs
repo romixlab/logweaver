@@ -18,6 +18,8 @@ mod filters;
 #[cfg(test)]
 mod losses;
 #[cfg(test)]
+mod pieces;
+#[cfg(test)]
 mod sample;
 #[cfg(test)]
 mod setup;

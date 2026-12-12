@@ -27,13 +27,10 @@ fn the_log_calls_of_a_dependency_reach_the_run() {
     run.close(CloseAs::Closed).unwrap();
 
     let tracks: Vec<_> = r.tracks().filter_map(|(id, def)| Some((id, def?.clone()))).collect();
-    let items = |label: &str| {
-        let (id, _) = tracks.iter().find(|(_, d)| d.label == label).unwrap();
-        r.items(*id, None).unwrap().items
-    };
-    let defs: Vec<CallsiteDefOwned> = items(logweaver::tracks::CALLSITES)
+    let (values, _) = logweaver_testkit::keyed::values(&r, logweaver::tracks::CALLSITES).unwrap();
+    let defs: Vec<CallsiteDefOwned> = values
         .iter()
-        .map(|i| CallsiteDefOwned::from_ww_bytes_owned(&i.payload).unwrap())
+        .map(|v| CallsiteDefOwned::from_ww_bytes_owned(v).unwrap())
         .collect();
     let def = |message: &str| defs.iter().find(|d| d.message == message).unwrap();
     let (info, debug) = (def("read a piece"), def("{message}"));

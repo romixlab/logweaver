@@ -3,12 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use eventfull_store::{EventsWriter, RunFile, RunOptions};
+use eventfull_time::MapSegment;
 use exact_units::{Bytes, Count, Millis, Nanos, Seq, units};
 use logweaver_core::{BoostEnd, CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem};
 use logweaver_marks::{BoostChange, Callsite, CallsiteId, FilterChange, Mark, OverBudget, Records, Sink, ThreadInfo};
 use shrink_wrap::prelude::*;
+use ww_tape::TrackRepeat;
 
-use crate::clock::{self, Epoch};
+use crate::clock::{self, Epoch, Wall};
 use crate::sample::{Probe, Sampler};
 use crate::{WriteError, tracks};
 
@@ -68,16 +70,23 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 ///
 /// The run gets:
 /// - the host clock ([`clock::HOST_CLOCK`]), which the lanes are on, and the marks' clock with its map to it;
+/// - a map track from the host clock to UTC ([`clock::UTC_CLOCK`]), its first segment read when the writer began,
+///   from the marks' epoch on;
 /// - an events track per thread and depth (a lane), spans and instants as `MarkItem`s, with the dimensions
 ///   [`tracks::THREAD`] and [`tracks::DEPTH`];
-/// - the track [`tracks::CALLSITES`] on the marks' clock: each callsite's `CallsiteDef` once, at the drain that first
-///   handed it;
+/// - the keyed state track [`tracks::CALLSITES`] on the marks' clock: each callsite's `CallsiteDef` put once, at the
+///   drain that first handed it, under [`tracks::callsite_key`];
 /// - the track [`tracks::LOSSES`] on the marks' clock: a `Loss` at the drain that saw records lost, and one per target
 ///   whose records a drain found dropped past its byte budget ([`logweaver_marks::set_target_budget`]);
 /// - the track [`tracks::FILTERS`] on the marks' clock: a `FilterChange` at each replace of the filter, the first the
-///   filter in force when the writer's first drain ran;
+///   filter in force when the writer's first drain ran; the same `FilterChange` put on the state track
+///   [`tracks::FILTER_IN_FORCE`];
 /// - the track [`tracks::BOOSTS`] on the marks' clock: a `BoostChange` at each start and end of a level boost
-///   ([`logweaver_marks::boost`]), the first the boosts in force when the writer's first drain ran.
+///   ([`logweaver_marks::boost`]), the first the boosts in force when the writer's first drain ran; each start put on
+///   the keyed state track [`tracks::BOOSTS_IN_FORCE`] under [`tracks::boost_key`], deleted at its end.
+///
+/// The state tracks are carried into each piece of the run's project, so a piece read alone names every mark and
+/// knows the filter and boosts in force at its start.
 ///
 /// What a crash loses:
 /// - of the process: the records not drained yet, and those in chunks not sealed yet ([`Settings::seal_every`])
@@ -95,10 +104,7 @@ pub struct Writer {
     names: BTreeSet<String>,
     defined: BTreeSet<u32>,
     lanes: u32,
-    callsites: EventsWriter,
-    losses: EventsWriter,
-    filters: EventsWriter,
-    boosts: EventsWriter,
+    own: Own,
     item: Vec<u8>,
     def: Vec<u8>,
     marks_lost: (u64, u64, u64),
@@ -122,6 +128,54 @@ impl std::fmt::Debug for Writer {
     }
 }
 
+/// The writer's own tracks on the marks' clock, and the map track from the host clock to UTC.
+struct Own {
+    callsites: EventsWriter,
+    losses: EventsWriter,
+    filters: EventsWriter,
+    filter_in_force: EventsWriter,
+    boosts: EventsWriter,
+    boosts_in_force: EventsWriter,
+    wall: EventsWriter,
+}
+
+impl Own {
+    /// The tracks added to `run`, whose host and marks' clocks are numbered `host` and `marks`; the map to UTC gets
+    /// its first segment from `epoch`'s host tick on.
+    fn new(run: &mut RunFile, (host, marks): (u32, u32), epoch: Epoch) -> Result<Self, WriteError> {
+        let number = run.next_track_number()?;
+        let def = eventfull_store::map_track_def(number, host, clock::HOST_CLOCK, clock::UTC_CLOCK);
+        let mut wall = run.add_events_track(&def)?;
+        push_segment(&mut wall, &Wall::read()?.segment(epoch.host)?)?;
+        let mut add = |label, repeat, path| instants(run, marks, (label, repeat), path);
+        Ok(Self {
+            callsites: add(tracks::CALLSITES, TrackRepeat::KEYED, "CallsiteDef")?,
+            losses: add(tracks::LOSSES, TrackRepeat::Stream, "Loss")?,
+            filters: add(tracks::FILTERS, TrackRepeat::Stream, "FilterChange")?,
+            filter_in_force: add(tracks::FILTER_IN_FORCE, TrackRepeat::STATE, "FilterChange")?,
+            boosts: add(tracks::BOOSTS, TrackRepeat::Stream, "BoostChange")?,
+            boosts_in_force: add(tracks::BOOSTS_IN_FORCE, TrackRepeat::KEYED, "BoostChange")?,
+            wall,
+        })
+    }
+
+    /// Seals every open chunk of the tracks.
+    fn seal(&mut self) -> Result<(), WriteError> {
+        for track in [
+            &mut self.callsites,
+            &mut self.losses,
+            &mut self.filters,
+            &mut self.filter_in_force,
+            &mut self.boosts,
+            &mut self.boosts_in_force,
+            &mut self.wall,
+        ] {
+            track.seal()?;
+        }
+        Ok(())
+    }
+}
+
 /// A thread's lanes, by depth, and the name its dimension holds.
 struct Thread {
     name: String,
@@ -135,10 +189,7 @@ impl Writer {
         let epoch = Epoch::read()?;
         let marks = clock_number(&mut run, &clock::marks_clock()?)?;
         run.add_map(&epoch.map()?)?;
-        let callsites = instants(&mut run, marks, (tracks::CALLSITES, "CallsiteDef"))?;
-        let losses = instants(&mut run, marks, (tracks::LOSSES, "Loss"))?;
-        let filters = instants(&mut run, marks, (tracks::FILTERS, "FilterChange"))?;
-        let boosts = instants(&mut run, marks, (tracks::BOOSTS, "BoostChange"))?;
+        let own = Own::new(&mut run, (host, marks), epoch)?;
         Ok(Self {
             run,
             settings,
@@ -148,10 +199,7 @@ impl Writer {
             names: BTreeSet::new(),
             defined: BTreeSet::new(),
             lanes: 0,
-            callsites,
-            losses,
-            filters,
-            boosts,
+            own,
             item: vec![0; usize::from(ITEM_MAX.get())],
             def: Vec::new(),
             marks_lost: (0, 0, 0),
@@ -198,10 +246,7 @@ impl Writer {
                 lane.seal()?;
             }
         }
-        self.callsites.seal()?;
-        self.losses.seal()?;
-        self.filters.seal()?;
-        self.boosts.seal()?;
+        self.own.seal()?;
         if let Some(sampler) = &mut self.sampler {
             sampler.seal()?;
         }
@@ -234,7 +279,7 @@ impl Writer {
             self.def.resize(size, 0);
         }
         let bytes = loss.to_ww_bytes(&mut self.def)?;
-        self.losses.push(at, at, 0, bytes)?;
+        self.own.losses.push(at, at, 0, bytes)?;
         Ok(())
     }
 
@@ -310,7 +355,7 @@ impl Writer {
         }
         let at = Epoch::marks_now()?;
         let bytes = def.to_ww_bytes(&mut self.def)?;
-        self.callsites.push(at, at, 0, bytes)?;
+        self.own.callsites.put_key(at, &tracks::callsite_key(id), bytes)?;
         self.defined.insert(id.get());
         Ok(())
     }
@@ -329,7 +374,8 @@ impl Writer {
             self.def.resize(size, 0);
         }
         let bytes = item.to_ww_bytes(&mut self.def)?;
-        self.filters.push(at, at, 0, bytes)?;
+        self.own.filters.push(at, at, 0, bytes)?;
+        self.own.filter_in_force.push(at, at, 0, bytes)?;
         Ok(())
     }
 
@@ -376,7 +422,12 @@ impl Writer {
         }
         let bytes = item.to_ww_bytes(&mut self.def)?;
         let at = tick(at)?;
-        self.boosts.push(at, at, 0, bytes)?;
+        self.own.boosts.push(at, at, 0, bytes)?;
+        let in_force = &mut self.own.boosts_in_force;
+        match change {
+            BoostChange::Start(active) => in_force.put_key(at, &tracks::boost_key(active.id), bytes)?,
+            BoostChange::End { boost, .. } => in_force.delete_key(at, &tracks::boost_key(*boost))?,
+        }
         Ok(())
     }
 
@@ -506,6 +557,13 @@ fn core_mark(id: logweaver_marks::MarkId) -> Result<logweaver_core::MarkId, Writ
     })
 }
 
+/// Appends `segment` of the one-way map from the host clock to UTC to its map track `wall`.
+fn push_segment(wall: &mut EventsWriter, segment: &MapSegment) -> Result<(), WriteError> {
+    let (start, end, item) = eventfull_core::MapItem::of_segment(segment, true);
+    wall.push(start, end, 0, &item.to_ww_bytes_owned()?)?;
+    Ok(())
+}
+
 /// The number of `clock` in `run`, added if the run lacks it.
 fn clock_number(run: &mut RunFile, clock: &eventfull_time::Clock) -> Result<u32, WriteError> {
     match run.clock_number(clock) {
@@ -514,8 +572,9 @@ fn clock_number(run: &mut RunFile, clock: &eventfull_time::Clock) -> Result<u32,
     }
 }
 
-/// A new track of instants on clock `marks`, labelled `label`, of the `logweaver_core` type at `path`.
-fn instants(run: &mut RunFile, marks: u32, (label, path): (&str, &str)) -> Result<EventsWriter, WriteError> {
+/// A new track of instants on clock `marks`, labelled `label` and repeating as `repeat` says, of the
+/// `logweaver_core` type at `path`.
+fn instants(run: &mut RunFile, marks: u32, label: (&str, TrackRepeat), path: &str) -> Result<EventsWriter, WriteError> {
     let number = run.next_track_number()?;
     Ok(run.add_events_track(&tracks::instants((number, marks), label, path))?)
 }
