@@ -12,6 +12,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - Bench `tracing_layer`: the tracing layer's cost under the subscriber's limits (BENCH-1).
 - Bench `tracing_floor`: a span's cost in `tracing` stacks that record nothing, beside the subscriber and the layer (CAP-19).
 
+### Changed
+
+- The tracing layer keeps its spans in its own table: 244 to 144 ns a span, no allocation (CAP-19).
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

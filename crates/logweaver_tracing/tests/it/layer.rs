@@ -1,5 +1,5 @@
 //! The layer form: stacked with `fmt` over a Registry, each with its own filter; budgets and boosts as in the
-//! subscriber; spans across threads; what a warm span allocates.
+//! subscriber; spans across threads; a warm span allocates nothing.
 
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -212,7 +212,7 @@ fn a_span_made_in_a_span_and_entered_on_another_thread_names_its_parent() {
 }
 
 #[test]
-fn a_stack_without_fmt_allocates_once_per_warm_span_for_its_extension() {
+fn a_stack_without_fmt_allocates_nothing_for_a_warm_span() {
     let subscriber = tracing_subscriber::registry().with(logweaver_tracing::layer());
     tracing::subscriber::set_global_default(subscriber).unwrap();
     set_filter(Filter::up_to(Level::Trace));
@@ -230,9 +230,8 @@ fn a_stack_without_fmt_allocates_once_per_warm_span_for_its_extension() {
     }
     let after = allocations();
     assert_eq!(
-        after.get().checked_sub(before.get()).unwrap(),
-        100,
-        "one allocation a span: the Registry boxes each extension"
+        after, before,
+        "the layer keeps its spans in its own table, never in extensions"
     );
     let before = allocations();
     (0..100).for_each(painted);

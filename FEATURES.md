@@ -142,10 +142,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ CAP-14 tracing-layer-form
 - `logweaver_tracing::layer()`: CAP-8's subscriber as a `tracing_subscriber` layer over a Registry. It stacks with the fmt layer, so an application keeps its console output and records into a run.
-- Span ids are the Registry's. A span's extensions hold the id of its state, which sits in the same slabs as the subscriber's; open marks stay on the thread's stack.
+- Span ids are the Registry's. The layer finds a span's state by that id in a table of its own (CAP-19). The state sits in the subscriber's slabs; open marks stay on the thread's stack.
 - The marks' filter is the layer's own (`MarksFilter`), so fmt prints what its own filter selects. Byte budgets and boosts apply as in the subscriber.
-- Costs more than the subscriber and misses BENCH-1's span limits: see CAP-19.
-- Where: `crates/logweaver_tracing` (`layer.rs`; `recorder.rs` shared with the subscriber); `examples/fmt_and_file.rs` writes fmt and a project file.
+- Costs the subscriber's span plus the Registry's with a per-layer filter, and misses BENCH-1's span limit on 1 thread: see CAP-19.
+- Where: `crates/logweaver_tracing` (`layer.rs`, `tracked.rs` for its table; `recorder.rs` shared with the subscriber); `examples/fmt_and_file.rs` writes fmt and a project file.
 - Tested: `crates/logweaver_tracing/tests/it/layer.rs` (fmt and the layer in one stack, filter, budget, boost, parents across threads, allocations); `--bench tracing_layer` (BENCH-1).
 
 ### 🚧 CAP-15 remote-filter
@@ -180,11 +180,14 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - A boost inside spans does not reach `tracing`'s spans and events through the bridge: the subscriber asks `selects`, which knows only the boosts everywhere. A boost everywhere reaches them (the replace hook rebuilds `tracing`'s interest cache).
 - Where: `crates/logweaver_tracing/src/subscriber.rs`.
 
-### 📋 CAP-19 tracing-layer-cost
-- The layer form (CAP-14) misses BENCH-1's span limits, which the subscriber keeps. On an M1 Max, an `info_span!` on takes 243 ns net on 1 thread and 263 ns on 4 (limits 100 and 150 ns). A warm frame allocates once per span (limit 0).
-- A Registry with one per-layer filter and a layer that does nothing takes 97 ns a span, raw. The subscriber's whole span takes 105 ns, raw. The rest is the layer's lookups of span extensions, and the box the Registry puts each extension in.
-- A table of the layer's own, from span id to state, would replace the extensions and their allocation. A span would still pay the Registry and the per-layer filter, 40 ns net, on top of the subscriber's 47 ns.
-- Where: `crates/logweaver_tracing/src/layer.rs`.
+### 🚧 CAP-19 tracing-layer-cost
+- The layer keeps each span's state id in a table of its own, by the Registry's span id. It needs no span lookup, lock or box. A warm span allocates nothing. The table's place drops the id's generation, so a thread's spans reuse one cache line.
+- Before, on m1-omarchy: an `info_span!` took 244 ns net on 1 thread and 261 ns on 4, and allocated once a span. After: 134 to 144 ns on 1 thread and 138 to 194 ns on 4, with the host's load. No allocation.
+- `tracing`'s floor, raw on 1 thread: a Registry and a no-op layer take 47 to 49 ns. With a per-layer filter: 96 to 98 ns. With a global filter instead: 48 to 50 ns.
+- The subscriber's own work is 43 to 52 ns net. The layer costs about the per-layer floor plus that work.
+- Open: BENCH-1's 100 ns on 1 thread. With a per-layer filter, `tracing`'s floor alone is 96 ns raw, so the limit cannot be met.
+- Open: BENCH-1's 150 ns on 4 threads is kept at a load average up to 8 and missed at 11. The per-layer floor itself doubles there: 104 to 201 ns raw.
+- Where: `crates/logweaver_tracing/src/tracked.rs`, used in `layer.rs`; the floor in `crates/logweaver_benchmarks/benches/tracing_floor`.
 
 ## RING: application to collector
 
@@ -258,10 +261,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - `tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads.
   - `tracing` also: a frame's share, records lost and a warm frame's allocations.
   - `tracing_layer` (`--bench tracing_layer`): the same through `logweaver_tracing`'s layer on a Registry (CAP-14), under the same limits.
+  - `tracing_floor` (`--bench tracing_floor`): an `info_span!` in `tracing` stacks that record nothing, beside the subscriber and the layer; no limits (CAP-19).
 - Tested on an M1 Max (Linux):
   - marks: a mark off and `span!` off take 0.33 ns. A span on takes 68 ns on 1 thread and 73 ns on 4; `span!` with a field on takes 81 ns. A warm frame allocates nothing.
   - `logweaver_tracing`: `info_span!` off takes 1.12 ns. On, it takes 99 ns on 1 thread and 99 to 101 ns on 4; a clock read there is 19.5 ns.
-  - `logweaver_tracing`'s layer: `info_span!` off takes 1.26 ns. On, 243 ns net on 1 thread and 263 ns on 4, and one allocation a span (CAP-19).
+  - `logweaver_tracing`'s layer: `info_span!` off takes 1.11 ns. On, 134 to 144 ns net on 1 thread, missed. On 4 threads 138 to 194 ns, kept only on a quieter host. A warm frame allocates nothing (CAP-19).
   - with the filter (CORE-4), on the performance cores: a mark off takes 0.33 ns, `info_span!` on 98 to 99 ns.
   - the writer: a record of spans 3 deep into a run in memory takes 68 ns on the drain's thread. It holds 7.2 bytes, sealed.
   - `info!` with Quill's message: off 0.33 ns; on 56 ns on 1 thread and 56 ns on 4 (p99.9 up to 259 ns).

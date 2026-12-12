@@ -80,6 +80,7 @@ mod recorder;
 mod slots;
 mod spans;
 mod subscriber;
+mod tracked;
 mod values;
 
 use std::sync::atomic::{AtomicU64, Ordering};
