@@ -255,7 +255,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Uploads sealed blocks as they are written, or whole pieces, and resumes where an upload stopped.
 
 ### 📋 COL-6 retention
-- The collector cuts and trims each application's run by CAP-22's policies: a piece per period, a day by default; the oldest pieces trimmed by a keep time.
+- The collector cuts and trims each application's run by CAP-22's policies. A piece per period, a day by default; the oldest pieces trimmed by a keep time.
 
 ## QRY: queries
 
