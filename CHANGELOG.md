@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
 ### Added
 - `Setup::cut`, `keep`, `cut_rule`, `keep_rule`: the writer cuts pieces by period and trims the oldest (CAP-22).
 - `Logging::trim`, `trim_failures`: trims on request; a failed delete is counted and retried, never failing logging (CAP-22).
