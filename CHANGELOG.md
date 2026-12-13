@@ -6,6 +6,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Changed
+- Updates to eventfull 0.99.0, ww_tape 0.30.0 and wire_weaver commit 46d6c93a.
+
 ## [0.9.2] - 2026-12-13
 
 ### Added
