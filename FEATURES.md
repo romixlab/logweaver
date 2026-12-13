@@ -142,6 +142,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### ✅ CAP-13 span-decoder
 - `logweaver_decoder` names the marks of a run in eventfull's timeline. A decoder made per run (eventfull TL-90) reads the definitions in force on the run's keyed `logweaver.callsites` track once and names each `MarkItem` from them. Runs of other processes give one number to other callsites; each is named from its own. An application registers it in one call (`register`). With `register_with_own_run`, the run the process writes is named from its live callsites, also those not sealed yet.
 - A run whose first pieces are gone names its marks from the pieces left (CAP-22).
+- Async spans (`AsyncMarkItem`) are named as marks are; their tooltip adds the opening thread and how they ended (CAP-25).
 - Labels, longest first: the message with its arguments filled in (`logweaver_core::pieces`) and the fields it does not place, the message alone, the callsite's name. The tooltip lists each field by name, the level, the place, the cause; the colour category is the level. A warm frame allocates nothing.
 - Where: `crates/logweaver_decoder/src` (`lib.rs` the factory, `table.rs` the run's and the live tables, `decoder.rs`); `crates/logweaver_core/src/message.rs`.
 - Tested: `crates/logweaver_decoder/tests/it/two_runs.rs`: two writer processes give callsite 1 to other callsites, each run is named from its own, a warm frame counts no allocation. `tests/it/own.rs`; the unit tests of `decoder.rs` and `message.rs`.
@@ -250,7 +251,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - `async_span!` opens a span that crosses `.await` and threads: a `Send` guard, or `in_future` around a future. `end_span!` ends it with fields declared as `_` at the start. Dropped without an end, it is recorded as dropped; off, it costs a check.
 - The writer puts each on the first async lane free at its start, and lists the open ones at each seal. `finish` records those still open as open; keys left on the track name what a killed process waited for.
 - Where: `crates/logweaver_marks/src/async_span.rs`, `open.rs`; `crates/logweaver/src/async_spans.rs`; `crates/logweaver_core/src/async_span.rs` (w1.3); `docs/spans.md`.
-- Tested: `tests/it/async_spans.rs` of `logweaver`, `async_span.rs` of `logweaver_marks`; `logweaver/tests/it/crash.rs` (SIGKILL). BENCH-1 on gpd-omarchy, loaded: off 0.37 ns; on 77 to 88 ns, 4 threads 111 to 135 ns.
+- Tested: `tests/it/async_spans.rs` of `logweaver` and `logweaver_decoder`, `async_span.rs` of `logweaver_marks`; `logweaver/tests/it/crash.rs` (SIGKILL). BENCH-1 on gpd-omarchy, loaded: off 0.37 ns; on 77 to 88 ns, 4 threads 111 to 135 ns.
 
 ## RING: application to collector
 

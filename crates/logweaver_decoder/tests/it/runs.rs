@@ -5,7 +5,7 @@ use std::path::Path;
 use eventfull_core::{ItemsOwned, RunId, TrackId};
 use eventfull_store::{ProjectOptions, ReadMode, RunFile, RunOptions, RunReader};
 use eventfull_view::Texts;
-use eventfull_view::decode::{Decoders, Tooltip, TrackDecoder};
+use eventfull_view::decode::{Decoders, ItemType, Tooltip, TrackDecoder};
 use logweaver::{Settings, Writer};
 use logweaver_marks::{Drain, Filter, Level};
 use logweaver_testkit::run::record;
@@ -32,14 +32,13 @@ pub fn open(path: &Path, id: RunId) -> RunReader {
     RunReader::open(path, id, ReadMode::Prefix).unwrap()
 }
 
-/// The lanes of `run` that hold marks: each track's id and items.
-pub fn lanes(run: &RunReader) -> Vec<(TrackId, ItemsOwned)> {
-    let mark = logweaver_decoder::mark_type();
+/// The lanes of `run` that hold items of type `mark`: each track's id and items.
+fn lanes(run: &RunReader, mark: &ItemType) -> Vec<(TrackId, ItemsOwned)> {
     run.events
         .tracks()
         .filter_map(|(id, def)| Some((id, def?.items.clone())))
         .filter(|(_, items)| match items {
-            ItemsOwned::ShrinkWrap(t) => eventfull_view::decode::ItemType::from(t) == mark,
+            ItemsOwned::ShrinkWrap(t) => ItemType::from(t) == *mark,
             _ => false,
         })
         .collect()
@@ -47,7 +46,16 @@ pub fn lanes(run: &RunReader) -> Vec<(TrackId, ItemsOwned)> {
 
 /// The payloads of every mark of `run`, lane after lane, and the decoder `decoders` makes for each lane.
 pub fn marks(run: &RunReader, id: RunId, decoders: &Decoders) -> Vec<(TrackDecoder, Vec<Vec<u8>>)> {
-    lanes(run)
+    marks_of(run, (id, &logweaver_decoder::mark_type()), decoders)
+}
+
+/// [marks] of the lanes that hold items of type `mark`.
+pub fn marks_of(
+    run: &RunReader,
+    (id, mark): (RunId, &ItemType),
+    decoders: &Decoders,
+) -> Vec<(TrackDecoder, Vec<Vec<u8>>)> {
+    lanes(run, mark)
         .into_iter()
         .map(|(track, items)| {
             let decoder = decoders.for_run_track(&items, eventfull_view::decode::RunAt::new(id, run));

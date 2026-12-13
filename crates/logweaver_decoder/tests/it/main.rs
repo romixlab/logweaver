@@ -6,6 +6,8 @@
 use logweaver_testkit::alloc::Counting;
 
 #[cfg(test)]
+mod async_spans;
+#[cfg(test)]
 mod own;
 #[cfg(test)]
 mod runs;

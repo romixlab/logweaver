@@ -5,7 +5,9 @@ use std::fmt::{self, Write as _};
 
 use eventfull_view::Texts;
 use eventfull_view::decode::{Decoder, Tooltip, float};
-use logweaver_core::{Arg, Args, FieldDefOwned, Level, MarkItem, MarkKind, Piece, Value, pieces};
+use logweaver_core::{
+    Arg, Args, AsyncEnd, AsyncMarkItem, FieldDefOwned, Level, MarkItem, MarkKind, Piece, Value, pieces,
+};
 use shrink_wrap::prelude::*;
 
 /// A callsite as a decoder reads it: from a run's definition, or from a live callsite of this process.
@@ -47,7 +49,7 @@ pub(crate) trait Table: Send + Sync {
     fn site(&self, id: u32) -> Option<Site<'_>>;
 }
 
-/// A run's marks, each named from its callsite in `table`.
+/// A run's marks, each named from its callsite in `table`: the items of its threads' lanes.
 ///
 /// Its labels, longest first: the message put together with the arguments and the fields it does not place
 /// (`read 7 bytes lane=3`), the message alone, and the callsite's name where the message is not the name. A mark
@@ -57,12 +59,15 @@ pub(crate) struct Marks<T> {
     pub(crate) table: T,
 }
 
-impl<T: Table> Decoder for Marks<T> {
-    fn labels(&self, payload: &[u8], _flags: u32, digits: u8, out: &mut Texts) {
-        let Ok(item) = MarkItem::from_ww_bytes(payload) else {
-            out.list_str("not a mark");
-            return;
-        };
+/// A run's async spans, named and coloured as [`Marks`] are: the items of its async lanes.
+///
+/// The tooltip adds the thread that opened the span and how it came to its end.
+pub(crate) struct AsyncMarks<T> {
+    pub(crate) marks: Marks<T>,
+}
+
+impl<T: Table> Marks<T> {
+    fn item_labels(&self, item: &MarkItem<'_>, digits: u8, out: &mut Texts) {
         let id = item.callsite.get();
         let Some(site) = self.table.site(id) else {
             out.list_fmt(format_args!("callsite {id}"));
@@ -78,17 +83,12 @@ impl<T: Table> Decoder for Marks<T> {
         }
     }
 
-    fn category(&self, payload: &[u8], _flags: u32) -> Option<u8> {
-        let item = MarkItem::from_ww_bytes(payload).ok()?;
+    fn item_category(&self, item: &MarkItem<'_>) -> Option<u8> {
         let site = self.table.site(item.callsite.get())?;
         Some(site.level.rank().saturating_sub(1))
     }
 
-    fn tooltip(&self, payload: &[u8], _flags: u32, digits: u8, out: &mut Tooltip) {
-        let Ok(item) = MarkItem::from_ww_bytes(payload) else {
-            out.line("payload", format_args!("not a mark, {} bytes", payload.len()));
-            return;
-        };
+    fn item_tooltip(&self, item: &MarkItem<'_>, digits: u8, out: &mut Tooltip) {
         let id = item.callsite.get();
         let args = item.args.as_slice();
         let site = self.table.site(id);
@@ -122,6 +122,63 @@ impl<T: Table> Decoder for Marks<T> {
             out.line("arguments lost", format_args!("one did not fit the capture's buffer"));
         }
     }
+}
+
+impl<T: Table> Decoder for Marks<T> {
+    fn labels(&self, payload: &[u8], _flags: u32, digits: u8, out: &mut Texts) {
+        match MarkItem::from_ww_bytes(payload) {
+            Ok(item) => self.item_labels(&item, digits, out),
+            Err(_not_a_mark) => out.list_str(NOT_A_MARK),
+        }
+    }
+
+    fn category(&self, payload: &[u8], _flags: u32) -> Option<u8> {
+        self.item_category(&MarkItem::from_ww_bytes(payload).ok()?)
+    }
+
+    fn tooltip(&self, payload: &[u8], _flags: u32, digits: u8, out: &mut Tooltip) {
+        match MarkItem::from_ww_bytes(payload) {
+            Ok(item) => self.item_tooltip(&item, digits, out),
+            Err(_not_a_mark) => not_a_mark(payload, out),
+        }
+    }
+}
+
+impl<T: Table> Decoder for AsyncMarks<T> {
+    fn labels(&self, payload: &[u8], _flags: u32, digits: u8, out: &mut Texts) {
+        match AsyncMarkItem::from_ww_bytes(payload) {
+            Ok(item) => self.marks.item_labels(&item.mark, digits, out),
+            Err(_not_a_mark) => out.list_str(NOT_A_MARK),
+        }
+    }
+
+    fn category(&self, payload: &[u8], _flags: u32) -> Option<u8> {
+        self.marks
+            .item_category(&AsyncMarkItem::from_ww_bytes(payload).ok()?.mark)
+    }
+
+    fn tooltip(&self, payload: &[u8], _flags: u32, digits: u8, out: &mut Tooltip) {
+        let Ok(item) = AsyncMarkItem::from_ww_bytes(payload) else {
+            not_a_mark(payload, out);
+            return;
+        };
+        self.marks.item_tooltip(&item.mark, digits, out);
+        out.line("opened by", format_args!("thread {}", item.thread.get()));
+        let end = match item.end {
+            AsyncEnd::Ended => "ended",
+            AsyncEnd::Dropped => "dropped before its end",
+            AsyncEnd::Open => "still open when the run finished",
+            AsyncEnd::Unknown(_) => "unknown to this version",
+        };
+        out.line("end", format_args!("{end}"));
+    }
+}
+
+/// The label of an item that is no mark.
+const NOT_A_MARK: &str = "not a mark";
+
+fn not_a_mark(payload: &[u8], out: &mut Tooltip) {
+    out.line("payload", format_args!("{NOT_A_MARK}, {} bytes", payload.len()));
 }
 
 /// The lines of a mark's callsite: its name, message, level and place.
