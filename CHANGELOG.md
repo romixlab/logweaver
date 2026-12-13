@@ -6,6 +6,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Fixed
+- Trims asked for one after another no longer hold up a cut that is due (CAP-22).
+
 ## [0.9.1] - 2026-12-13
 
 ### Added

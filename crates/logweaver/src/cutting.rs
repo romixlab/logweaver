@@ -301,7 +301,9 @@ impl Cuts {
 
     /// Answers the trims asked for since the last drain, each with its own result; a failure is counted.
     pub(crate) fn answer_asks(&mut self, project: &ProjectFile) {
-        while let Ok(answer) = self.asks.try_recv() {
+        // Taken before the first answer: an asker that asks again at once waits for the next drain, after this one's cut
+        let waiting: Vec<TrimAsked> = self.asks.try_iter().collect();
+        for answer in waiting {
             let now = self.now();
             let trimmed = self.trim_once(project, &now);
             if trimmed.is_err() {
@@ -378,4 +380,61 @@ fn facts(listed: &[PieceListed], hosts: &Hosts, now: &Now) -> Vec<Piece> {
 /// `wall`, ns since the Unix epoch, as a timestamp: clamped to the calendar's range.
 fn timestamp(wall: Tick) -> Timestamp {
     Timestamp::from_nanosecond(i128::from(wall.0)).unwrap_or(if wall.0 < 0 { Timestamp::MIN } else { Timestamp::MAX })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::OnceLock;
+
+    use eventfull_core::{Actor, ActorId};
+    use eventfull_store::{ProjectLayout, ProjectOptions};
+
+    use super::*;
+
+    /// Asks for another trim each time it is asked what goes, as a caller does that asks again once it is answered.
+    struct AsksAgain {
+        asks: Arc<OnceLock<mpsc::Sender<TrimAsked>>>,
+        asked: Arc<AtomicU64>,
+    }
+
+    impl KeepRule for AsksAgain {
+        fn expired(&self, _pieces: &[Piece], _now: &Now) -> usize {
+            let before = self.asked.fetch_add(1, Ordering::Relaxed);
+            assert!(before < 10, "one drain answers asks without an end");
+            let (answer, _answered) = mpsc::sync_channel(1);
+            self.asks.get().unwrap().send(answer).unwrap();
+            0
+        }
+    }
+
+    #[test]
+    fn a_drain_answers_only_the_trims_asked_for_before_it() {
+        let root = tempfile::tempdir().unwrap();
+        let actor = Actor {
+            id: ActorId(1),
+            session: 0,
+        };
+        let mut options = ProjectOptions::new(actor, "asks-again");
+        options.layout = ProjectLayout::Pieces;
+        let project = ProjectFile::create(&root.path().join("app"), options).unwrap();
+        let (asks, asked) = (Arc::new(OnceLock::new()), Arc::new(AtomicU64::new(0)));
+        let rule = AsksAgain {
+            asks: Arc::clone(&asks),
+            asked: Arc::clone(&asked),
+        };
+        let mut cuts = Cuts::new(Cutting::default().keep(rule), &project).unwrap();
+        asks.set(cuts.trimmer().asks).unwrap();
+
+        let (answer, answered) = mpsc::sync_channel(1);
+        cuts.trimmer().asks.send(answer).unwrap();
+        for drain in 1..=2 {
+            cuts.answer_asks(&project);
+            assert_eq!(
+                asked.load(Ordering::Relaxed),
+                drain,
+                "one ask was waiting at drain {drain}"
+            );
+        }
+        assert_eq!(answered.recv().unwrap().unwrap(), 0, "the first asker is answered");
+    }
 }
