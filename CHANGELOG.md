@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-13
+
 ### Added
 - `async_span!`, `end_span!`, `AsyncSpan`: spans that cross `.await` and threads and end with an outcome (CAP-25).
 - Runs gain lanes of async spans and the state track `logweaver.open_spans` of those still open (CAP-25).
