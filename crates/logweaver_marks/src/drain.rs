@@ -21,6 +21,7 @@ use crate::thread::{self, ThreadBuf, ThreadInfo, lock};
 static DROPPED: AtomicU64 = AtomicU64::new(0);
 static ARGS_LOST: AtomicU64 = AtomicU64::new(0);
 static UNREGISTERED: AtomicU64 = AtomicU64::new(0);
+static UNLISTED: AtomicU64 = AtomicU64::new(0);
 
 #[cold]
 pub(crate) fn count_dropped() {
@@ -37,6 +38,11 @@ pub(crate) fn count_unregistered() {
     UNREGISTERED.fetch_add(1, Ordering::Relaxed);
 }
 
+#[cold]
+pub(crate) fn count_unlisted() {
+    UNLISTED.fetch_add(1, Ordering::Relaxed);
+}
+
 /// What the marks of this process lost since it started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Counts {
@@ -46,6 +52,9 @@ pub struct Counts {
     pub args_lost: Count<units::Item, u64>,
     /// Marks not recorded because [`crate::CALLSITES_MAX`] callsites were registered before theirs.
     pub unregistered: Count<units::Record, u64>,
+    /// Async spans not listed while open ([`crate::open_spans`]), past [`crate::OPEN_SPANS_MAX`] of one thread; their
+    /// records are made as any other.
+    pub unlisted: Count<units::Record, u64>,
 }
 
 /// What the marks of this process lost since it started.
@@ -54,6 +63,7 @@ pub fn counts() -> Counts {
         dropped: Count::new(DROPPED.load(Ordering::Relaxed)),
         args_lost: Count::new(ARGS_LOST.load(Ordering::Relaxed)),
         unregistered: Count::new(UNREGISTERED.load(Ordering::Relaxed)),
+        unlisted: Count::new(UNLISTED.load(Ordering::Relaxed)),
     }
 }
 
@@ -149,7 +159,7 @@ impl Drain {
                 sink.records(info, Records::new(&self.spare, buf.id));
             }
             self.spare.clear();
-            if ended {
+            if ended && lock(&buf.open).is_empty() {
                 buf.released.store(true, Ordering::Relaxed);
             }
         }
@@ -158,7 +168,8 @@ impl Drain {
         sink.drained();
     }
 
-    /// The threads the last drain visited: those marking, and those ended whose records it took.
+    /// The threads the last drain visited: those marking, and those ended whose records it took or whose async spans
+    /// are open.
     pub fn threads(&self) -> usize {
         self.threads.len()
     }
@@ -324,6 +335,7 @@ mod tests {
                 credits: Credits::default(),
             }),
             dropped: AtomicU64::new(0),
+            open: Mutex::default(),
             ended: AtomicBool::new(false),
             released: AtomicBool::new(false),
         }

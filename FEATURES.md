@@ -91,6 +91,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - what was lost as `Loss` items on the track `logweaver.losses`: per thread, the marks' totals and the writer's own;
   - each replace of the filter as a `FilterChange` on the track `logweaver.filters` (CAP-15), and the filter in force on the state track `logweaver.filter_in_force`;
   - the boosts in force on the keyed state track `logweaver.boosts_in_force` (CAP-17);
+  - async spans on lanes of their own (`thread` is `async`), and those open on the keyed state track `logweaver.open_spans` (CAP-25);
   - a map track from the host clock to UTC (key 0x5554), its segment read at the writer's start (CAP-22);
   - times in ns of the host's monotonic clock (key 0x4057), which lines up with live data on the host clock with no map;
   - the marks' clock and its map to the host clock, read once at the start with an error bound;
@@ -245,6 +246,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested: `tests/it/cut.rs`: ten simulated days keep seven day pieces by count, and by a keep time of seven days over the cuts' dates. One cut per day; a failed delete counted, writes going on, the file deleted at the next trim.
 - Tested: `tests/it/project.rs`: two starts, a held project, named instances, a second process, kill -9 and a restart. And `tests/it/pieces.rs`.
 
+### ✅ CAP-25 async-span
+- `async_span!` opens a span that crosses `.await` and threads: a `Send` guard, or `in_future` around a future. `end_span!` ends it with fields declared as `_` at the start. Dropped without an end, it is recorded as dropped; off, it costs a check.
+- The writer puts each on the first async lane free at its start, and lists the open ones at each seal. `finish` records those still open as open; keys left on the track name what a killed process waited for.
+- Where: `crates/logweaver_marks/src/async_span.rs`, `open.rs`; `crates/logweaver/src/async_spans.rs`; `crates/logweaver_core/src/async_span.rs` (w1.3); `docs/spans.md`.
+- Tested: `tests/it/async_spans.rs` of `logweaver`, `async_span.rs` of `logweaver_marks`; `logweaver/tests/it/crash.rs` (SIGKILL). BENCH-1 on gpd-omarchy, loaded: off 0.37 ns; on 77 to 88 ns, 4 threads 111 to 135 ns.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring
@@ -314,6 +321,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - a warm frame: no extra allocation.
 - Where: `crates/logweaver_benchmarks/benches`.
   - `marks` (`cargo bench -p logweaver_benchmarks --bench marks`): a mark off, a span on 1 and 4 threads, `span!` with a field off and on, and records lost.
+  - `marks` also: `async_span!` with a field set at its end, off and on 1 and 4 threads (CAP-25).
   - `marks` also: Quill's message through `info!` (a string, an integer, a double), off and on 1 and 4 threads; a frame's share of 1/60 s.
   - `marks` also: a warm frame's allocations, and a record into the run with the bytes it holds.
   - `tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads.

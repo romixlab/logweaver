@@ -13,6 +13,7 @@ use crate::THREAD_BUFFER_DEFAULT;
 use crate::boost::{BOOSTS_MAX, SLOT_BOOST};
 use crate::budget::Credits;
 use crate::drain::count_dropped;
+use crate::open::Table;
 
 /// A thread's number among the marking threads of this process, from 1 in the order they first marked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -92,9 +93,12 @@ pub(crate) struct ThreadBuf {
     pub(crate) buffer: Mutex<Buffer>,
     /// Records dropped on the full buffer since the last drain; changed and read only under the buffer's lock.
     pub(crate) dropped: AtomicU64,
+    /// The async spans it opened that have not ended, on any thread.
+    pub(crate) open: Mutex<Table>,
     /// Set when the thread ended: no record is added after.
     pub(crate) ended: AtomicBool,
-    /// Set by the drain that took the records left after the thread ended: the list lets it go.
+    /// Set by the drain that took the records left after the thread and the async spans it opened ended: the list
+    /// lets it go.
     pub(crate) released: AtomicBool,
 }
 
@@ -125,6 +129,7 @@ fn register() -> Option<Local> {
             credits: Credits::default(),
         }),
         dropped: AtomicU64::new(0),
+        open: Mutex::default(),
         ended: AtomicBool::new(false),
         released: AtomicBool::new(false),
     });
@@ -139,6 +144,11 @@ thread_local! {
 /// The calling thread's id, registering the thread; `None` once its thread-locals are gone or ids ran out.
 pub(crate) fn current_id() -> Option<ThreadId> {
     LOCAL.try_with(|l| l.as_ref().map(|l| l.0.id)).ok().flatten()
+}
+
+/// The calling thread's buffer, registering the thread; `None` as [`current_id`] gives it.
+pub(crate) fn current() -> Option<Arc<ThreadBuf>> {
+    LOCAL.try_with(|l| l.as_ref().map(|l| Arc::clone(&l.0))).ok().flatten()
 }
 
 /// Appends a record of `len` bytes of target slot `target`, ended at `end` and written by `write`, to the calling

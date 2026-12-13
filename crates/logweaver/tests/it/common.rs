@@ -81,12 +81,12 @@ impl Read {
             .collect()
     }
 
-    /// The lanes: each one's thread and depth dimensions, its items' times and their `MarkItem`s.
+    /// The threads' lanes, those of async spans left out: each one's thread and depth dimensions, its items' times and their `MarkItem`s.
     pub fn lanes(&self) -> Vec<Lane> {
         let lanes = self
             .tracks()
             .into_iter()
-            .filter(|(_, d)| dimension(d, logweaver::tracks::THREAD).is_some());
+            .filter(|(_, d)| dimension(d, logweaver::tracks::THREAD).is_some_and(|t| t != logweaver::tracks::ASYNC));
         lanes
             .map(|(id, def)| Lane {
                 thread: dimension(&def, logweaver::tracks::THREAD).unwrap(),
@@ -103,6 +103,7 @@ impl Read {
 }
 
 /// A lane as read.
+#[derive(Debug)]
 pub struct Lane {
     pub thread: String,
     pub depth: u16,

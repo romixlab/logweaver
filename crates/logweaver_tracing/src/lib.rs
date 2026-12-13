@@ -149,7 +149,6 @@ pub struct Counts {
 }
 
 /// What the subscriber lost since the process started.
-// spirit-level: allow(near-duplicate-fns) the counters of this crate, read as logweaver_marks reads its own; a shared reader would tie the two crates' counts together
 pub fn counts() -> Counts {
     Counts {
         text_cut: Count::new(TEXT_CUT.load(Ordering::Relaxed)),

@@ -823,6 +823,8 @@ dependencies = [
  "logweaver_macros",
  "logweaver_marks",
  "logweaver_testkit",
+ "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]

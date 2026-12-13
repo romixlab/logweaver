@@ -3,7 +3,8 @@
 use exact_units::{Count, Nanos, units};
 
 use crate::{
-    BoostChange, Callsite, CallsiteId, FilterChange, MarkId, OverBudget, Records, Sink, ThreadId, ThreadInfo, Value,
+    AsyncEnd, BoostChange, Callsite, CallsiteId, FilterChange, MarkId, OverBudget, Records, Sink, ThreadId, ThreadInfo,
+    Value,
 };
 
 /// An argument's value, copied out of the drain.
@@ -51,6 +52,8 @@ pub struct Kept {
     pub depth: u16,
     /// Its cause.
     pub cause: Option<MarkId>,
+    /// How it ended, for an async span.
+    pub async_end: Option<AsyncEnd>,
     /// Whether an argument was left out.
     pub args_lost: bool,
     /// Its arguments: field index and value.
@@ -116,6 +119,7 @@ impl Sink for Collect {
                 id: mark.id,
                 depth: mark.depth,
                 cause: mark.cause,
+                async_end: mark.async_end,
                 args_lost: mark.args_lost,
                 args: mark.args.map(|a| (a.field, a.value.into())).collect(),
             });

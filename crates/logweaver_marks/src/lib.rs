@@ -58,6 +58,24 @@
 //! A message is text with fields' names in braces, `"read {bytes} bytes"`, and `{{` and `}}` for braces. It is put
 //! together when the record is read: a placeholder names a field and has no position or format.
 //!
+//! # Async spans
+//!
+//! [`async_span!`] opens a span of work that waits and that no thread owns, such as a call held for an approval. Its
+//! guard, [`AsyncSpan`], is `Send`: it crosses `.await` and threads. [`end_span!`] ends it on any thread, with the
+//! fields known only then, which the start declares with the value `_`. [`AsyncSpan::in_future`] runs a future in it.
+//!
+//! ```
+//! let call = logweaver_marks::async_span!("mcp.call", tool = "deploy", outcome: str = _);
+//! std::thread::spawn(move || {
+//!     // ... the answer ...
+//!     logweaver_marks::end_span!(call, outcome = "approved");
+//! });
+//! ```
+//!
+//! An async span nests in no span, and none nests in it. Its record says how it ended ([`AsyncEnd`]): a guard dropped
+//! without an end is recorded as dropped. Those still open are listed ([`open_spans`]), so a writer can tell what
+//! work was in flight.
+//!
 //! # Filtering
 //!
 //! A [`Filter`] selects the marks recorded by their callsite's target, the module path, and level. It is written as
@@ -83,7 +101,8 @@
 //!
 //! A [`Boost`] raises the filter for a time and then ends by itself: the filter in force before comes back. A boost
 //! everywhere raises it on every thread; a boost inside spans raises it only inside each span of one name and its
-//! children, on the thread that opened the span, and records the span itself.
+//! children, on the thread that opened the span, and records the span itself. For an async span that is the thread
+//! that polls its future, while it polls.
 //!
 //! ```
 //! use exact_units::Millis;
@@ -108,6 +127,9 @@
 //! other thread takes but a drain, about once every [`DRAIN_EVERY`]. A mark allocates nothing once its thread has marked
 //! once. A callsite registers itself at its first recorded mark and costs one relaxed load afterwards.
 //!
+//! An async span on takes the lock of its opening thread's list of open spans twice more. It allocates nothing once
+//! that thread had as many open at once before.
+//!
 //! # Draining
 //!
 //! A [`Drain`] swaps each thread's buffer for an empty spare of the same capacity and hands the records to a [`Sink`],
@@ -131,12 +153,13 @@
 //!
 //! # Threads
 //!
-//! Span guards are not `Send`: a span starts and ends on one thread, so spans of one thread nest, and the spans of
-//! one thread at one depth never overlap. Work handed to another thread names its cause instead
+//! The guards of [`span!`] are not `Send`: a span starts and ends on one thread, so spans of one thread nest, and the spans of
+//! one thread at one depth never overlap. Work that crosses threads is an [async span](#async-spans); work handed to another thread names its cause instead
 //! ([`Marker::id`], [`Marker::caused_by`]). A thread whose marks would feed back into its own writes holds a [`suppress`]
 //! guard; [`Drain::drain`] holds one while it runs.
 
 mod args;
+mod async_span;
 mod boost;
 mod budget;
 mod callsite;
@@ -149,6 +172,7 @@ mod fit;
 mod gauge;
 mod macros;
 mod mark;
+mod open;
 mod record;
 mod text;
 mod thread;
@@ -156,6 +180,7 @@ mod thread;
 use exact_units::{Bytes, Millis};
 
 pub use args::{Arg, Value};
+pub use async_span::{AsyncSpan, async_span, async_span_with};
 pub use boost::{
     ActiveBoost, BOOST_CHANGES_MAX, BOOST_LASTING_MAX, BOOSTS_MAX, Boost, BoostChange, BoostError, BoostId, boost,
     boost_from, boosts, end_boost, end_boosts_due,
@@ -177,7 +202,8 @@ pub use mark::{
     InstantMark, MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Marker, Span, Suppressed, instant, span, span_with,
     suppress,
 };
-pub use record::{Args, Mark, Records};
+pub use open::{OpenSpan, open_spans};
+pub use record::{Args, AsyncEnd, Mark, Records};
 pub use text::{TEXT_MAX, Text};
 pub use thread::{ThreadId, ThreadInfo, set_thread_buffer, thread_buffer};
 
@@ -210,6 +236,10 @@ pub const FIELDS_MAX: u8 = {
 
 /// Callsites registered at most; marks of a callsite past it are lost and counted ([`Counts::unregistered`]).
 pub const CALLSITES_MAX: usize = 1 << 16;
+
+/// Async spans listed as open per thread that opened them ([`open_spans`]); one past it is recorded at its end all
+/// the same, and counted ([`Counts::unlisted`]).
+pub const OPEN_SPANS_MAX: u16 = 1024;
 
 /// How often to drain: [`THREAD_BUFFER_DEFAULT`] holds a thread's marks of this long at 600 000 spans a second.
 pub const DRAIN_EVERY: Millis<u64> = Millis::new(10);

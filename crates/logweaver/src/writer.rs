@@ -6,10 +6,13 @@ use eventfull_store::{EventsWriter, RunFile, RunOptions};
 use eventfull_time::MapSegment;
 use exact_units::{Bytes, Count, Millis, Nanos, Seq, units};
 use logweaver_core::{BoostEnd, CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem};
-use logweaver_marks::{BoostChange, Callsite, CallsiteId, FilterChange, Mark, OverBudget, Records, Sink, ThreadInfo};
+use logweaver_marks::{
+    Args, BoostChange, Callsite, CallsiteId, FilterChange, Mark, MarkId, OverBudget, Records, Sink, ThreadInfo,
+};
 use shrink_wrap::prelude::*;
 use ww_tape::TrackRepeat;
 
+use crate::async_spans::{AsyncSpans, Into};
 use crate::clock::{self, Epoch, Wall};
 use crate::cutting::{Cuts, Cutting, Trimmer};
 use crate::sample::{Probe, Sampler};
@@ -35,7 +38,8 @@ pub struct Settings {
     /// How often the open chunks are sealed into the run: readers see records once sealed, and a crash of the
     /// process loses only what was not. Checked at the end of each drain.
     pub seal_every: Millis<u64>,
-    /// Depths a thread's lanes go to: a record deeper than this is counted lost ([`Loss::Writer`]).
+    /// Depths a thread's lanes go to: a record deeper than this is counted lost ([`Loss::Writer`]). Also the lanes of
+    /// async spans: past it, the last one takes spans that overlap.
     pub depth_max: u16,
     /// Lanes, of all threads and depths, the run holds at most: a record that would need one more is counted lost.
     pub lanes_max: u32,
@@ -75,6 +79,11 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 ///   from the marks' epoch on;
 /// - an events track per thread and depth (a lane), spans and instants as `MarkItem`s, with the dimensions
 ///   [`tracks::THREAD`] and [`tracks::DEPTH`];
+/// - lanes of async spans ([`logweaver_marks::AsyncSpan`]) as `AsyncMarkItem`s, their thread [`tracks::ASYNC`]: each
+///   span on the first lane that was free when it started, so those of one lane do not overlap;
+/// - the keyed state track [`tracks::OPEN_SPANS`] on the marks' clock: an `OpenSpanItem` for each async span open at a
+///   seal, under [`tracks::open_span_key`], deleted once it ended. [`Self::finish`] writes those still open into the
+///   lanes as `AsyncEnd::Open`, so keys in force at a run's end name the spans open when its process was killed;
 /// - the keyed state track [`tracks::CALLSITES`] on the marks' clock: each callsite's `CallsiteDef` put once, at the
 ///   drain that first handed it, under [`tracks::callsite_key`];
 /// - the track [`tracks::LOSSES`] on the marks' clock: a `Loss` at the drain that saw records lost, and one per target
@@ -110,6 +119,7 @@ pub struct Writer {
     names: BTreeSet<String>,
     defined: BTreeSet<u32>,
     lanes: u32,
+    async_spans: AsyncSpans,
     own: Own,
     item: Vec<u8>,
     def: Vec<u8>,
@@ -143,6 +153,7 @@ struct Own {
     filter_in_force: EventsWriter,
     boosts: EventsWriter,
     boosts_in_force: EventsWriter,
+    open_spans: EventsWriter,
     wall: EventsWriter,
 }
 
@@ -162,6 +173,7 @@ impl Own {
             filter_in_force: add(tracks::FILTER_IN_FORCE, TrackRepeat::STATE, "FilterChange")?,
             boosts: add(tracks::BOOSTS, TrackRepeat::Stream, "BoostChange")?,
             boosts_in_force: add(tracks::BOOSTS_IN_FORCE, TrackRepeat::KEYED, "BoostChange")?,
+            open_spans: add(tracks::OPEN_SPANS, TrackRepeat::KEYED, "OpenSpanItem")?,
             wall,
         })
     }
@@ -175,6 +187,7 @@ impl Own {
             &mut self.filter_in_force,
             &mut self.boosts,
             &mut self.boosts_in_force,
+            &mut self.open_spans,
             &mut self.wall,
         ] {
             track.seal()?;
@@ -203,9 +216,11 @@ impl Writer {
             epoch,
             host,
             threads: BTreeMap::new(),
-            names: BTreeSet::new(),
+            // A thread of this name gets its number after it, as a second one of any name does
+            names: BTreeSet::from([tracks::ASYNC.to_owned()]),
             defined: BTreeSet::new(),
             lanes: 0,
+            async_spans: AsyncSpans::default(),
             own,
             item: vec![0; usize::from(ITEM_MAX.get())],
             def: Vec::new(),
@@ -267,13 +282,33 @@ impl Writer {
         Count::new(self.lost)
     }
 
-    /// Seals every open chunk into the run, where its readers see them.
+    /// Lists the async spans open now, then seals every open chunk into the run, where its readers see them.
     pub fn seal(&mut self) -> Result<(), WriteError> {
+        let open = self.open_spans()?;
+        self.async_spans
+            .list((self.epoch, &mut self.item), &mut self.own.open_spans, open)?;
+        self.seal_tracks()
+    }
+
+    /// The async spans open now, the callsite of each defined in the run.
+    fn open_spans(&mut self) -> Result<Vec<logweaver_marks::OpenSpan>, WriteError> {
+        let open = self.async_spans.read_open();
+        for span in &open {
+            // Opened since the last drain, a callsite may not have been handed on yet
+            if let Some(callsite) = logweaver_marks::callsite(span.callsite) {
+                self.write_callsite(span.callsite, callsite)?;
+            }
+        }
+        Ok(open)
+    }
+
+    fn seal_tracks(&mut self) -> Result<(), WriteError> {
         for thread in self.threads.values_mut() {
             for lane in thread.lanes.iter_mut().flatten() {
                 lane.seal()?;
             }
         }
+        self.async_spans.seal()?;
         self.own.seal()?;
         if let Some(sampler) = &mut self.sampler {
             sampler.seal()?;
@@ -308,11 +343,22 @@ impl Writer {
         Ok(())
     }
 
-    /// Writes the losses not written yet, seals and gives the run back, its tracks' handles let go: the caller
-    /// closes it. An error here is of the finish; those before are in [`Self::failure`] and the loss track.
+    /// Writes the async spans still open and the losses not written yet, seals and gives the run back, its tracks'
+    /// handles let go: the caller closes it. An error here is of the finish; those before are in [`Self::failure`] and the loss track.
     pub fn finish(mut self) -> Result<RunFile, WriteError> {
+        let open = self.open_spans()?;
+        let mut into = Into {
+            run: &mut self.run,
+            item: &mut self.item,
+            lanes: &mut self.lanes,
+            host: self.host,
+            epoch: self.epoch,
+            settings: self.settings,
+        };
+        self.async_spans
+            .write_open(&mut into, &mut self.own.open_spans, &open)?;
         self.write_losses()?;
-        self.seal()?;
+        self.seal_tracks()?;
         Ok(self.run)
     }
 
@@ -513,6 +559,8 @@ impl Writer {
             run,
             threads,
             lanes,
+            async_spans,
+            own,
             item,
             lost,
             failure,
@@ -522,12 +570,25 @@ impl Writer {
             return;
         };
         for mark in records.by_ref() {
-            let written = write_mark(
-                (run, &mut *item),
-                (thread, &mut *lanes),
-                (host, epoch, settings),
-                (id, &mark),
-            );
+            let written = match mark.async_end {
+                None => write_mark(
+                    (run, &mut *item),
+                    (thread, &mut *lanes),
+                    (host, epoch, settings),
+                    (id, &mark),
+                ),
+                Some(end) => {
+                    let mut into = Into {
+                        run: &mut *run,
+                        item: &mut *item,
+                        lanes: &mut *lanes,
+                        host,
+                        epoch,
+                        settings,
+                    };
+                    async_spans.write_ended(&mut into, &mut own.open_spans, (&mark, end))
+                }
+            };
             if let Err(e) = written {
                 *lost = lost.saturating_add(1);
                 failure.get_or_insert(e);
@@ -566,20 +627,25 @@ fn write_mark(
     let Some(lane) = lane else {
         return Err(WriteError::Broken);
     };
-    let cause = match mark.cause {
-        Some(c) => Some(core_mark(c)?),
-        None => None,
-    };
-    let payload = MarkItem {
-        callsite: core_callsite(mark.callsite)?,
-        seq: mark.id.seq,
-        cause,
-        args_lost: mark.args_lost,
-        args: RefVec::new_bytes(mark.args.encoded()),
-    };
+    let payload = mark_item((mark.callsite, mark.id, mark.cause), mark.args_lost, &mark.args)?;
     let bytes = payload.to_ww_bytes(&mut item[..])?;
     lane.push(epoch.tick(mark.start)?, epoch.tick(mark.end)?, 0, bytes)?;
     Ok(())
+}
+
+/// A mark of `callsite` numbered `id` and caused by `cause`, as the run saves it.
+pub(crate) fn mark_item<'a>(
+    (callsite, id, cause): (CallsiteId, MarkId, Option<MarkId>),
+    args_lost: bool,
+    args: &Args<'a>,
+) -> Result<MarkItem<'a>, WriteError> {
+    Ok(MarkItem {
+        callsite: core_callsite(callsite)?,
+        seq: id.seq,
+        cause: cause.map(core_mark).transpose()?,
+        args_lost,
+        args: RefVec::new_bytes(args.encoded()),
+    })
 }
 
 /// `at`, ns of the marks' clock, as a tick of it.
@@ -603,7 +669,7 @@ fn core_callsite(id: CallsiteId) -> Result<logweaver_core::CallsiteId, WriteErro
     logweaver_core::CallsiteId::new(id.get()).ok_or(WriteError::Broken)
 }
 
-fn core_mark(id: logweaver_marks::MarkId) -> Result<logweaver_core::MarkId, WriteError> {
+pub(crate) fn core_mark(id: MarkId) -> Result<logweaver_core::MarkId, WriteError> {
     Ok(logweaver_core::MarkId {
         thread: logweaver_core::ThreadId::new(id.thread.get()).ok_or(WriteError::Broken)?,
         seq: id.seq,

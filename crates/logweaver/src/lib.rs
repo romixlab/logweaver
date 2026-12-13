@@ -29,6 +29,7 @@
 //! # Ok::<(), logweaver::StartError>(())
 //! ```
 
+mod async_spans;
 mod clock;
 mod cutting;
 mod error;

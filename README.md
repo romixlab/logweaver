@@ -69,6 +69,8 @@ The filter comes from the `LOGWEAVER_LOG` environment variable, such as `LOGWEAV
 
 The `finish` method drains a last time, closes the run, and returns the first error the run met. Dropping the guard does the same, and `logweaver::take_drop_failure` returns what went wrong then. For the defaults alone, `logweaver::start!("logs/app")?` is the whole call.
 
+[Record work with spans](docs/spans.md) explains spans on one thread and async spans, which cross `.await` and threads and end with an outcome.
+
 [Cut and keep logs by day](docs/logs-per-day.md) explains the pieces and the cut and keep policies. It also covers two processes of one application starting together.
 
 The bridges install beside the setup:

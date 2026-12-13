@@ -6,7 +6,7 @@ use syn::parse::{ParseStream, Parser};
 use syn::spanned::Spanned;
 use syn::{Expr, Lit, LitStr};
 
-use crate::input::{Call, FieldArg, Form, Kind};
+use crate::input::{Call, End, FieldArg, Form, Kind};
 use crate::message;
 
 /// Fields a callsite declares at most: `logweaver_marks::FIELDS_MAX`, which asserts that it is the same.
@@ -21,9 +21,41 @@ pub(crate) fn expand(input: TokenStream, form: Form) -> TokenStream {
     }
 }
 
-/// The call's fields, then the message's placeholders it does not list; refused on a name given twice, a message
-/// that is not a template or past [`FIELDS_MAX`] fields.
-fn all_fields(mut fields: Vec<FieldArg>, message: Option<&LitStr>) -> syn::Result<Vec<FieldArg>> {
+/// The expansion of an `end_span!` call, or the compile error that refuses it.
+pub(crate) fn expand_end(input: TokenStream) -> TokenStream {
+    let parsed = syn::parse2::<End>(input);
+    match parsed.and_then(end_call) {
+        Ok(tokens) => tokens,
+        Err(error) => error.to_compile_error(),
+    }
+}
+
+/// Sets each field of `end` by its name and ends the span while it is recorded; one that is not costs a check.
+fn end_call(end: End) -> syn::Result<TokenStream> {
+    refuse_twice(&end.fields)?;
+    let krate = end.krate.into_token_stream();
+    let span = Ident::new("__logweaver_span", Span::mixed_site());
+    let setters = end.fields.iter().map(|field| {
+        let name = field.name.to_string();
+        let kind = kind(field);
+        let value = value(field);
+        quote_spanned! {field.value.span()=>
+            #krate::AsyncSpan::field::<#krate::kind::#kind, _>(&mut #span, #name, &#value);
+        }
+    });
+    let mutable = (!end.fields.is_empty()).then(|| quote!(mut));
+    let ended = &end.span;
+    Ok(quote!({
+        let #mutable #span: #krate::AsyncSpan = #ended;
+        if #krate::AsyncSpan::is_on(&#span) {
+            #(#setters)*
+            #krate::AsyncSpan::end(#span);
+        }
+    }))
+}
+
+/// Refuses a field name given twice.
+fn refuse_twice(fields: &[FieldArg]) -> syn::Result<()> {
     for (index, field) in fields.iter().enumerate() {
         if fields.iter().take(index).any(|before| before.name == field.name) {
             let name = &field.name;
@@ -33,6 +65,13 @@ fn all_fields(mut fields: Vec<FieldArg>, message: Option<&LitStr>) -> syn::Resul
             ));
         }
     }
+    Ok(())
+}
+
+/// The call's fields, then the message's placeholders it does not list; refused on a name given twice, a message
+/// that is not a template or past [`FIELDS_MAX`] fields.
+fn all_fields(mut fields: Vec<FieldArg>, message: Option<&LitStr>) -> syn::Result<Vec<FieldArg>> {
+    refuse_twice(&fields)?;
     if let Some(message) = message {
         let placed = message::placeholders(&message.value())
             .map_err(|refused| syn::Error::new(message.span(), refused.describe()))?;
@@ -65,13 +104,18 @@ fn kind(field: &FieldArg) -> Ident {
 fn setter(krate: &TokenStream, mark: &Ident, number: u8, field: &FieldArg) -> TokenStream {
     let number = Literal::u8_suffixed(number);
     let kind = kind(field);
-    let value = field
-        .kind
-        .and_then(|kind| typed_literal(&field.value, kind))
-        .unwrap_or_else(|| borrowable(&field.value));
+    let value = value(field);
     quote_spanned! {field.value.span()=>
         #krate::FieldValue::<#krate::kind::#kind>::set(&#value, &mut *#mark, #number);
     }
+}
+
+/// The operand of a borrow of `field`'s value.
+fn value(field: &FieldArg) -> TokenStream {
+    field
+        .kind
+        .and_then(|kind| typed_literal(&field.value, kind))
+        .unwrap_or_else(|| borrowable(&field.value))
 }
 
 /// An unsuffixed number literal typed as its field's declared kind: `4096` as `4096u64` in a `u64` field.
@@ -124,7 +168,7 @@ fn expand_call(call: Call, form: Form) -> syn::Result<TokenStream> {
     let callsite = Ident::new("__LOGWEAVER_CALLSITE", Span::mixed_site());
     let mark = Ident::new("__logweaver_mark", Span::mixed_site());
     let open = match form {
-        Form::Span => Ident::new("span", Span::call_site()),
+        Form::Span | Form::Async => Ident::new("span", Span::call_site()),
         Form::Log | Form::Event => Ident::new("instant", Span::call_site()),
     };
     let level = &call.level;
@@ -140,6 +184,7 @@ fn expand_call(call: Call, form: Form) -> syn::Result<TokenStream> {
     let setters: Vec<TokenStream> = fields
         .iter()
         .zip(0..=u8::MAX)
+        .filter(|(field, _)| !field.is_unset())
         .map(|(field, number)| setter(&krate, &mark, number, field))
         .collect();
     let callsite_static = quote! {
@@ -154,6 +199,11 @@ fn expand_call(call: Call, form: Form) -> syn::Result<TokenStream> {
         (Form::Span, false) => quote!({
             #callsite_static
             #krate::span_with(&#callsite, |#mark: &mut #krate::Marker| { #(#setters)* })
+        }),
+        (Form::Async, true) => quote!({ #callsite_static #krate::async_span(&#callsite) }),
+        (Form::Async, false) => quote!({
+            #callsite_static
+            #krate::async_span_with(&#callsite, |#mark: &mut #krate::Marker| { #(#setters)* })
         }),
         (Form::Log | Form::Event, true) => quote!({ #callsite_static #krate::#open(&#callsite); }),
         (Form::Log | Form::Event, false) => quote!({

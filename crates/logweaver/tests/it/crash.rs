@@ -10,10 +10,11 @@ use std::time::Duration;
 use eventfull_store::{LiveClock, LiveLog, ProjectFile, ProjectOptions, ReadMode, RunFile, RunOptions, RunReader};
 use exact_units::Millis;
 use logweaver::{Settings, Writer};
-use logweaver_marks::{Drain, Filter, Level, event, set_filter};
+use logweaver_marks::{AsyncSpan, Drain, Filter, Level, async_span, end_span, event, set_filter};
 
 use logweaver_testkit::run::record;
 
+use crate::async_spans::open_items;
 use crate::common::{dimension, options};
 
 const ROLE: &str = "LOGWEAVER_TEST_CRASH_PROJECT";
@@ -43,6 +44,7 @@ fn writer_child() {
     let mut writer = Writer::new(run, settings).unwrap();
     writer.seal().unwrap();
     let mut drain = Drain::new();
+    let mut waiting: Vec<AsyncSpan> = Vec::new();
     let mut out = std::io::stdout().lock();
     writeln!(out, "ready").unwrap();
     for line in std::io::stdin().lock().lines() {
@@ -53,6 +55,8 @@ fn writer_child() {
                     event!("crash.mark", n: u64 = n);
                 }
             }
+            Command::Open => waiting.push(async_span!("crash.call", outcome: str = _)),
+            Command::End => end_span!(waiting.remove(0), outcome = "done"),
             Command::Drain => drain.drain(&mut writer),
             Command::Seal => writer.seal().unwrap(),
             Command::Later => {
@@ -68,6 +72,10 @@ fn writer_child() {
 enum Command {
     /// Marks an instant for each number.
     Mark(std::ops::Range<u64>),
+    /// Opens an async span and keeps it.
+    Open,
+    /// Ends the first async span kept.
+    End,
     Drain,
     Seal,
     /// Moves the live log's clock past its latency: the next drain logs the open chunks.
@@ -78,6 +86,8 @@ fn command(line: &str) -> Option<Command> {
     let words: Vec<&str> = line.split_whitespace().collect();
     match words[..] {
         ["mark", from, to] => Some(Command::Mark(from.parse().ok()?..to.parse().ok()?)),
+        ["open"] => Some(Command::Open),
+        ["end"] => Some(Command::End),
         ["drain"] => Some(Command::Drain),
         ["seal"] => Some(Command::Seal),
         ["later"] => Some(Command::Later),
@@ -172,4 +182,24 @@ fn a_killed_process_loses_only_its_undrained_records() {
         logged, 3,
         "the drained records the live log wrote; the 2 not drained are lost"
     );
+}
+
+/// The spans open at the last seal are in force at the run's end, so a reader knows what the process was waiting for.
+#[test]
+fn a_killed_process_leaves_its_open_spans_listed() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("crash.eventfull");
+    let (mut child, mut stdin, mut lines) = spawn_child(&path);
+    for line in ["open", "open", "seal", "end", "drain", "seal"] {
+        send(&mut stdin, &mut lines, line);
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    let run = logweaver_testkit::file::read_file(&path).unwrap().unwrap();
+    let open = open_items(run.keyed(logweaver::tracks::OPEN_SPANS));
+    let seqs: Vec<u64> = open.iter().map(|o| o.mark.seq.get()).collect();
+    assert_eq!(seqs, [2], "the second call, which had not ended");
+    let ended = run.with_dimension(logweaver::tracks::THREAD).count();
+    assert_eq!(ended, 1, "the first is on its lane");
 }

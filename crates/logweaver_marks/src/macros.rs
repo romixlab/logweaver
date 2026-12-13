@@ -53,6 +53,44 @@ macro_rules! span {
     };
 }
 
+/// Opens an async span of a callsite declared in place; its value is the [`AsyncSpan`](crate::AsyncSpan) guard.
+///
+/// `async_span!([Level::X,] "name" [, "message"] [, field]*)`, as [`span!`](crate::span!) takes them. A field whose
+/// value is `_` is set at the end, by [`end_span!`](crate::end_span!). The guard may be held over `.await` and ended
+/// on another thread.
+///
+/// ```
+/// let call = logweaver_marks::async_span!("mcp.call", "{tool} was {outcome}", tool = "deploy", outcome: str = _);
+/// std::thread::spawn(move || {
+///     // ... the answer ...
+///     logweaver_marks::end_span!(call, outcome = "approved");
+/// });
+/// ```
+#[macro_export]
+macro_rules! async_span {
+    ($($arg:tt)*) => {
+        $crate::__macros::async_span!($crate; $($arg)*)
+    };
+}
+
+/// Ends an async span with the fields known only then: its outcome.
+///
+/// `end_span!(span [, field]*)` takes the [`AsyncSpan`](crate::AsyncSpan) by value. Each field is one the span
+/// declares with the value `_`, found by its name ([`AsyncSpan::field`](crate::AsyncSpan::field)). The values are
+/// computed only while the span is recorded.
+///
+/// ```
+/// let write = logweaver_marks::async_span!("device.write", ok: bool = _, bytes: u64 = _);
+/// let bytes = 512_u64;
+/// logweaver_marks::end_span!(write, ok = true, bytes);
+/// ```
+#[macro_export]
+macro_rules! end_span {
+    ($($arg:tt)*) => {
+        $crate::__macros::end_span!($crate; $($arg)*)
+    };
+}
+
 /// Marks an instant of a callsite declared in place.
 ///
 /// `event!([Level::X,] "name" [, "message"] [, field]*)`: the level is [`Level::Info`](crate::Level::Info) without

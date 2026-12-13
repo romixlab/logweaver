@@ -18,8 +18,8 @@ cargo bench -p logweaver_benchmarks --bench marks
 
 The limited benches time:
 
-- a mark or span with marking off;
-- a span with marking on, on one thread and four at once;
+- a mark, a span or an async span with marking off;
+- a span and an async span with marking on, on one thread and four at once;
 - a frame's share of a 60 Hz frame, and Quill's message through `info!`;
 - the allocations of a warm frame.
 

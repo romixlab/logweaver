@@ -16,10 +16,14 @@ exact_units = { workspace = true, features = ["time", "counting", "information"]
 logweaver_core = { workspace = true }
 # The logging macros' expansions: error! to trace!, span! and event!
 logweaver_macros = { workspace = true }
+# The future that carries an async span: pinned without unsafe code
+pin-project-lite = { workspace = true }
 
 [dev-dependencies]
 logweaver_marks = { workspace = true, features = ["fakes"] }
 logweaver_testkit = { workspace = true }
+# tests/it/async_span.rs: a span held over .await on a runtime of several threads
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 
 [features]
 # A sink that keeps what it is handed, for tests

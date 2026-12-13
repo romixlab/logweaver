@@ -24,6 +24,8 @@ pub enum Written {
     Hand,
     /// The `span!` macro with a field: [`one_macro_span`].
     Macro,
+    /// The `async_span!` macro ended with `end_span!`, which sets its field: [`one_async_span`].
+    Async,
     /// Quill's logger benchmark message through `info!`: a string, an integer and a double: [`one_info`].
     Info,
 }
@@ -35,6 +37,7 @@ impl Written {
         match self {
             Self::Hand => one_span(),
             Self::Macro => one_macro_span(),
+            Self::Async => one_async_span(),
             Self::Info => one_info(),
         }
     }
@@ -60,6 +63,13 @@ fn one_span() {
 #[inline(always)]
 fn one_macro_span() {
     let _guard = logweaver_marks::span!("bench.macro_span", n: u64 = 7);
+}
+
+/// The least an async span does: opened, then ended with a field.
+#[inline(always)]
+fn one_async_span() {
+    let span = logweaver_marks::async_span!("bench.async_span", n: u64 = _);
+    logweaver_marks::end_span!(span, n: u64 = 7);
 }
 
 /// Quill's message, `"Logging str: {}, int: {}, double: {}"`, as `info!` writes it: the values are encoded, never

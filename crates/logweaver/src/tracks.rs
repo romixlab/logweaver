@@ -7,7 +7,7 @@
 
 use eventfull_core::{Ends, EventsDef};
 use exact_units::{Magnitude, Ratio64};
-use logweaver_marks::{BoostId, CallsiteId};
+use logweaver_marks::{BoostId, CallsiteId, MarkId};
 use shrink_wrap::prelude::UNib32;
 use ww_tape::summary::{SeriesStats, SeriesSummarySpec};
 use ww_tape::{
@@ -32,9 +32,17 @@ pub const BOOSTS: &str = "logweaver.boosts";
 /// The label of the keyed state track of the boosts in force: a boost's `BoostChange::Start`, its key [`boost_key`],
 /// deleted at its end.
 pub const BOOSTS_IN_FORCE: &str = "logweaver.boosts_in_force";
-/// The dimension naming a lane's thread.
+/// The label of the keyed state track of the async spans still open.
+///
+/// An `OpenSpanItem` each, its key [`open_span_key`], deleted at its end. The keys left in the run of a killed process
+/// name the work it was waiting for.
+pub const OPEN_SPANS: &str = "logweaver.open_spans";
+/// The dimension naming a lane's thread; [`ASYNC`] on a lane of async spans.
 pub const THREAD: &str = "thread";
-/// The dimension naming a lane's depth: how many spans of its thread were open around its records.
+/// The thread the lanes of async spans name: they belong to none.
+pub const ASYNC: &str = "async";
+/// The dimension naming a lane's depth: how many spans of its thread were open around its records. The lanes of async
+/// spans are numbered by it, each span on the first lane that was free when it started.
 pub const DEPTH: &str = "depth";
 /// The dimension naming a series' group: `cpu`, `memory`, `disk`, `gpu` or `network`.
 pub const GROUP: &str = "group";
@@ -50,6 +58,15 @@ pub fn callsite_key(id: CallsiteId) -> [u8; 4] {
 /// The key of boost `id` on the track [`BOOSTS_IN_FORCE`]: its number, big-endian.
 pub fn boost_key(id: BoostId) -> [u8; 8] {
     id.get().to_be_bytes()
+}
+
+/// The key of async span `id` on the track [`OPEN_SPANS`]: its opening thread and its number there, big-endian.
+pub fn open_span_key(id: MarkId) -> [u8; 12] {
+    let mut key = [0; 12];
+    let (thread, seq) = key.split_at_mut(4);
+    thread.copy_from_slice(&id.thread.get().to_be_bytes());
+    seq.copy_from_slice(&id.seq.get().to_be_bytes());
+    key
 }
 
 /// A reference to `path`, a type of `logweaver_core`, in the bundle the run carries.
@@ -93,21 +110,31 @@ fn track(
 
 /// The events track of thread `thread`, named `name`, at depth `depth`: spans and instants as `MarkItem`s.
 pub(crate) fn lane(at: (u32, u32), (thread, name): (u32, &str), depth: u16) -> TrackDefOwned {
-    let key = ww_tape::track_key(
-        KEY_SPACE,
-        &[
-            Segment::Name("lane"),
-            Segment::Index(thread),
-            Segment::Index(u32::from(depth)),
-        ],
-    );
+    let key = [
+        Segment::Name("lane"),
+        Segment::Index(thread),
+        Segment::Index(u32::from(depth)),
+    ];
+    spans(at, &key, (name, depth), "MarkItem")
+}
+
+/// The events track of async spans at depth `depth`, as `AsyncMarkItem`s.
+pub(crate) fn async_lane(at: (u32, u32), depth: u16) -> TrackDefOwned {
+    let key = [Segment::Name(ASYNC), Segment::Index(u32::from(depth))];
+    spans(at, &key, (ASYNC, depth), "AsyncMarkItem")
+}
+
+/// The events track keyed `key` of the spans of thread `name` at depth `depth`, its items the `logweaver_core` type
+/// `path`.
+fn spans(at: (u32, u32), key: &[Segment<'_>], (name, depth): (&str, u16), path: &str) -> TrackDefOwned {
+    let key = ww_tape::track_key(KEY_SPACE, key);
     track(
         at,
         (key, format!("{name} {depth}"), TrackRepeat::Stream),
         // in ascending order of name, as the store asks
         vec![dimension(DEPTH, depth.to_string()), dimension(THREAD, name.to_owned())],
         (
-            ItemsOwned::ShrinkWrap(core_type("MarkItem")),
+            ItemsOwned::ShrinkWrap(core_type(path)),
             TrackKindOwned::Events(EventsDef {
                 ends: Ends::Spans,
                 flags: false,

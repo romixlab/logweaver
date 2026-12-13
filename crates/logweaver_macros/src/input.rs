@@ -12,6 +12,8 @@ pub(crate) enum Form {
     Log,
     /// `span!`: a span, the guard as the call's value.
     Span,
+    /// `async_span!`: an async span, the guard as the call's value.
+    Async,
     /// `event!`: an instant with a name.
     Event,
 }
@@ -63,7 +65,8 @@ impl Kind {
     }
 }
 
-/// A field of a call: `name`, `name = value`, `name: kind` or `name: kind = value`.
+/// A field of a call: `name`, `name = value`, `name: kind` or `name: kind = value`; the value `_` is set at the
+/// span's end.
 pub(crate) struct FieldArg {
     /// Its name.
     pub name: Ident,
@@ -74,6 +77,11 @@ pub(crate) struct FieldArg {
 }
 
 impl FieldArg {
+    /// Whether its value is `_`.
+    pub(crate) fn is_unset(&self) -> bool {
+        matches!(self.value, Expr::Infer(_))
+    }
+
     /// A field `name` whose value is the variable of that name.
     pub(crate) fn captured(name: Ident) -> Self {
         let value = Expr::Path(syn::ExprPath {
@@ -143,19 +151,15 @@ impl Call {
         let krate: TokenTree = input.parse()?;
         let (level, name, message) = match form {
             Form::Log => log_head(input)?,
-            Form::Span | Form::Event => named_head(input)?,
+            Form::Span | Form::Async | Form::Event => named_head(input)?,
         };
         if name.value().is_empty() {
             return Err(syn::Error::new(name.span(), "a callsite's name is not empty"));
         }
-        let fields = if input.is_empty() {
-            Vec::new()
-        } else {
-            input.parse::<Token![,]>()?;
-            Punctuated::<FieldArg, Token![,]>::parse_terminated(input)?
-                .into_iter()
-                .collect()
-        };
+        let fields = fields(input)?;
+        if form != Form::Async {
+            refuse_unset(&fields)?;
+        }
         Ok(Self {
             krate,
             level,
@@ -163,6 +167,51 @@ impl Call {
             message,
             fields,
         })
+    }
+}
+
+/// An `end_span!` call: what the wrapper passed in, the span and the fields set at its end.
+pub(crate) struct End {
+    /// The path of `logweaver_marks`, the wrapper's `$crate`.
+    pub krate: TokenTree,
+    /// The span.
+    pub span: Expr,
+    /// The fields in the order of the call.
+    pub fields: Vec<FieldArg>,
+}
+
+impl Parse for End {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let krate: TokenTree = input.parse()?;
+        input.parse::<Token![;]>()?;
+        let span: Expr = input.parse()?;
+        let fields = fields(input)?;
+        refuse_unset(&fields)?;
+        Ok(Self { krate, span, fields })
+    }
+}
+
+/// The fields that end a call, each after a comma.
+fn fields(input: ParseStream<'_>) -> syn::Result<Vec<FieldArg>> {
+    if input.is_empty() {
+        return Ok(Vec::new());
+    }
+    input.parse::<Token![,]>()?;
+    let fields = Punctuated::<FieldArg, Token![,]>::parse_terminated(input)?;
+    Ok(fields.into_iter().collect())
+}
+
+/// Refuses a field without a value: only an async span sets one later.
+fn refuse_unset(fields: &[FieldArg]) -> syn::Result<()> {
+    match fields.iter().find(|field| field.is_unset()) {
+        None => Ok(()),
+        Some(field) => Err(syn::Error::new_spanned(
+            &field.value,
+            format!(
+                "the field `{}` needs a value: only `async_span!` takes `_`, for a field that `end_span!` sets",
+                field.name
+            ),
+        )),
     }
 }
 

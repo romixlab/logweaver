@@ -9,12 +9,12 @@ use crate::args::ArgBuf;
 use crate::callsite::{Callsite, CallsiteId, Interest};
 use crate::clock::now;
 use crate::drain::count_unregistered;
-use crate::record::Header;
+use crate::record::{EndedAsync, Header};
 use crate::thread::{self, ThreadId};
 
 /// Whether marks of `callsite` may be recorded: one relaxed load and a comparison.
 #[inline(always)]
-fn enabled(callsite: &Callsite) -> bool {
+pub(crate) fn enabled(callsite: &Callsite) -> bool {
     callsite.maybe_on()
 }
 
@@ -56,17 +56,30 @@ impl MarkId {
     }
 }
 
+/// How a mark lies among the spans of the thread that opens it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Nest {
+    /// A span: the spans opened after it nest in it, inside the boosts it opens.
+    Enter,
+    /// An instant: at the depth of a span, with none nested in it.
+    At,
+    /// An async span: outside the thread's spans.
+    Async,
+}
+
 /// An open mark: its callsite, start and arguments so far.
 #[derive(Debug)]
-struct Open {
-    callsite: CallsiteId,
+pub(crate) struct Open {
+    pub(crate) callsite: CallsiteId,
     /// Its target's budget slot.
     target: u16,
-    start: Nanos<u64>,
-    seq: Seq<units::Event, u64>,
+    pub(crate) start: Nanos<u64>,
+    pub(crate) seq: Seq<units::Event, u64>,
     depth: u16,
-    cause: Option<MarkId>,
-    args: ArgBuf,
+    pub(crate) cause: Option<MarkId>,
+    pub(crate) args: ArgBuf,
+    /// The thread that opened an async span; `None` for a mark that stays on its thread.
+    pub(crate) opener: Option<ThreadId>,
     /// The boosts its thread had entered before it, when it entered more: set back as it ends.
     boosts_before: Option<thread::Entered>,
 }
@@ -74,9 +87,9 @@ struct Open {
 impl Open {
     /// Opens a mark of `callsite` on this thread; `None` while neither the filter nor a boost the thread is inside
     /// selects it, while the thread holds a suppress guard, or once [`crate::CALLSITES_MAX`] callsites are
-    /// registered. A span (`enter`) that opens boosts enters them on the thread and is recorded.
+    /// registered. A span that opens boosts is recorded, and enters them on the thread unless it is an async span.
     #[inline]
-    fn new(callsite: &'static Callsite, enter: bool) -> Option<Self> {
+    pub(crate) fn new(callsite: &'static Callsite, nest: Nest) -> Option<Self> {
         let interest = callsite.interest();
         match interest {
             Interest::On | Interest::Boosted => {}
@@ -90,7 +103,7 @@ impl Open {
             return None;
         }
         let (inside, opens) = callsite.boost_slots();
-        let opens = if enter { opens } else { 0 };
+        let opens = if nest == Nest::At { 0 } else { opens };
         if interest == Interest::Boosted && opens == 0 && !thread::boosted(inside) {
             return None;
         }
@@ -99,20 +112,25 @@ impl Open {
             return None;
         };
         Some(Self {
-            boosts_before: (opens != 0).then(|| thread::enter_boosts(opens)),
+            boosts_before: (opens != 0 && nest == Nest::Enter).then(|| thread::enter_boosts(opens)),
             callsite: id,
             target,
-            depth: thread::depth(enter),
+            depth: match nest {
+                Nest::Enter => thread::depth(true),
+                Nest::At => thread::depth(false),
+                Nest::Async => 0,
+            },
             seq: thread::next_seq(),
             cause: None,
             args: ArgBuf::new(),
+            opener: None,
             start: now(),
         })
     }
 
-    /// Appends the mark, ended at `end`, to its thread's buffer.
+    /// Appends the mark, ended at `end`, to the calling thread's buffer; `asynchronous` is an async span's own part.
     #[inline]
-    fn record(&self, end: Nanos<u64>) {
+    pub(crate) fn record(&self, end: Nanos<u64>, asynchronous: Option<EndedAsync>) {
         let header = Header {
             start: self.start,
             end,
@@ -121,6 +139,7 @@ impl Open {
             depth: self.depth,
             args_lost: self.args.lost(),
             cause: self.cause,
+            asynchronous,
         };
         let args = self.args.encoded();
         thread::push((self.target, end), header.len(args.len()), |out| {
@@ -135,7 +154,7 @@ impl Open {
 /// bytes, or names a field past [`crate::FIELDS_MAX`], is left out and counted.
 #[derive(Debug)]
 pub struct Marker {
-    open: Option<Open>,
+    pub(crate) open: Option<Open>,
 }
 
 impl Marker {
@@ -206,7 +225,10 @@ impl Marker {
     pub fn id(&self) -> Option<MarkId> {
         let open = self.open.as_ref()?;
         Some(MarkId {
-            thread: thread::current_id()?,
+            thread: match open.opener {
+                Some(opener) => opener,
+                None => thread::current_id()?,
+            },
             seq: open.seq,
         })
     }
@@ -299,7 +321,7 @@ fn open_span_with(callsite: &'static Callsite, set: impl FnOnce(&mut Marker)) ->
 fn open_span(callsite: &'static Callsite) -> Span {
     Span {
         marker: Marker {
-            open: Open::new(callsite, true),
+            open: Open::new(callsite, Nest::Enter),
         },
         _not_send: PhantomData,
     }
@@ -313,7 +335,7 @@ fn close_span(open: &Open) {
     if let Some(before) = open.boosts_before {
         thread::leave_boosts(before);
     }
-    open.record(end);
+    open.record(end, None);
 }
 
 impl Deref for Span {
@@ -375,7 +397,7 @@ pub fn instant(callsite: &'static Callsite) -> InstantMark {
 fn open_instant(callsite: &'static Callsite) -> InstantMark {
     InstantMark {
         marker: Marker {
-            open: Open::new(callsite, false),
+            open: Open::new(callsite, Nest::At),
         },
         _not_send: PhantomData,
     }
@@ -384,7 +406,7 @@ fn open_instant(callsite: &'static Callsite) -> InstantMark {
 /// Records an instant.
 #[inline(never)]
 fn close_instant(open: &Open) {
-    open.record(open.start);
+    open.record(open.start, None);
 }
 
 impl Deref for InstantMark {
