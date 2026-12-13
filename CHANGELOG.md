@@ -13,6 +13,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_decoder` names async spans, with their opening thread and how they ended (CAP-25).
 - Docs page on spans: thread spans, async spans, and how each ends (CAP-25).
 
+### Changed
+- Updates to eventfull 0.96.1, on wire_weaver commit 50d98c8a.
+
 ### Fixed
 - Trims asked for one after another no longer hold up a cut that is due (CAP-22).
 
