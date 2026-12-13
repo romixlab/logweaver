@@ -6,6 +6,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+- `logweaver_core` w1.3: `AsyncMarkItem`, `OpenSpanItem` and `AsyncEnd`, the saved types of async spans (CAP-25).
+
 ### Fixed
 - Trims asked for one after another no longer hold up a cut that is due (CAP-22).
 

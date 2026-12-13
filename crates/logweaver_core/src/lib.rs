@@ -24,6 +24,7 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 mod args;
+mod async_span;
 mod callsite;
 mod instance;
 mod item;
@@ -32,6 +33,9 @@ mod message;
 mod record;
 
 pub use args::{Arg, Args, ArgsError, Value, ValueKind};
+pub use async_span::{AsyncEnd, AsyncMarkItem, OpenSpanItem};
+#[cfg(feature = "std")]
+pub use async_span::{AsyncMarkItemOwned, OpenSpanItemOwned};
 pub use callsite::{ArgKind, CallsiteDef, CallsiteId, FIELDS_MAX, FieldDef, MarkKind};
 #[cfg(feature = "std")]
 pub use callsite::{CallsiteDefOwned, FieldDefOwned};

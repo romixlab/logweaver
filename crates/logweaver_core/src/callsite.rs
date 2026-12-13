@@ -45,7 +45,7 @@ impl CallsiteId {
     ww_repr = u4
 )]
 pub enum MarkKind {
-    /// From a start to an end on one thread.
+    /// From a start to an end: on one thread, or an async span's on any.
     Span,
     /// One point in time: its start and end are the same.
     Instant,

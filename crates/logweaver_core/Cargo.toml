@@ -14,7 +14,7 @@ license.workspace = true
 # store these types in files; a change follows the w1 rules. tests/it/evolution.rs checks the source against
 # api_snapshots/
 [package.metadata.wire_weaver]
-wire = "w1.2"
+wire = "w1.3"
 
 [features]
 # The owned forms of the saved types (CallsiteDefOwned, RecordOwned), for readers; off, the types need only core

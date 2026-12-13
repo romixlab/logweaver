@@ -2,9 +2,10 @@
 
 use exact_units::{Bytes, Count, Nanos, Seq};
 use logweaver_core::{
-    ArgKind, BoostChange, BoostChangeOwned, BoostEnd, CallsiteDef, CallsiteDefOwned, CallsiteId, FieldDef,
-    FilterChange, FilterChangeOwned, FilterOrigin, Level, Loss, MarkId, MarkItem, MarkItemOwned, MarkKind, Record,
-    RecordOwned, ThreadId, Tick, Value, ValueKind,
+    ArgKind, AsyncEnd, AsyncMarkItem, AsyncMarkItemOwned, BoostChange, BoostChangeOwned, BoostEnd, CallsiteDef,
+    CallsiteDefOwned, CallsiteId, FieldDef, FilterChange, FilterChangeOwned, FilterOrigin, Level, Loss, MarkId,
+    MarkItem, MarkItemOwned, MarkKind, OpenSpanItem, OpenSpanItemOwned, Record, RecordOwned, ThreadId, Tick, Value,
+    ValueKind,
 };
 use shrink_wrap::prelude::*;
 
@@ -290,4 +291,41 @@ fn boost_changes_round_trip() {
             "{change:?} reads back owned"
         );
     }
+}
+
+#[test]
+fn async_spans_round_trip() {
+    let item = || MarkItem {
+        callsite: CallsiteId::new(3).unwrap(),
+        seq: Seq::new(9),
+        cause: Some(mark(4, 0)),
+        args_lost: false,
+        args: RefVec::new_bytes(&[1, 2, 3]),
+    };
+    let thread = ThreadId::new(7).unwrap();
+    for end in [AsyncEnd::Ended, AsyncEnd::Dropped, AsyncEnd::Open] {
+        let span = AsyncMarkItem {
+            thread,
+            end,
+            mark: item(),
+        };
+        let mut buf = [0_u8; 64];
+        let bytes = span.to_ww_bytes(&mut buf).unwrap();
+        assert_eq!(AsyncMarkItem::from_ww_bytes(bytes).unwrap(), span, "borrowed, {end:?}");
+        let owned = AsyncMarkItemOwned::from_ww_bytes_owned(bytes).unwrap();
+        assert_eq!(owned.mark.args, [1, 2, 3], "the arguments, {end:?}");
+        assert_eq!(owned.to_ww_bytes_owned().unwrap(), bytes, "the same bytes, {end:?}");
+    }
+
+    let open = OpenSpanItem {
+        start: Tick(1_000),
+        thread,
+        mark: item(),
+    };
+    let mut buf = [0_u8; 64];
+    let bytes = open.to_ww_bytes(&mut buf).unwrap();
+    assert_eq!(OpenSpanItem::from_ww_bytes(bytes).unwrap(), open, "open, borrowed");
+    let owned = OpenSpanItemOwned::from_ww_bytes_owned(bytes).unwrap();
+    assert_eq!(owned.start, Tick(1_000), "its start");
+    assert_eq!(owned.to_ww_bytes_owned().unwrap(), bytes, "open, the same bytes");
 }

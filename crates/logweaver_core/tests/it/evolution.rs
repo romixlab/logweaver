@@ -15,13 +15,16 @@ fn source_bundle_describes_the_saved_types() {
     let wire = logweaver_core::SOURCE_WIRE.unwrap();
     assert_eq!(
         (wire.line.0, wire.revision.0),
-        (1, 2),
-        "wire line w1.2, as Cargo.toml declares"
+        (1, 3),
+        "wire line w1.3, as Cargo.toml declares"
     );
     let text = String::from_utf8_lossy(logweaver_core::SOURCE_BUNDLE);
     for name in [
         "CallsiteDef",
         "MarkItem",
+        "AsyncMarkItem",
+        "AsyncEnd",
+        "OpenSpanItem",
         "Loss",
         "FilterChange",
         "FilterOrigin",
