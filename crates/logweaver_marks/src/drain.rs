@@ -48,7 +48,8 @@ pub(crate) fn count_unlisted() {
 pub struct Counts {
     /// Records dropped on a full thread buffer, or made after their thread's buffer was gone.
     pub dropped: Count<units::Record, u64>,
-    /// Arguments left out of their mark: past [`crate::ARGS_MAX`] bytes or a field past [`crate::FIELDS_MAX`].
+    /// Arguments cut or left out of their mark: past its room of bytes ([`crate::ARGS_MAX`],
+    /// [`crate::ARGS_WIDE_MAX`]) or a field past [`crate::FIELDS_MAX`].
     pub args_lost: Count<units::Item, u64>,
     /// Marks not recorded because [`crate::CALLSITES_MAX`] callsites were registered before theirs.
     pub unregistered: Count<units::Record, u64>,

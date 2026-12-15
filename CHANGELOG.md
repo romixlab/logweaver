@@ -11,8 +11,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `EndSpan`: `end_span!` ends a thread span as well as an async span (CAP-27).
 - `Setup::echo`, `Echo`: records at a level and above as text lines to stdout, for journald (CAP-28).
 - `Loss::Echo` counts the echo's lost lines in the run; wire revision w1.4 (CAP-28).
+- `ARGS_WIDE_MAX`: warn and error marks hold up to 255 bytes of arguments (CAP-29).
 
 ### Changed
+- Text or bytes past a mark's argument room are cut to fit and marked, no longer lost whole (CAP-29).
 - `WriteError` gains the variant `Echo`: the echo's thread could not be started (CAP-28).
 - Updates to eventfull 0.102.0, wire_weaver commit 75ad8803 and exact_units a0ffe7d9; ww_tape stays 0.30.0.
 

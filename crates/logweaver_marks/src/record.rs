@@ -133,8 +133,8 @@ pub struct Mark<'a> {
     pub cause: Option<MarkId>,
     /// How it ended, for an async span ([`crate::AsyncSpan`]); `None` for a mark of one thread.
     pub async_end: Option<AsyncEnd>,
-    /// An argument did not fit into the mark's [`crate::ARGS_MAX`] bytes or named a field past
-    /// [`crate::FIELDS_MAX`], and was left out.
+    /// An argument did not fit into the mark's [`crate::ARGS_MAX`] bytes ([`crate::ARGS_WIDE_MAX`] for a warn or
+    /// error mark) and was cut or left out, or named a field past [`crate::FIELDS_MAX`] and was left out.
     pub args_lost: bool,
     /// Its arguments, in the order they were set.
     pub args: Args<'a>,

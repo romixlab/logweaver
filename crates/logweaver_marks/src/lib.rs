@@ -225,8 +225,15 @@ pub use logweaver_macros as __macros;
 /// with a few numbers each.
 pub const THREAD_BUFFER_DEFAULT: Bytes<u32> = Bytes::new(256 << 10);
 
-/// Bytes of arguments one mark carries; an argument past it is lost and counted ([`Counts::args_lost`]).
+/// Bytes of arguments one mark carries, a warn or error mark's aside; text or bytes past it are cut to fit, another
+/// argument past it is lost, and either is counted ([`Counts::args_lost`]).
 pub const ARGS_MAX: Bytes<u8> = Bytes::new(128);
+
+/// Bytes of arguments a warn or error mark carries, other than an async span.
+///
+/// Past [`ARGS_MAX`], they move to a heap buffer, on that cold path only. It is the most a record's 1-byte length of
+/// its arguments holds.
+pub const ARGS_WIDE_MAX: Bytes<u8> = Bytes::new(255);
 
 /// Fields a callsite declares at most; an argument of a field past it is lost and counted.
 ///

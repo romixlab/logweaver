@@ -265,6 +265,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver/src/echo.rs`; `Writer::echo`; `Loss::Echo` in `crates/logweaver_core/src/item.rs`; the README section on journald.
 - Tested: `crates/logweaver/tests/it/echo.rs` with the held, refusing and open outputs of `logweaver_testkit::out`.
 
+### ✅ CAP-29 long-arguments
+- A warn or error mark, other than an async span, holds up to `ARGS_WIDE_MAX` (255) bytes of arguments, the most a record's length holds. Past `ARGS_MAX` (128) they move to a heap buffer of a table of 256, under a lock, on that cold path only. The guard keeps the buffer's slot in place of the arguments, so it does not grow, and gives the slot back as the mark ends. With every buffer taken, a mark keeps 128 bytes. Info and below keep their 128 bytes in place.
+- At every level, text or bytes past the room left are cut to fit, never dropped whole. Cut text ends with an ellipsis. The mark's `args_lost` flag is set and `Counts::args_lost` counts it. Another argument past the room is still left out.
+- Where: `ArgBuf` in `crates/logweaver_marks/src/args.rs`; `Open::new` in `mark.rs` picks the room by level; the crate's README.
+- Tested: `args::tests` of `logweaver_marks`; `tests/it/marks.rs` (`text_that_does_not_fit_is_cut_and_counted`, `a_warning_keeps_text_past_the_room_of_other_marks`, `warnings_one_after_another_each_keep_their_long_text`). The marks bench: `info!` and `span!` on no slower than before.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring

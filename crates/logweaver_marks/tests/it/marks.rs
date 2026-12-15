@@ -2,7 +2,7 @@
 
 use exact_units::Nanos;
 use logweaver_marks::fakes::{Collect, Kept, Owned};
-use logweaver_marks::{ArgKind, Callsite, Drain, Field, Filter, Level, instant, set_filter, span, suppress};
+use logweaver_marks::{ARGS_MAX, ArgKind, Callsite, Drain, Field, Filter, Level, instant, set_filter, span, suppress};
 
 static OUTER: Callsite = Callsite::span("test.outer").at(module_path!(), file!(), line!());
 static INNER: Callsite = Callsite::span("test.inner");
@@ -111,20 +111,50 @@ fn every_kind_of_argument_reads_back() {
 }
 
 #[test]
-fn an_argument_that_does_not_fit_is_lost_and_counted() {
+fn text_that_does_not_fit_is_cut_and_counted() {
     set_filter(Filter::up_to(Level::Trace));
     let before = logweaver_marks::counts().args_lost;
     span(&ALL).u64(0, 1).str(4, &"x".repeat(200));
     let sink = drained();
     let mark = one(&sink).unwrap();
-    assert_eq!(mark.args, vec![(0, Owned::U64(1))], "the argument before it stays");
-    assert!(mark.args_lost, "the mark says one was lost");
+    let kept = usize::from(ARGS_MAX.get()) - 9 - 2 - '\u{2026}'.len_utf8();
+    let cut = format!("{}\u{2026}", "x".repeat(kept));
+    assert_eq!(
+        mark.args,
+        vec![(0, Owned::U64(1)), (4, Owned::Str(cut))],
+        "the text cut to the room, marked"
+    );
+    assert!(mark.args_lost, "the mark says one was cut");
     let lost = logweaver_marks::counts()
         .args_lost
         .get()
         .checked_sub(before.get())
         .unwrap();
     assert_eq!(lost, 1, "and the process counts it");
+}
+
+#[test]
+fn warnings_one_after_another_each_keep_their_long_text() {
+    set_filter(Filter::up_to(Level::Trace));
+    let why = "y".repeat(200);
+    // more than the heap buffers there are: each warning gives its own back as it is recorded
+    for _ in 0..300 {
+        logweaver_marks::warn!("it failed: {why}", why: str = why);
+        let sink = drained();
+        let mark = one(&sink).unwrap();
+        assert_eq!(mark.args, vec![(0, Owned::Str(why.clone()))], "whole");
+    }
+}
+
+#[test]
+fn a_warning_keeps_text_past_the_room_of_other_marks() {
+    set_filter(Filter::up_to(Level::Trace));
+    let why = "y".repeat(200);
+    logweaver_marks::warn!("it failed: {why}", why: str = why);
+    let sink = drained();
+    let mark = one(&sink).unwrap();
+    assert_eq!(mark.args, vec![(0, Owned::Str(why))], "whole");
+    assert!(!mark.args_lost, "nothing cut");
 }
 
 #[test]

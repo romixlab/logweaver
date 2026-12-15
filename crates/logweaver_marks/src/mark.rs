@@ -12,6 +12,7 @@ use crate::drain::count_unregistered;
 use crate::fit::FieldValue;
 use crate::record::{EndedAsync, Header};
 use crate::thread::{self, ThreadId};
+use logweaver_core::Level;
 
 /// Whether marks of `callsite` may be recorded: one relaxed load and a comparison.
 #[inline(always)]
@@ -127,7 +128,7 @@ impl Open {
             },
             seq: thread::next_seq(),
             cause: None,
-            args: ArgBuf::new(),
+            args: ArgBuf::new(nest != Nest::Async && matches!(callsite.level(), Level::Error | Level::Warn)),
             opener: None,
             start: now(),
         })
@@ -154,6 +155,13 @@ impl Open {
     /// Appends the mark, ended at `end`, to the calling thread's buffer; `asynchronous` is an async span's own part.
     #[inline]
     pub(crate) fn record(&self, end: Nanos<u64>, asynchronous: Option<EndedAsync>) {
+        let spilled;
+        let args = if let Some(args) = self.args.in_place() {
+            args
+        } else {
+            spilled = self.args.spilled();
+            spilled.encoded()
+        };
         let (id, target) = self.registration();
         let header = Header {
             start: self.start,
@@ -165,7 +173,6 @@ impl Open {
             cause: self.cause,
             asynchronous,
         };
-        let args = self.args.encoded();
         thread::push((target, end), header.len(args.len()), |out| {
             header.write(args, out);
         });
@@ -174,8 +181,9 @@ impl Open {
 
 /// The arguments and the cause of an open span or instant, set by field index.
 ///
-/// A setter does nothing while the mark is not recorded. An argument that does not fit into [`crate::ARGS_MAX`]
-/// bytes, or names a field past [`crate::FIELDS_MAX`], is left out and counted.
+/// A setter does nothing while the mark is not recorded. Text or bytes that do not fit into [`crate::ARGS_MAX`] bytes,
+/// [`crate::ARGS_WIDE_MAX`] for a warn or error mark, are cut to fit; another argument that does not, or one that
+/// names a field past [`crate::FIELDS_MAX`], is left out. Either is counted.
 #[derive(Debug)]
 pub struct Marker {
     pub(crate) open: Option<Open>,
@@ -279,10 +287,11 @@ impl Marker {
     /// Whether its last argument is of the kind field `number` declares; true when the argument was lost.
     fn last_fits(&self, number: u8, declared: ArgKind) -> bool {
         use logweaver_core::Value;
-        let last = self.open.as_ref().and_then(|open| {
-            let args = crate::record::Args::new(open.args.encoded());
-            args.last().filter(|a| a.field == number)
-        });
+        let Some(open) = &self.open else {
+            return true;
+        };
+        let encoded = open.args.encoded();
+        let last = crate::record::Args::new(&encoded).last().filter(|a| a.field == number);
         last.is_none_or(|arg| {
             declared == ArgKind::Any
                 || declared
@@ -440,8 +449,9 @@ impl DerefMut for Span {
 impl Drop for Span {
     #[inline]
     fn drop(&mut self) {
-        if let Some(open) = &self.marker.open {
+        if let Some(open) = &mut self.marker.open {
             close_span(open);
+            open.args.free();
         }
     }
 }
@@ -559,8 +569,9 @@ impl DerefMut for InstantMark {
 impl Drop for InstantMark {
     #[inline]
     fn drop(&mut self) {
-        if let Some(open) = &self.marker.open {
+        if let Some(open) = &mut self.marker.open {
             close_instant(open);
+            open.args.free();
         }
     }
 }

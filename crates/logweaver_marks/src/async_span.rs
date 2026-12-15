@@ -112,7 +112,7 @@ fn open(callsite: &'static Callsite, set: impl FnOnce(&mut Marker)) -> Option<On
             seq: open.seq,
         },
         cause: open.cause,
-        args: open.args,
+        args: open.args.listed(),
     });
     let (slot, spare) = {
         let mut table = lock(&buf.open);

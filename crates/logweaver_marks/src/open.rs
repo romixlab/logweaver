@@ -3,7 +3,7 @@
 use exact_units::Nanos;
 
 use crate::OPEN_SPANS_MAX;
-use crate::args::{ArgBuf, Args};
+use crate::args::{Args, Listed};
 use crate::callsite::CallsiteId;
 use crate::mark::{MarkId, Marker};
 use crate::thread::{self, lock};
@@ -19,7 +19,7 @@ pub struct OpenSpan {
     pub id: MarkId,
     /// The mark that caused it, if it was opened with one.
     pub cause: Option<MarkId>,
-    pub(crate) args: ArgBuf,
+    pub(crate) args: Listed,
 }
 
 impl OpenSpan {
@@ -115,6 +115,7 @@ mod tests {
     use exact_units::Seq;
 
     use super::*;
+    use crate::args::ArgBuf;
     use crate::thread::ThreadId;
 
     fn span(seq: u64) -> OpenSpan {
@@ -126,7 +127,7 @@ mod tests {
                 seq: Seq::new(seq),
             },
             cause: None,
-            args: ArgBuf::new(),
+            args: ArgBuf::new(false).listed(),
         }
     }
 
