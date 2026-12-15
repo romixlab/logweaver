@@ -16,6 +16,8 @@ eventfull_core = { workspace = true, features = ["std"] }
 eventfull_store = { workspace = true }
 # Ticks and spans of a lane's clock
 eventfull_time = { workspace = true, features = ["std"] }
+# Durations and counts in the answers
+exact_units = { workspace = true, features = ["time", "counting"] }
 # The labels and keys of a run's tracks
 logweaver = { workspace = true }
 # The saved marks and span ids

@@ -304,14 +304,25 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ## QRY: queries
 
-### 📋 QRY-1 span-queries
-- Spans over a duration by call site; time spent per call site and per thread.
+### ✅ QRY-1 span-queries
+- Spans over a duration by call site; time spent per call site and per thread. A trace read across runs: its tree with self and total time per span, its critical path, its time summed per callsite and field.
+- `Trace::read` takes a trace id and `Runs`; nodes join as nested, continued or caused. `align::Clocks` puts every host's marks on the first root's clock: peer maps first, UTC elsewhere, with error bounds. Fields are inherited from the nodes above. Limits `TRACE_NODES_MAX`, `CAUSED_MAX`.
+- `overview::Profile` gives per callsite the marks, summed span time and longest span, and per thread the marks and the time in outermost spans. `overview::Over` gives the spans of at least a length, longest first, at most `SPANS_OVER_MAX`, and counts all. Both group by callsite name across runs.
+- Where: `crates/logweaver_query/src/trace/`, `crates/logweaver_query/src/overview/`, `crates/logweaver_query/src/align.rs`, `crates/logweaver_query/src/sites.rs`; docs in `docs/spans.md`, `docs/queries.md`.
+- Tested: `trace::tests`, `align::tests`, `crates/logweaver_query/tests/it/trace.rs` (a job across two processes and a worker thread: tree, times, critical path, sums), `crates/logweaver_query/tests/it/overview.rs` (a child's run: profile, long spans).
+- Open: marks nested in an async span's polls join a trace only through `caused_by`. Async spans have no per-thread time.
 
-### 📋 QRY-2 error-overview
+### ✅ QRY-2 error-overview
 - Errors and warnings grouped by call site and by kind, with counts and first and last times.
+- `overview::Problem::read` groups `Level::Error` and `Level::Warn` marks by level and callsite name. Each group has its count and the first's message with its arguments. First and last starts are on the clock the caller names (`UTC_CLOCK` dates them), with error bounds. Errors come first, then the most frequent.
+- Where: `crates/logweaver_query/src/overview/problems.rs`; docs in `docs/queries.md`.
+- Tested: `crates/logweaver_query/tests/it/overview.rs` (two errors of one callsite and a warning, dated in UTC).
 
-### 📋 QRY-3 run-diff
+### ✅ QRY-3 run-diff
 - What differs between two runs: call sites seen in one only, counts, durations.
+- `Profile::diff` pairs two profiles by callsite name: each side's `SiteTime` or `None`; callsites seen in one only first, then by change of total time.
+- Where: `crates/logweaver_query/src/overview/diff.rs`; docs in `docs/queries.md`.
+- Tested: `crates/logweaver_query/tests/it/overview.rs` (a run before and after: an instant renamed, one step more; both runs read together add up).
 
 ### 📋 QRY-4 agent-tools
 - The queries as a command-line tool with text and JSON output, and as an MCP server.

@@ -99,6 +99,23 @@ pub enum Value<'a> {
     Bytes(&'a [u8]),
 }
 
+/// Shows a value as text: numbers and bools as Rust writes them, text as it is, bytes as `0x` and hex.
+impl core::fmt::Display for Value<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::U64(n) => write!(f, "{n}"),
+            Self::I64(n) => write!(f, "{n}"),
+            Self::F64(x) => write!(f, "{x}"),
+            Self::Bool(b) => write!(f, "{b}"),
+            Self::Str(text) => f.write_str(text),
+            Self::Bytes(bytes) => {
+                f.write_str("0x")?;
+                bytes.iter().try_for_each(|b| write!(f, "{b:02x}"))
+            }
+        }
+    }
+}
+
 /// Why a record's arguments did not read back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArgsError {
