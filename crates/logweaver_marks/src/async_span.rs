@@ -105,7 +105,7 @@ fn open(callsite: &'static Callsite, set: impl FnOnce(&mut Marker)) -> Option<On
     let mut marker = Marker { open: Some(open) };
     set(&mut marker);
     let listing = marker.open.as_ref().map(|open| OpenSpan {
-        callsite: open.callsite,
+        callsite: open.id(),
         start: open.start,
         id: MarkId {
             thread: buf.id,

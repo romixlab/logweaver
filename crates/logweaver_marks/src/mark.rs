@@ -71,11 +71,8 @@ pub(crate) enum Nest {
 /// An open mark: its callsite, start and arguments so far.
 #[derive(Debug)]
 pub(crate) struct Open {
-    /// Its callsite, by which a field is found by its name.
-    def: &'static Callsite,
-    pub(crate) callsite: CallsiteId,
-    /// Its target's budget slot.
-    target: u16,
+    /// Its callsite: its id and target's budget slot are read from it, and a field is found by its name.
+    callsite: &'static Callsite,
     pub(crate) start: Nanos<u64>,
     pub(crate) seq: Seq<units::Event, u64>,
     depth: u16,
@@ -86,6 +83,12 @@ pub(crate) struct Open {
     /// The boosts its thread had entered before it, when it entered more: set back as it ends.
     boosts_before: Option<thread::Entered>,
 }
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(
+    size_of::<Open>() <= size_of::<ArgBuf>() + 54,
+    "a mark's guard is built and moved on every call: keep its fields within 54 bytes beside its arguments"
+);
 
 impl Open {
     /// Opens a mark of `callsite` on this thread; `None` while neither the filter nor a boost the thread is inside
@@ -110,15 +113,13 @@ impl Open {
         if interest == Interest::Boosted && opens == 0 && !thread::boosted(inside) {
             return None;
         }
-        let Some((id, target)) = callsite.registered() else {
+        if callsite.registered().is_none() {
             count_unregistered();
             return None;
-        };
+        }
         Some(Self {
             boosts_before: (opens != 0 && nest == Nest::Enter).then(|| thread::enter_boosts(opens)),
-            def: callsite,
-            callsite: id,
-            target,
+            callsite,
             depth: match nest {
                 Nest::Enter => thread::depth(true),
                 Nest::At => thread::depth(false),
@@ -132,21 +133,40 @@ impl Open {
         })
     }
 
+    /// Its callsite's id and its target's budget slot.
+    #[inline]
+    fn registration(&self) -> (CallsiteId, u16) {
+        #[expect(
+            clippy::expect_used,
+            reason = "`Open::new` opens a mark only once its callsite is registered, and an id is never taken back"
+        )]
+        self.callsite
+            .registration()
+            .expect("a mark opens only once its callsite is registered, and an id is never taken back")
+    }
+
+    /// Its callsite's id.
+    #[inline]
+    pub(crate) fn id(&self) -> CallsiteId {
+        self.registration().0
+    }
+
     /// Appends the mark, ended at `end`, to the calling thread's buffer; `asynchronous` is an async span's own part.
     #[inline]
     pub(crate) fn record(&self, end: Nanos<u64>, asynchronous: Option<EndedAsync>) {
+        let (id, target) = self.registration();
         let header = Header {
             start: self.start,
             end,
             seq: self.seq,
-            callsite: self.callsite,
+            callsite: id,
             depth: self.depth,
             args_lost: self.args.lost(),
             cause: self.cause,
             asynchronous,
         };
         let args = self.args.encoded();
-        thread::push((self.target, end), header.len(args.len()), |out| {
+        thread::push((target, end), header.len(args.len()), |out| {
             header.write(args, out);
         });
     }
@@ -239,7 +259,7 @@ impl Marker {
         let Some(open) = &self.open else {
             return self;
         };
-        let def = open.def;
+        let def = open.callsite;
         let declared = def.fields().iter().zip(0_u8..).find(|(f, _)| f.name == name);
         debug_assert!(
             declared.is_some(),

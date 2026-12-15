@@ -300,11 +300,17 @@ impl Callsite {
         self.registered().map(|(id, _)| id)
     }
 
+    /// Its number and its target's budget slot; `None` before it is registered.
+    #[inline]
+    pub(crate) fn registration(&self) -> Option<(CallsiteId, u16)> {
+        unpack(self.id.load(Ordering::Relaxed))
+    }
+
     /// Its number and its target's budget slot, registering it at the first call; `None` once [`CALLSITES_MAX`]
     /// are registered.
     #[inline]
     pub(crate) fn registered(&'static self) -> Option<(CallsiteId, u16)> {
-        unpack(self.id.load(Ordering::Relaxed)).or_else(|| register(self))
+        self.registration().or_else(|| register(self))
     }
 }
 
