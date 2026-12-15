@@ -4,10 +4,16 @@ use exact_units::{Bytes, Count, Nanos, Seq};
 use logweaver_core::{
     ArgKind, AsyncEnd, AsyncMarkItem, AsyncMarkItemOwned, BoostChange, BoostChangeOwned, BoostEnd, CallsiteDef,
     CallsiteDefOwned, CallsiteId, FieldDef, FilterChange, FilterChangeOwned, FilterOrigin, Level, Loss, MarkId,
-    MarkItem, MarkItemOwned, MarkKind, OpenSpanItem, OpenSpanItemOwned, Record, RecordOwned, ThreadId, Tick, Value,
-    ValueKind,
+    MarkItem, MarkItemOwned, MarkKind, OpenSpanItem, OpenSpanItemOwned, Record, RecordOwned, SpanId, SpanTrace,
+    ThreadId, Tick, TraceFlags, TraceId, Value, ValueKind,
 };
 use shrink_wrap::prelude::*;
+
+const TRACE: SpanTrace = SpanTrace {
+    trace_id: TraceId([0x4b; 16]),
+    parent: Some(SpanId([0x0f; 8])),
+    flags: TraceFlags::SAMPLED,
+};
 
 const FIELDS: [FieldDef<'static>; 2] = [
     FieldDef {
@@ -77,6 +83,7 @@ fn record_round_trips_with_its_arguments() {
         cause: Some(mark(4, 0)),
         args_lost: true,
         args: RefVec::new_bytes(&args),
+        trace: Some(TRACE),
     };
     let mut buf = [0_u8; 256];
     let bytes = record.to_ww_bytes(&mut buf).unwrap();
@@ -87,6 +94,7 @@ fn record_round_trips_with_its_arguments() {
 
     let owned = RecordOwned::from_ww_bytes_owned(bytes).unwrap();
     assert_eq!(owned.cause, Some(mark(4, 0)), "the cause");
+    assert_eq!(owned.trace, Some(TRACE), "the trace");
     assert_eq!(owned.args().count(), 2, "the owned form splits the same arguments");
     assert_eq!(
         owned.to_ww_bytes_owned().unwrap(),
@@ -106,6 +114,7 @@ fn record_without_cause_or_arguments() {
         cause: None,
         args_lost: false,
         args: RefVec::new_bytes(&[]),
+        trace: None,
     };
     let mut buf = [0_u8; 64];
     let bytes = record.to_ww_bytes(&mut buf).unwrap();
@@ -160,8 +169,9 @@ fn mark_item_round_trips_and_gives_its_record() {
         cause: Some(mark(4, 0)),
         args_lost: true,
         args: RefVec::new_bytes(&args),
+        trace: Some(TRACE),
     };
-    let mut buf = [0_u8; 64];
+    let mut buf = [0_u8; 128];
     let bytes = item.to_ww_bytes(&mut buf).unwrap();
     let read = MarkItem::from_ww_bytes(bytes).unwrap();
     assert_eq!(read, item, "borrowed");
@@ -184,6 +194,7 @@ fn mark_item_round_trips_and_gives_its_record() {
         "ends and depth"
     );
     assert_eq!(record.cause, Some(mark(4, 0)), "the cause");
+    assert_eq!(record.trace, Some(TRACE), "the trace");
     assert_eq!(record.args().count(), 1, "the arguments");
 }
 
@@ -195,6 +206,7 @@ fn mark_item_without_arguments_is_small() {
         cause: None,
         args_lost: false,
         args: RefVec::new_bytes(&[]),
+        trace: None,
     };
     let mut buf = [0_u8; 64];
     let bytes = item.to_ww_bytes(&mut buf).unwrap();
@@ -302,6 +314,7 @@ fn async_spans_round_trip() {
         cause: Some(mark(4, 0)),
         args_lost: false,
         args: RefVec::new_bytes(&[1, 2, 3]),
+        trace: None,
     };
     let thread = ThreadId::new(7).unwrap();
     for end in [AsyncEnd::Ended, AsyncEnd::Dropped, AsyncEnd::Open] {

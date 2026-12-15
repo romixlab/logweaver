@@ -321,6 +321,7 @@ mod tests {
             cause: None,
             args_lost: true,
             args: bytes,
+            trace: None,
         }
         .to_ww_bytes_owned()
         .unwrap()

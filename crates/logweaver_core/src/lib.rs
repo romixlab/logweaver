@@ -31,6 +31,7 @@ mod item;
 mod level;
 mod message;
 mod record;
+mod trace;
 
 pub use args::{Arg, Args, ArgsError, Value, ValueKind};
 pub use async_span::{AsyncEnd, AsyncMarkItem, OpenSpanItem};
@@ -50,6 +51,10 @@ pub use message::{Piece, Pieces, pieces};
 #[cfg(feature = "std")]
 pub use record::RecordOwned;
 pub use record::{MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Record, ThreadId, Tick};
+pub use trace::{
+    SpanId, SpanIds, SpanTrace, TRACEPARENT_ENV, TRACEPARENT_HEADER, TraceContext, TraceFlags, TraceId, TraceParent,
+    TraceParentError, parse_traceparent,
+};
 
 // SOURCE_BUNDLE, the saved types' API bundle made from the source with the definitions of other crates in-line,
 // SOURCE_API_HASH, its hash, and SOURCE_WIRE, the wire version of Cargo.toml: a run carries the bundle, so it decodes

@@ -3,7 +3,7 @@
 use exact_units::{Bytes, Count, Nanos, Seq, units};
 use shrink_wrap::prelude::*;
 
-use crate::{CallsiteId, MarkId, Record, ThreadId, Tick};
+use crate::{CallsiteId, MarkId, Record, SpanTrace, ThreadId, Tick};
 
 /// A record as an item of the events track of its thread at its depth: what the track and the item's ends leave out.
 ///
@@ -21,6 +21,10 @@ pub struct MarkItem<'i> {
     pub args_lost: bool,
     /// Its arguments, encoded as [`crate::Args`] reads them.
     pub args: RefVec<'i, u8>,
+    /// The trace it names, as [`Record::trace`].
+    #[since = "w1.5"]
+    #[default = None]
+    pub trace: Option<SpanTrace>,
 }
 
 impl<'i> MarkItem<'i> {
@@ -35,6 +39,7 @@ impl<'i> MarkItem<'i> {
             cause: self.cause,
             args_lost: self.args_lost,
             args: self.args,
+            trace: self.trace,
         }
     }
 }

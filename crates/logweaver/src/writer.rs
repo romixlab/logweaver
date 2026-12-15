@@ -675,6 +675,7 @@ pub(crate) fn mark_item<'a>(
         cause: cause.map(core_mark).transpose()?,
         args_lost,
         args: RefVec::new_bytes(args.encoded()),
+        trace: None,
     })
 }
 

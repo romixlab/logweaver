@@ -768,6 +768,7 @@ dependencies = [
  "logweaver_testkit",
  "shrink_wrap",
  "ww_api",
+ "ww_trace_context",
  "ww_version",
 ]
 

@@ -12,6 +12,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `Setup::echo`, `Echo`: records at a level and above as text lines to stdout, for journald (CAP-28).
 - `Loss::Echo` counts the echo's lost lines in the run; wire revision w1.4 (CAP-28).
 - `ARGS_WIDE_MAX`: warn and error marks hold up to 255 bytes of arguments (CAP-29).
+- `SpanTrace`, `SpanIds`, `TraceParent`, `parse_traceparent`: W3C trace context of spans and its text form (CORE-3, PROP-1).
+- `MarkItem::trace` and `Record::trace` name a span's trace; wire revision w1.5 (CORE-3).
 
 ### Changed
 - Text or bytes past a mark's argument room are cut to fit and marked, no longer lost whole (CAP-29).

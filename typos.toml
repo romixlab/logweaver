@@ -1,3 +1,7 @@
 # https://github.com/crate-ci/typos/blob/master/docs/reference.md
 [files]
 extend-exclude = []
+
+[default]
+# Hex ids, such as the W3C traceparent example, are not words
+extend-ignore-re = ["\\b[0-9a-f]{16,}\\b"]

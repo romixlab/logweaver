@@ -14,11 +14,11 @@ license.workspace = true
 # store these types in files; a change follows the w1 rules. tests/it/evolution.rs checks the source against
 # api_snapshots/
 [package.metadata.wire_weaver]
-wire = "w1.4"
+wire = "w1.5"
 
 [features]
 # The owned forms of the saved types (CallsiteDefOwned, RecordOwned), for readers; off, the types need only core
-std = ["shrink_wrap/std", "exact_units/std", "ww_api/std", "ww_version/std"]
+std = ["shrink_wrap/std", "exact_units/std", "ww_api/std", "ww_version/std", "ww_trace_context/std"]
 
 [dependencies]
 # A record's number on its thread as a sequence number of events, bytes lost and a boost's length, in their wire form
@@ -29,6 +29,8 @@ shrink_wrap = { workspace = true }
 ww_api = { workspace = true }
 # The crate's version and wire version as the run's type references name them
 ww_version = { workspace = true }
+# The W3C trace context of a span, saved on the spans that name their trace (CORE-3), and its text form (PROP-1)
+ww_trace_context = { workspace = true }
 
 [dev-dependencies]
 logweaver_core = { workspace = true, features = ["std"] }

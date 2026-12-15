@@ -3,7 +3,7 @@
 use exact_units::{Fixed, Seq, prefix, units, units::Event};
 use shrink_wrap::prelude::*;
 
-use crate::{Args, CallsiteId};
+use crate::{Args, CallsiteId, SpanTrace};
 
 /// A point on the run's clock, counted in its ticks; the run names the clock and its rate.
 #[derive_shrink_wrap(
@@ -113,6 +113,11 @@ pub struct Record<'i> {
     pub args_lost: bool,
     /// Its arguments, encoded as [`Args`] reads them.
     pub args: RefVec<'i, u8>,
+    /// The trace it names: it starts one in its process or continues one handed on to it. The spans nested in it
+    /// and those it caused belong to that trace too.
+    #[since = "w1.5"]
+    #[default = None]
+    pub trace: Option<SpanTrace>,
 }
 
 impl Record<'_> {
