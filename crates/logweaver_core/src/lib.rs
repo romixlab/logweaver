@@ -49,7 +49,7 @@ pub use level::Level;
 pub use message::{Piece, Pieces, pieces};
 #[cfg(feature = "std")]
 pub use record::RecordOwned;
-pub use record::{MarkId, Record, ThreadId, Tick};
+pub use record::{MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Record, ThreadId, Tick};
 
 // SOURCE_BUNDLE, the saved types' API bundle made from the source with the definitions of other crates in-line,
 // SOURCE_API_HASH, its hash, and SOURCE_WIRE, the wire version of Cargo.toml: a run carries the bundle, so it decodes
