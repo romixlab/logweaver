@@ -2,7 +2,8 @@
 //!
 //! The header is the start and the end in ns, the mark's number, the callsite id, the depth, the flags and the
 //! length of the arguments, little-endian. The cause follows when its flag is set: a thread id and a mark number. An
-//! async span's opening thread follows that, when its flag is set.
+//! async span's opening thread follows that, when its flag is set, and the trace a span names follows that, when its
+//! flag is set: the trace id, the parent span's id (0 for none) and the trace flags.
 //! The layout lives only in memory between a mark and the drain.
 
 use exact_units::{Nanos, Seq, units};
@@ -10,6 +11,7 @@ use exact_units::{Nanos, Seq, units};
 pub use crate::args::Args;
 use crate::callsite::CallsiteId;
 use crate::id::{MarkId, ThreadId};
+use logweaver_core::{SpanId, SpanTrace, TraceFlags, TraceId};
 
 /// Bytes of a record's header.
 pub(crate) const HEADER_LEN: usize = 32;
@@ -20,9 +22,12 @@ const ARGS_LOST: u8 = 1;
 const HAS_CAUSE: u8 = 2;
 const ASYNC: u8 = 4;
 const DROPPED: u8 = 8;
+const TRACED: u8 = 16;
 
 /// Bytes of an async span's opening thread.
 const OPENER_LEN: usize = 4;
+/// Bytes of the trace a span names.
+const TRACE_LEN: usize = 25;
 
 /// How an async span came to its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -43,7 +48,7 @@ pub(crate) struct EndedAsync {
 
 /// A record as a mark writes it into its thread's buffer.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Header {
+pub(crate) struct Header<'t> {
     pub(crate) start: Nanos<u64>,
     pub(crate) end: Nanos<u64>,
     pub(crate) seq: Seq<units::Event, u64>,
@@ -53,22 +58,28 @@ pub(crate) struct Header {
     pub(crate) cause: Option<MarkId>,
     /// What only an async span has.
     pub(crate) asynchronous: Option<EndedAsync>,
+    /// The trace it names, for a span that starts or continues one.
+    pub(crate) trace: Option<&'t SpanTrace>,
 }
 
-impl Header {
+impl Header<'_> {
     /// Bytes of this record with `args` bytes of arguments.
     #[inline]
     pub(crate) fn len(&self, args: usize) -> usize {
         let cause = if self.cause.is_some() { CAUSE_LEN } else { 0 };
         let opener = if self.asynchronous.is_some() { OPENER_LEN } else { 0 };
+        let trace = if self.trace.is_some() { TRACE_LEN } else { 0 };
         HEADER_LEN
             .saturating_add(cause)
             .saturating_add(opener)
+            .saturating_add(trace)
             .saturating_add(args)
     }
 
     /// Appends the record with `args` to `out`, which has room for it.
-    #[inline]
+    ///
+    /// Inlined into each kind of record, so that one with no trace or async part keeps no code for them.
+    #[inline(always)]
     pub(crate) fn write(&self, args: &[u8], out: &mut Vec<u8>) {
         let mut head = [0_u8; HEADER_LEN];
         let asynchronous = match self.asynchronous {
@@ -82,6 +93,7 @@ impl Header {
         };
         let flags = (if self.args_lost { ARGS_LOST } else { 0 })
             | (if self.cause.is_some() { HAS_CAUSE } else { 0 })
+            | (if self.trace.is_some() { TRACED } else { 0 })
             | asynchronous;
         let args_len = u8::try_from(args.len()).unwrap_or(u8::MAX);
         debug_assert!(
@@ -111,6 +123,11 @@ impl Header {
         if let Some(ended) = self.asynchronous {
             out.extend_from_slice(&ended.opener.get().to_le_bytes());
         }
+        if let Some(trace) = self.trace {
+            out.extend_from_slice(&trace.trace_id.0);
+            out.extend_from_slice(&trace.parent.map_or([0; 8], |p| p.0));
+            out.push(trace.flags.0);
+        }
         out.extend_from_slice(args.get(..usize::from(args_len)).unwrap_or_default());
     }
 }
@@ -137,6 +154,8 @@ pub struct Mark<'a> {
     pub args_lost: bool,
     /// Its arguments, in the order they were set.
     pub args: Args<'a>,
+    /// The trace it names: it starts one or continues one handed on to it ([`crate::trace`](mod@crate::trace)).
+    pub trace: Option<SpanTrace>,
 }
 
 /// The records of one thread since the last drain, oldest first; an async span is among those of the thread it ended
@@ -175,6 +194,7 @@ impl<'a> Records<'a> {
         let &[flags, args_len] = head.first_chunk::<2>()?;
         let (cause, rest) = read_cause(flags, rest)?;
         let (asynchronous, rest) = read_async(flags, rest)?;
+        let (trace, rest) = read_trace(flags, rest)?;
         let (args, rest) = rest.split_at_checked(usize::from(args_len))?;
         self.rest = rest;
         Some(Mark {
@@ -190,6 +210,7 @@ impl<'a> Records<'a> {
             async_end: asynchronous.map(|ended| ended.end),
             args_lost: flags & ARGS_LOST != 0,
             args: Args::new(args),
+            trace,
         })
     }
 }
@@ -224,6 +245,24 @@ fn read_async(flags: u8, rest: &[u8]) -> Option<(Option<EndedAsync>, &[u8])> {
     };
     let opener = ThreadId::new(u32::from_le_bytes(*opener))?;
     Some((Some(EndedAsync { opener, end }), rest))
+}
+
+/// The trace at the front of `rest`, as [`read_cause`] reads a cause.
+#[inline]
+fn read_trace(flags: u8, rest: &[u8]) -> Option<(Option<SpanTrace>, &[u8])> {
+    if flags & TRACED == 0 {
+        return Some((None, rest));
+    }
+    let (trace, rest) = rest.split_first_chunk::<TRACE_LEN>()?;
+    let (trace_id, trace) = trace.split_first_chunk::<16>()?;
+    let (parent, trace) = trace.split_first_chunk::<8>()?;
+    let &[trace_flags] = trace.first_chunk::<1>()?;
+    let trace = SpanTrace {
+        trace_id: TraceId(*trace_id),
+        parent: (*parent != [0; 8]).then_some(SpanId(*parent)),
+        flags: TraceFlags(trace_flags),
+    };
+    Some((Some(trace), rest))
 }
 
 impl<'a> Iterator for Records<'a> {

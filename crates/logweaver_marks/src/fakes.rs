@@ -1,6 +1,7 @@
 //! A sink that keeps everything it is handed, for tests.
 
 use exact_units::{Count, Nanos, units};
+use logweaver_core::SpanTrace;
 
 use crate::{
     AsyncEnd, BoostChange, Callsite, CallsiteId, FilterChange, MarkId, OverBudget, Records, Sink, ThreadId, ThreadInfo,
@@ -58,6 +59,8 @@ pub struct Kept {
     pub args_lost: bool,
     /// Its arguments: field index and value.
     pub args: Vec<(u8, Owned)>,
+    /// The trace it names.
+    pub trace: Option<SpanTrace>,
 }
 
 /// A sink that keeps what it is handed, in order.
@@ -122,6 +125,7 @@ impl Sink for Collect {
                 async_end: mark.async_end,
                 args_lost: mark.args_lost,
                 args: mark.args.map(|a| (a.field, a.value.into())).collect(),
+                trace: mark.trace,
             });
         }
         if records.broken() {

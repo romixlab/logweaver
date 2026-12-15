@@ -18,6 +18,7 @@ use crate::open::{Held, OpenSpan};
 use crate::record::{AsyncEnd, EndedAsync};
 use crate::sync::lock;
 use crate::thread::{self, ThreadBuf};
+use crate::trace::{self, TraceContext};
 
 /// An async span: a stretch of work that belongs to no thread, from [`async_span`](fn@async_span) until
 /// [`AsyncSpan::end`].
@@ -105,6 +106,15 @@ fn open(callsite: &'static Callsite, set: impl FnOnce(&mut Marker)) -> Option<On
     open.opener = Some(buf.id);
     let mut marker = Marker { open: Some(open) };
     set(&mut marker);
+    // A trace set on it moves from the thread into the guard; else it takes the thread's.
+    let trace = marker.open.as_mut().and_then(|open| {
+        if open.traced {
+            open.traced = false;
+            open.mark_id().and_then(trace::end)
+        } else {
+            trace::current().map(trace::continuing)
+        }
+    });
     let listing = marker.open.as_ref().map(|open| OpenSpan {
         callsite: open.id(),
         start: open.start,
@@ -122,7 +132,7 @@ fn open(callsite: &'static Callsite, set: impl FnOnce(&mut Marker)) -> Option<On
     if slot.is_none() {
         count_unlisted();
     }
-    let held = Held { marker, slot };
+    let held = Held { marker, slot, trace };
     let held = match spare {
         Some(mut spare) => {
             *spare = held;
@@ -143,6 +153,36 @@ impl AsyncSpan {
     #[inline]
     pub const fn is_on(&self) -> bool {
         self.on.is_some()
+    }
+
+    /// Continues the trace of `parent`, a context another process or thread handed on, as
+    /// [`Marker::trace_parent`] does; it replaces the trace of the thread that opened the span.
+    pub fn trace_parent(&mut self, parent: Option<&TraceContext>) -> &mut Self {
+        if let (Some(on), Some(parent)) = (&mut self.on, parent.filter(|p| p.is_valid())) {
+            on.held.trace = Some(trace::continuing(*parent));
+        }
+        self
+    }
+
+    /// Starts a new trace at the span, as [`Marker::new_trace`] does.
+    pub fn new_trace(&mut self) -> &mut Self {
+        if let Some(on) = &mut self.on {
+            on.held.trace = Some(trace::fresh());
+        }
+        self
+    }
+
+    /// The context the span hands on to the work it calls, as [`Marker::context`] gives it.
+    ///
+    /// An async span takes the trace of the thread that opened it; one opened in no trace starts one here. While
+    /// the span is not recorded it is [`trace::current`].
+    pub fn context(&mut self) -> Option<TraceContext> {
+        let Some(on) = &mut self.on else {
+            return trace::current();
+        };
+        let id = on.held.marker.id()?;
+        let trace = on.held.trace.get_or_insert_with(trace::fresh);
+        Some(trace.context(trace::span_id(id)?))
     }
 
     /// Sets the field named `name` of its callsite to `value`, which fits kind `K`: the outcome, before the end.
@@ -220,15 +260,17 @@ impl On {
         let end = now();
         let Self { mut held, buf } = self;
         let open = held.marker.open.take();
+        let trace = held.trace.take();
         lock(&buf.open).remove(held);
         if let Some(open) = open {
-            open.record(
-                end,
-                Some(EndedAsync {
-                    opener: buf.id,
-                    end: how,
-                }),
-            );
+            let asynchronous = EndedAsync {
+                opener: buf.id,
+                end: how,
+            };
+            match &trace {
+                Some(trace) => open.record_traced(end, Some(asynchronous), trace),
+                None => open.record_async(end, asynchronous),
+            }
         }
     }
 }
@@ -286,19 +328,34 @@ impl<F: Future, E: FnOnce(AsyncSpan, &F::Output)> Future for InFuture<F, E> {
     }
 }
 
-/// While held, the calling thread is inside the boosts a span opens.
-struct Inside(thread::Entered);
+/// While held, the calling thread is inside the boosts a span opens and in the trace it names.
+struct Inside {
+    boosts: Option<thread::Entered>,
+    /// The span, when the thread is in its trace.
+    traced: Option<MarkId>,
+}
 
 impl Inside {
-    /// Enters the boosts inside spans of `span`'s name, if the span is recorded and there are any.
+    /// Enters the boosts inside spans of `span`'s name and the span's trace, if the span is recorded and has either.
     fn enter(span: &AsyncSpan) -> Option<Self> {
+        let on = span.on.as_ref()?;
         let (_, opens) = span.callsite.boost_slots();
-        (span.is_on() && opens != 0).then(|| Self(thread::enter_boosts(opens)))
+        let boosts = (opens != 0).then(|| thread::enter_boosts(opens));
+        let traced = on.held.trace.and_then(|trace| {
+            let id = on.held.marker.id()?;
+            trace::begin(id, trace).then_some(id)
+        });
+        (boosts.is_some() || traced.is_some()).then_some(Self { boosts, traced })
     }
 }
 
 impl Drop for Inside {
     fn drop(&mut self) {
-        thread::leave_boosts(self.0);
+        if let Some(boosts) = self.boosts {
+            thread::leave_boosts(boosts);
+        }
+        if let Some(id) = self.traced {
+            trace::end(id);
+        }
     }
 }

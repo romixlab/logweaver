@@ -12,6 +12,7 @@ use crate::counts::count_unregistered;
 use crate::id::{MarkId, ThreadId};
 use crate::record::{EndedAsync, Header};
 use crate::thread;
+use crate::trace::{self, SpanTrace, TraceContext};
 use logweaver_core::Level;
 
 /// Whether marks of `callsite` may be recorded: one relaxed load and a comparison.
@@ -45,6 +46,8 @@ pub(crate) struct Open {
     pub(crate) opener: Option<ThreadId>,
     /// The boosts its thread had entered before it, when it entered more: set back as it ends.
     boosts_before: Option<thread::Entered>,
+    /// It brought its thread into a trace ([`trace::begin`]), which it records and takes the thread out of as it ends.
+    pub(crate) traced: bool,
 }
 
 #[cfg(target_pointer_width = "64")]
@@ -92,7 +95,20 @@ impl Open {
             cause: None,
             args: ArgBuf::new(nest != Nest::Async && matches!(callsite.level(), Level::Error | Level::Warn)),
             opener: None,
+            traced: false,
             start: now(),
+        })
+    }
+
+    /// Its id: the thread that opened it and its number there; `None` on a thread that has no number left.
+    #[inline]
+    pub(crate) fn mark_id(&self) -> Option<MarkId> {
+        Some(MarkId {
+            thread: match self.opener {
+                Some(opener) => opener,
+                None => thread::current_id()?,
+            },
+            seq: self.seq,
         })
     }
 
@@ -114,9 +130,40 @@ impl Open {
         self.registration().0
     }
 
-    /// Appends the mark, ended at `end`, to the calling thread's buffer; `asynchronous` is an async span's own part.
+    /// Appends the mark of one thread, ended at `end`, to the calling thread's buffer.
+    ///
+    /// Out of line: a span's end and an instant share it.
+    #[inline(never)]
+    fn record(&self, end: Nanos<u64>) {
+        self.record_with::<false, false>(end, None, None);
+    }
+
+    /// Appends the async span, ended at `end`, to the calling thread's buffer; `asynchronous` is its own part.
     #[inline]
-    pub(crate) fn record(&self, end: Nanos<u64>, asynchronous: Option<EndedAsync>) {
+    pub(crate) fn record_async(&self, end: Nanos<u64>, asynchronous: EndedAsync) {
+        self.record_with::<true, false>(end, Some(asynchronous), None);
+    }
+
+    /// Appends the mark, ended at `end`, that names `trace` to the calling thread's buffer.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn record_traced(&self, end: Nanos<u64>, asynchronous: Option<EndedAsync>, trace: &SpanTrace) {
+        self.record_with::<true, true>(end, asynchronous, Some(trace));
+    }
+
+    /// Appends the mark to the calling thread's buffer, with its async part only when `ASYNC` and its trace only
+    /// when `TRACED`.
+    ///
+    /// One instance per caller above, so that each inlines the buffer's push and keeps only the parts it may write.
+    #[inline]
+    fn record_with<const ASYNC: bool, const TRACED: bool>(
+        &self,
+        end: Nanos<u64>,
+        asynchronous: Option<EndedAsync>,
+        trace: Option<&SpanTrace>,
+    ) {
+        let asynchronous = if ASYNC { asynchronous } else { None };
+        let trace = if TRACED { trace } else { None };
         let spilled;
         let args = if let Some(args) = self.args.in_place() {
             args
@@ -134,6 +181,7 @@ impl Open {
             args_lost: self.args.lost(),
             cause: self.cause,
             asynchronous,
+            trace,
         };
         thread::push((target, end), header.len(args.len()), |out| {
             header.write(args, out);
@@ -279,14 +327,64 @@ impl Marker {
 
     /// Its id, to name it as a cause on another thread; `None` while it is not recorded.
     pub fn id(&self) -> Option<MarkId> {
-        let open = self.open.as_ref()?;
-        Some(MarkId {
-            thread: match open.opener {
-                Some(opener) => opener,
-                None => thread::current_id()?,
-            },
-            seq: open.seq,
-        })
+        self.open.as_ref()?.mark_id()
+    }
+
+    /// Continues the trace of `parent`, a context another process or thread handed on: the mark records it, and the
+    /// spans nested in it belong to it. `None` leaves the mark as it is, as does a context with an id of all zeros.
+    ///
+    /// It does nothing while the mark is not recorded. A span that continues a trace should not outlive the spans
+    /// opened before it on its thread.
+    ///
+    /// ```
+    /// use logweaver_marks::trace::{TraceContext, parse_traceparent};
+    ///
+    /// # logweaver_marks::set_filter(logweaver_marks::Filter::up_to(logweaver_marks::Level::Info));
+    /// let header = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    /// let parent = parse_traceparent(header).ok();
+    /// let mut request = logweaver_marks::span!("request");
+    /// request.trace_parent(parent.as_ref());
+    /// let child = request.context().unwrap();
+    /// assert_eq!(Some(child.trace_id), parent.map(|p| p.trace_id));
+    /// ```
+    pub fn trace_parent(&mut self, parent: Option<&TraceContext>) -> &mut Self {
+        if let Some(parent) = parent.filter(|p| p.is_valid()) {
+            self.begin_trace(trace::continuing(*parent));
+        }
+        self
+    }
+
+    /// Starts a new trace at the mark: the mark records it, and the spans nested in it belong to it.
+    ///
+    /// It does nothing while the mark is not recorded.
+    pub fn new_trace(&mut self) -> &mut Self {
+        self.begin_trace(trace::fresh());
+        self
+    }
+
+    /// The context the mark hands on to the work it calls in another process or thread, which names the mark as
+    /// its parent.
+    ///
+    /// A mark in no trace starts one ([`Marker::new_trace`]); one nested in a trace continues it from the span that
+    /// brought its thread there. While the mark is not recorded it is [`trace::current`]: the work it calls joins
+    /// the trace around it, if there is one.
+    pub fn context(&mut self) -> Option<TraceContext> {
+        let Some(id) = self.id() else {
+            return trace::current();
+        };
+        let traced = self.open.as_ref().is_some_and(|open| open.traced);
+        if !traced {
+            self.begin_trace(trace::current().map_or_else(trace::fresh, trace::continuing));
+        }
+        Some(trace::of(id)?.context(trace::span_id(id)?))
+    }
+
+    /// Brings the thread into `trace` from this mark on, if it is recorded.
+    fn begin_trace(&mut self, trace: SpanTrace) {
+        let Some(id) = self.id() else { return };
+        if let Some(open) = &mut self.open {
+            open.traced |= trace::begin(id, trace);
+        }
     }
 
     /// Whether the mark will be recorded.
@@ -429,7 +527,21 @@ fn close_span(open: &Open) {
     if let Some(before) = open.boosts_before {
         thread::leave_boosts(before);
     }
-    open.record(end, None);
+    if open.traced {
+        close_traced(open, end);
+    } else {
+        open.record(end);
+    }
+}
+
+/// Records a mark of one thread that brought it into a trace, and takes it out of the trace.
+#[cold]
+#[inline(never)]
+fn close_traced(open: &Open, end: Nanos<u64>) {
+    match open.mark_id().and_then(trace::end) {
+        Some(trace) => open.record_traced(end, None, &trace),
+        None => open.record(end),
+    }
 }
 
 impl Deref for Span {
@@ -549,7 +661,11 @@ fn open_instant(callsite: &'static Callsite) -> InstantMark {
 /// Records an instant.
 #[inline(never)]
 fn close_instant(open: &Open) {
-    open.record(open.start, None);
+    if open.traced {
+        close_traced(open, open.start);
+    } else {
+        open.record(open.start);
+    }
 }
 
 impl Deref for InstantMark {

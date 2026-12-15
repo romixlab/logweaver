@@ -14,6 +14,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `ARGS_WIDE_MAX`: warn and error marks hold up to 255 bytes of arguments (CAP-29).
 - `SpanTrace`, `SpanIds`, `TraceParent`, `parse_traceparent`: W3C trace context of spans and its text form (CORE-3, PROP-1).
 - `MarkItem::trace` and `Record::trace` name a span's trace; wire revision w1.5 (CORE-3).
+- `Marker::trace_parent`, `new_trace`, `context`: a span continues or starts a trace and hands on its context (CORE-3).
+- `AsyncSpan::trace_parent`, `new_trace`, `context`; an async span takes its opener's trace and lends it to polls (CORE-3).
+- `trace` module: span ids, the calling thread's trace (`current`) and `TRACEPARENT` (`from_env`) (CORE-3, PROP-1).
+- `Counts::untraced` counts spans past `TRACES_NESTED_MAX` nested traces that record no trace (CORE-3).
 
 ### Changed
 - Text or bytes past a mark's argument room are cut to fit and marked, no longer lost whole (CAP-29).

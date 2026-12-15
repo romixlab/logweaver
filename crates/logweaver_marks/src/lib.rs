@@ -190,6 +190,7 @@ mod selection;
 mod sync;
 mod text;
 mod thread;
+pub mod trace;
 
 pub use args::{ARGS_MAX, ARGS_WIDE_MAX, Arg, Value};
 pub use async_span::{AsyncSpan, async_span, async_span_with};

@@ -13,6 +13,7 @@ mod filter;
 mod macros;
 mod marks;
 mod span_end;
+mod trace;
 mod warm;
 
 #[global_allocator]

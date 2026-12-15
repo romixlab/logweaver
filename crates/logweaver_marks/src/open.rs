@@ -8,6 +8,7 @@ use crate::id::MarkId;
 use crate::mark::Marker;
 use crate::sync::lock;
 use crate::thread;
+use crate::trace::SpanTrace;
 
 /// Async spans listed as open per thread that opened them ([`open_spans`]); one past it is recorded at its end all
 /// the same, and counted ([`crate::Counts::unlisted`]).
@@ -60,6 +61,8 @@ pub(crate) struct Held {
     pub(crate) marker: Marker,
     /// Where its thread's table lists it; `None` when the table was full.
     pub(crate) slot: Option<Slot>,
+    /// The trace it names: set on it, or that of the thread that opened it.
+    pub(crate) trace: Option<SpanTrace>,
 }
 
 /// The open async spans one thread opened.
@@ -140,6 +143,7 @@ mod tests {
         Box::new(Held {
             marker: Marker { open: None },
             slot: Some(slot),
+            trace: None,
         })
     }
 

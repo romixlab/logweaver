@@ -8,6 +8,7 @@ static DROPPED: AtomicU64 = AtomicU64::new(0);
 static ARGS_LOST: AtomicU64 = AtomicU64::new(0);
 static UNREGISTERED: AtomicU64 = AtomicU64::new(0);
 static UNLISTED: AtomicU64 = AtomicU64::new(0);
+static UNTRACED: AtomicU64 = AtomicU64::new(0);
 
 #[cold]
 pub(crate) fn count_dropped() {
@@ -29,6 +30,11 @@ pub(crate) fn count_unlisted() {
     UNLISTED.fetch_add(1, Ordering::Relaxed);
 }
 
+#[cold]
+pub(crate) fn count_untraced() {
+    UNTRACED.fetch_add(1, Ordering::Relaxed);
+}
+
 /// What the marks of this process lost since it started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Counts {
@@ -42,6 +48,9 @@ pub struct Counts {
     /// Async spans not listed while open ([`crate::open_spans`]), past [`crate::OPEN_SPANS_MAX`] of one thread; their
     /// records are made as any other.
     pub unlisted: Count<units::Record, u64>,
+    /// Spans that record no trace although one was set or handed on, and polls of async spans that left their
+    /// thread out of their trace: [`crate::trace::TRACES_NESTED_MAX`] traces were open on the thread.
+    pub untraced: Count<units::Record, u64>,
 }
 
 /// What the marks of this process lost since it started.
@@ -51,5 +60,6 @@ pub fn counts() -> Counts {
         args_lost: Count::new(ARGS_LOST.load(Ordering::Relaxed)),
         unregistered: Count::new(UNREGISTERED.load(Ordering::Relaxed)),
         unlisted: Count::new(UNLISTED.load(Ordering::Relaxed)),
+        untraced: Count::new(UNTRACED.load(Ordering::Relaxed)),
     }
 }
