@@ -13,6 +13,7 @@ use crate::boost::{BOOSTS_MAX, SLOT_BOOST};
 use crate::budget::Credits;
 use crate::counts::count_dropped;
 use crate::open::Table;
+use crate::sync::lock;
 
 /// Bytes a thread's buffer holds between two drains unless [`set_thread_buffer`] says otherwise: about 6 000 spans
 /// with a few numbers each.
@@ -44,19 +45,6 @@ pub struct ThreadInfo<'a> {
     /// Records it dropped on a full buffer since the last drain: the gap is between the last record handed on before
     /// and the first one now.
     pub dropped: Count<units::Record, u64>,
-}
-
-/// Locks `m`.
-///
-/// # Panics
-///
-/// When a thread panicked while holding it. No code under the marks' locks panics, so that means a broken invariant.
-pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    #[expect(
-        clippy::expect_used,
-        reason = "a poisoned lock panics: no code under the marks' locks can panic"
-    )]
-    m.lock().expect("no thread panics while it holds a lock of the marks")
 }
 
 static BUFFER_SIZE: AtomicU32 = AtomicU32::new(THREAD_BUFFER_DEFAULT.get());

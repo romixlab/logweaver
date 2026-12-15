@@ -185,6 +185,7 @@ mod macros;
 mod mark;
 mod open;
 mod record;
+mod sync;
 mod text;
 mod thread;
 

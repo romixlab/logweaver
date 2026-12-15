@@ -16,7 +16,8 @@ use crate::filter::{self, FilterChange};
 use crate::gauge::{self, Gauge, PulledGauge};
 use crate::mark::suppress;
 use crate::record::Records;
-use crate::thread::{self, ThreadBuf, ThreadInfo, lock};
+use crate::sync::lock;
+use crate::thread::{self, ThreadBuf, ThreadInfo};
 
 /// How often to drain: [`crate::THREAD_BUFFER_DEFAULT`] holds a thread's marks of this long at 600 000 spans a second.
 pub const DRAIN_EVERY: Millis<u64> = Millis::new(10);
@@ -272,7 +273,8 @@ mod tests {
 
     use super::take;
     use crate::budget::Credits;
-    use crate::thread::{Buffer, ThreadBuf, ThreadId, drop_full, lock};
+    use crate::sync::lock;
+    use crate::thread::{Buffer, ThreadBuf, ThreadId, drop_full};
 
     /// Bytes the buffers of these tests hold.
     const HELD: usize = 8;

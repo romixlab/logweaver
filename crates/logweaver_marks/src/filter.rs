@@ -12,7 +12,7 @@ use logweaver_core::Level;
 use crate::boost::Boosts;
 use crate::callsite::{CALLSITES_MAX, Callsite, Interest};
 use crate::clock::now;
-use crate::thread::lock;
+use crate::sync::lock;
 
 /// The environment variable [`Filter::from_env`] reads: directives such as `info,ww_tape::read=trace`.
 pub const FILTER_ENV: &str = "LOGWEAVER_LOG";

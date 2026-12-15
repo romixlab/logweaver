@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use logweaver_core::Level;
 
 use crate::budget::Targets;
-use crate::{filter, thread::lock};
+use crate::filter;
+use crate::sync::lock;
 
 /// Fields a callsite declares at most; an argument of a field past it is lost and counted.
 ///

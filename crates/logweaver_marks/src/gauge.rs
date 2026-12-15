@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::thread::lock;
+use crate::sync::lock;
 
 /// A value the code sets and each drain reads: a queue's length, bytes in flight, open files.
 ///

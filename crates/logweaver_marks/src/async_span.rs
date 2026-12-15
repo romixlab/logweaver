@@ -15,7 +15,8 @@ use crate::mark::{EndSpan, Sealed};
 use crate::mark::{MarkId, Marker, Nest, Open, enabled};
 use crate::open::{Held, OpenSpan};
 use crate::record::{AsyncEnd, EndedAsync};
-use crate::thread::{self, ThreadBuf, lock};
+use crate::sync::lock;
+use crate::thread::{self, ThreadBuf};
 
 /// An async span: a stretch of work that belongs to no thread, from [`async_span`](fn@async_span) until
 /// [`AsyncSpan::end`].

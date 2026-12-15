@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use std::sync::Mutex;
 
 use crate::counts::count_args_lost;
-use crate::thread::lock;
+use crate::sync::lock;
 
 pub use logweaver_core::{Arg, Value};
 

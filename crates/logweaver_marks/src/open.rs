@@ -5,7 +5,8 @@ use exact_units::Nanos;
 use crate::args::{Args, Listed};
 use crate::callsite::CallsiteId;
 use crate::mark::{MarkId, Marker};
-use crate::thread::{self, lock};
+use crate::sync::lock;
+use crate::thread;
 
 /// Async spans listed as open per thread that opened them ([`open_spans`]); one past it is recorded at its end all
 /// the same, and counted ([`crate::Counts::unlisted`]).
