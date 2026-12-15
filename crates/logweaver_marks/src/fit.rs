@@ -1,6 +1,6 @@
 //! Values of the macros' fields: which Rust types fit which kind of field, and how each is written.
 
-use crate::mark::Marker;
+use crate::mark::{FieldValue, Marker};
 
 /// The kinds of field a macro declares, as types: `name: u64 = value` takes a value that fits [`kind::U64`].
 ///
@@ -28,50 +28,6 @@ pub mod kind {
     /// A field of any kind: every type that fits one of the others.
     #[derive(Debug)]
     pub enum Any {}
-}
-
-/// A value that fits a field of kind `K`: it writes itself into a mark as that kind.
-///
-/// The macros call it for each field while the mark is recorded. An application's own type (an id, a newtype)
-/// implements it for the kinds it fits, [`kind::Any`] among them.
-///
-/// ```
-/// use logweaver_marks::{FieldValue, Marker, kind};
-///
-/// struct Piece(u32);
-///
-/// impl FieldValue<kind::U64> for Piece {
-///     fn set(&self, marker: &mut Marker, field: u8) {
-///         marker.u64(field, u64::from(self.0));
-///     }
-/// }
-///
-/// impl FieldValue<kind::Any> for Piece {
-///     fn set(&self, marker: &mut Marker, field: u8) {
-///         FieldValue::<kind::U64>::set(self, marker, field);
-///     }
-/// }
-///
-/// let piece = Piece(7);
-/// logweaver_marks::info!("read {piece}");
-/// logweaver_marks::info!("read {piece}", piece: u64);
-/// ```
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` does not fit a field of kind `{K}`",
-    label = "this value",
-    note = "a field holds u64, i64, f64, bool, str or bytes, as `logweaver_marks::kind` lists them",
-    note = "convert the value, declare another kind (`name: str = value`), or implement `FieldValue` for its type"
-)]
-pub trait FieldValue<K> {
-    /// Writes the value into `marker` as field `field`.
-    fn set(&self, marker: &mut Marker, field: u8);
-}
-
-impl<K, T: FieldValue<K> + ?Sized> FieldValue<K> for &T {
-    #[inline]
-    fn set(&self, marker: &mut Marker, field: u8) {
-        T::set(self, marker, field);
-    }
 }
 
 /// Implements [`FieldValue`] of `$kind` and of [`kind::Any`] for each type, through `$setter` after `$into`.

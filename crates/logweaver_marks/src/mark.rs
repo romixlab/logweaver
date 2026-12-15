@@ -1,4 +1,4 @@
-//! Marks: span and instant guards and the suppress guard.
+//! Marks: span and instant guards, the values their fields take, and the suppress guard.
 
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
@@ -9,7 +9,6 @@ use crate::args::ArgBuf;
 use crate::callsite::{ArgKind, Callsite, CallsiteId, FIELDS_MAX, Interest, MarkKind};
 use crate::clock::now;
 use crate::counts::count_unregistered;
-use crate::fit::FieldValue;
 use crate::id::{MarkId, ThreadId};
 use crate::record::{EndedAsync, Header};
 use crate::thread;
@@ -293,6 +292,50 @@ impl Marker {
     /// Whether the mark will be recorded.
     pub const fn is_on(&self) -> bool {
         self.open.is_some()
+    }
+}
+
+/// A value that fits a field of kind `K`: it writes itself into a mark as that kind.
+///
+/// The macros call it for each field while the mark is recorded. An application's own type (an id, a newtype)
+/// implements it for the kinds it fits, [`kind::Any`](crate::kind::Any) among them.
+///
+/// ```
+/// use logweaver_marks::{FieldValue, Marker, kind};
+///
+/// struct Piece(u32);
+///
+/// impl FieldValue<kind::U64> for Piece {
+///     fn set(&self, marker: &mut Marker, field: u8) {
+///         marker.u64(field, u64::from(self.0));
+///     }
+/// }
+///
+/// impl FieldValue<kind::Any> for Piece {
+///     fn set(&self, marker: &mut Marker, field: u8) {
+///         FieldValue::<kind::U64>::set(self, marker, field);
+///     }
+/// }
+///
+/// let piece = Piece(7);
+/// logweaver_marks::info!("read {piece}");
+/// logweaver_marks::info!("read {piece}", piece: u64);
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not fit a field of kind `{K}`",
+    label = "this value",
+    note = "a field holds u64, i64, f64, bool, str or bytes, as `logweaver_marks::kind` lists them",
+    note = "convert the value, declare another kind (`name: str = value`), or implement `FieldValue` for its type"
+)]
+pub trait FieldValue<K> {
+    /// Writes the value into `marker` as field `field`.
+    fn set(&self, marker: &mut Marker, field: u8);
+}
+
+impl<K, T: FieldValue<K> + ?Sized> FieldValue<K> for &T {
+    #[inline]
+    fn set(&self, marker: &mut Marker, field: u8) {
+        T::set(self, marker, field);
     }
 }
 
