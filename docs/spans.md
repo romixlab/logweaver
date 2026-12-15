@@ -137,6 +137,33 @@ Runs of two processes therefore join by value: the child's `trace.parent` equals
 
 A thread can be in at most 16 nested traces at once. A span past that limit records no trace, and the run counts it as untraced.
 
+### Runs read together
+
+`logweaver_query::join::Runs` reads the runs of several processes together. A run's chain may come from a project file or from memory. It answers these lookups:
+
+- `span` finds the mark that holds a span id, in any of the runs.
+- `remote_parent` finds the span a mark continues its trace from. The answer is `Parent::Absent` with the id when the parent's run is not among those given.
+- `continued_by` lists the marks in every run whose remote parent is a given span.
+- `links` and `enclosing` follow fan-in, described below.
+
+A span id names its thread, so `span` searches only that thread's lanes and the async lanes. `continued_by` searches every lane. The values are stored beside the items, with no index, so each lookup scans the chunks of the lanes it searches. A lane is scanned up to eventfull's `RELATION_SCAN_CHUNKS_MAX` chunks, 4096. With 4096 marks to a chunk, that is about 16 million marks of one thread at one depth. A lane longer than that refuses the lookup instead of answering in part. An index of the values in ww_tape will lift the cap (PROP-5).
+
+### Fan-in
+
+Some spans serve several requests at once, such as a batch or a merge of streams. Such a span continues at most one of the requests' traces. It names each other request by a link: a mark nested in it whose `trace_parent` is that request's context. An instant is the cheapest link:
+
+```rust
+static LINK: Callsite = Callsite::instant("batch.link");
+
+let mut batch = logweaver_marks::span!("batch");
+batch.trace_parent(Some(&first));
+for request in &rest {
+    logweaver_marks::instant(&LINK).trace_parent(Some(request));
+}
+```
+
+`Runs::links` lists the links of a span. From the side of a request, `continued_by` finds the link, and `enclosing` gives the span that holds it. Links work only for thread spans, since an async span has no lane of nested marks.
+
 ## What a span costs
 
 A span that the filter does not select costs one load and one comparison, for both kinds. The values of its fields are not computed, neither at the start nor at the end.

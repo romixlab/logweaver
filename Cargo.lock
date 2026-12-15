@@ -844,6 +844,18 @@ dependencies = [
 [[package]]
 name = "logweaver_query"
 version = "0.9.3"
+dependencies = [
+ "eventfull_core",
+ "eventfull_store",
+ "eventfull_time",
+ "logweaver",
+ "logweaver_core",
+ "logweaver_marks",
+ "logweaver_testkit",
+ "shrink_wrap",
+ "tempfile",
+ "ww_tape",
+]
 
 [[package]]
 name = "logweaver_remote"

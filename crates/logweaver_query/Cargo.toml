@@ -10,5 +10,26 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 
+[dependencies]
+# The runs' chains, their tracks and the relations of their lanes
+eventfull_core = { workspace = true, features = ["std"] }
+eventfull_store = { workspace = true }
+# Ticks and spans of a lane's clock
+eventfull_time = { workspace = true, features = ["std"] }
+# The labels and keys of a run's tracks
+logweaver = { workspace = true }
+# The saved marks and span ids
+logweaver_core = { workspace = true, features = ["std"] }
+# The marks' encoding in item payloads
+shrink_wrap = { workspace = true, features = ["std"] }
+# Track definitions and keys
+ww_tape = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# The runs the tests join, written by child processes
+logweaver_marks = { workspace = true }
+logweaver_testkit = { workspace = true }
+tempfile = { workspace = true }
+
 [lints]
 workspace = true

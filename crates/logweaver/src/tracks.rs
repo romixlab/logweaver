@@ -7,6 +7,7 @@
 
 use eventfull_core::{Ends, EventsDef};
 use exact_units::{Magnitude, Ratio64};
+use logweaver_core::ThreadId;
 use logweaver_marks::{BoostId, CallsiteId, MarkId};
 use shrink_wrap::prelude::UNib32;
 use ww_tape::summary::{SeriesStats, SeriesSummarySpec};
@@ -121,14 +122,22 @@ fn track(
     }
 }
 
-/// The events track of thread `thread`, named `name`, at depth `depth`: spans and instants as `MarkItem`s.
-pub(crate) fn lane(at: (u32, u32), (thread, name): (u32, &str), depth: u16) -> TrackDefOwned {
-    let key = [
+/// The key of the lane of thread `thread` at depth `depth`: a reader finds a mark's lanes by the thread of its id.
+pub fn lane_key(thread: ThreadId, depth: u16) -> TrackKey {
+    ww_tape::track_key(KEY_SPACE, &lane_segments(thread.get(), depth))
+}
+
+fn lane_segments(thread: u32, depth: u16) -> [Segment<'static>; 3] {
+    [
         Segment::Name("lane"),
         Segment::Index(thread),
         Segment::Index(u32::from(depth)),
-    ];
-    spans(at, &key, (name, depth), "MarkItem")
+    ]
+}
+
+/// The events track of thread `thread`, named `name`, at depth `depth`: spans and instants as `MarkItem`s.
+pub(crate) fn lane(at: (u32, u32), (thread, name): (u32, &str), depth: u16) -> TrackDefOwned {
+    spans(at, &lane_segments(thread, depth), (name, depth), "MarkItem")
 }
 
 /// The events track of async spans at depth `depth`, as `AsyncMarkItem`s.

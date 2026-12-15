@@ -28,8 +28,8 @@ desc = "The collector: rings read, runs sealed, the end of a process recorded, m
 allow = ["contract", "ring", "capture", "collect"]
 
 [map.layers.query]
-desc = "Queries over logged runs for people and agents"
-allow = ["contract", "query"]
+desc = "Queries over logged runs for people and agents; the lanes' keys and labels come from capture"
+allow = ["contract", "capture", "query"]
 
 [map.layers.view]
 desc = "Runs shown in eventfull's timeline: the decoders that name their marks, made per run; no egui"

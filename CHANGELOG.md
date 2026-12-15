@@ -23,6 +23,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - The writer saves the trace a span names; `OpenSpan::trace` lists an open async span's (CORE-3).
 - `logweaver_remote` records filter changes as spans that continue the caller's `CallContext::trace` (PROP-1).
 - The `trace` docs list the carriers: HTTP header, WireWeaver call, `TRACEPARENT`, a queue message's field (PROP-1).
+- `logweaver_query::join::Runs`: runs of several processes read together; spans found by id, remote parents, continuations (PROP-2).
+- `Runs::links`, `Runs::enclosing`: fan-in through nested marks that continue other requests' traces (PROP-2).
+- `tracks::lane_key` gives the key of a thread's lane at a depth (PROP-2).
 
 ### Changed
 - Text or bytes past a mark's argument room are cut to fit and marked, no longer lost whole (CAP-29).

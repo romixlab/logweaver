@@ -330,11 +330,18 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_marks/src/trace.rs` (the carriers' table in its docs), `crates/logweaver_remote/src/lib.rs`; docs in `docs/spans.md`.
 - Tested: `crates/logweaver/tests/it/carriers.rs` (a child process through `TRACEPARENT`, a filter server in another process through a WireWeaver call over TCP), the queue doctest of `trace`.
 
-### 📋 PROP-2 remote-parents
+### ✅ PROP-2 remote-parents
 - Runs of several processes read together: a span joins its remote parent by id; fan-in as links.
+- `logweaver_query::join::Runs` gives `span`, `remote_parent` (`Parent::Absent` when the parent's run is missing), `continued_by`, and for fan-in `links` and `enclosing`. A link is a mark nested in the span whose `trace_parent` is another request's context; it adds no saved kind. Lanes are found by `tracks::lane_key`.
+- Where: `crates/logweaver_query/src/join.rs`, `crates/logweaver/src/tracks.rs`; docs in `docs/spans.md`.
+- Tested: `crates/logweaver_query/tests/it/join.rs` (two child processes' project files: remote parent, continuations, a link and its batch, a parent whose run is missing).
 
 ### 📋 PROP-3 clock-alignment
 - A request and its response give an offset between two hosts' clocks with an error bound; the pairs make a clock map between the runs.
+
+### 📋 PROP-5 span-id-index
+- Lookups by span id through ww_tape's postings index of relation values, not chunk scans: lifts the cap of `RELATION_SCAN_CHUNKS_MAX` chunks a lane.
+- Open: ww_tape reserves `RelationIndex::Postings` but does not build it yet.
 
 ## BENCH: benchmarks
 
