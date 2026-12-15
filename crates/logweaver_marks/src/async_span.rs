@@ -9,7 +9,7 @@ use pin_project_lite::pin_project;
 
 use crate::callsite::{Callsite, MarkKind};
 use crate::clock::now;
-use crate::drain::{count_dropped, count_unlisted};
+use crate::counts::{count_dropped, count_unlisted};
 use crate::fit::FieldValue;
 use crate::mark::{EndSpan, Sealed};
 use crate::mark::{MarkId, Marker, Nest, Open, enabled};

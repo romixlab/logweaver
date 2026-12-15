@@ -11,7 +11,7 @@ use exact_units::Nanos;
 
 use crate::boost::{BOOSTS_MAX, SLOT_BOOST};
 use crate::budget::Credits;
-use crate::drain::count_dropped;
+use crate::counts::count_dropped;
 use crate::open::Table;
 
 /// Bytes a thread's buffer holds between two drains unless [`set_thread_buffer`] says otherwise: about 6 000 spans

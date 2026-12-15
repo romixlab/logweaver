@@ -10,7 +10,7 @@ use logweaver_core::ValueKind;
 use std::borrow::Cow;
 use std::sync::Mutex;
 
-use crate::drain::count_args_lost;
+use crate::counts::count_args_lost;
 use crate::thread::lock;
 
 pub use logweaver_core::{Arg, Value};

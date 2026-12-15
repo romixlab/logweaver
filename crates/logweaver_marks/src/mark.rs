@@ -8,7 +8,7 @@ use exact_units::{Fixed, Nanos, Seq, prefix, units};
 use crate::args::ArgBuf;
 use crate::callsite::{ArgKind, Callsite, CallsiteId, FIELDS_MAX, Interest, MarkKind};
 use crate::clock::now;
-use crate::drain::count_unregistered;
+use crate::counts::count_unregistered;
 use crate::fit::FieldValue;
 use crate::record::{EndedAsync, Header};
 use crate::thread::{self, ThreadId};

@@ -1,7 +1,7 @@
 //! The drain: takes each thread's records by swapping its buffer for a spare, and hands them to a sink.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -20,56 +20,6 @@ use crate::thread::{self, ThreadBuf, ThreadInfo, lock};
 
 /// How often to drain: [`crate::THREAD_BUFFER_DEFAULT`] holds a thread's marks of this long at 600 000 spans a second.
 pub const DRAIN_EVERY: Millis<u64> = Millis::new(10);
-
-static DROPPED: AtomicU64 = AtomicU64::new(0);
-static ARGS_LOST: AtomicU64 = AtomicU64::new(0);
-static UNREGISTERED: AtomicU64 = AtomicU64::new(0);
-static UNLISTED: AtomicU64 = AtomicU64::new(0);
-
-#[cold]
-pub(crate) fn count_dropped() {
-    DROPPED.fetch_add(1, Ordering::Relaxed);
-}
-
-#[cold]
-pub(crate) fn count_args_lost() {
-    ARGS_LOST.fetch_add(1, Ordering::Relaxed);
-}
-
-#[cold]
-pub(crate) fn count_unregistered() {
-    UNREGISTERED.fetch_add(1, Ordering::Relaxed);
-}
-
-#[cold]
-pub(crate) fn count_unlisted() {
-    UNLISTED.fetch_add(1, Ordering::Relaxed);
-}
-
-/// What the marks of this process lost since it started.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Counts {
-    /// Records dropped on a full thread buffer, or made after their thread's buffer was gone.
-    pub dropped: Count<units::Record, u64>,
-    /// Arguments cut or left out of their mark: past its room of bytes ([`crate::ARGS_MAX`],
-    /// [`crate::ARGS_WIDE_MAX`]) or a field past [`crate::FIELDS_MAX`].
-    pub args_lost: Count<units::Item, u64>,
-    /// Marks not recorded because [`crate::CALLSITES_MAX`] callsites were registered before theirs.
-    pub unregistered: Count<units::Record, u64>,
-    /// Async spans not listed while open ([`crate::open_spans`]), past [`crate::OPEN_SPANS_MAX`] of one thread; their
-    /// records are made as any other.
-    pub unlisted: Count<units::Record, u64>,
-}
-
-/// What the marks of this process lost since it started.
-pub fn counts() -> Counts {
-    Counts {
-        dropped: Count::new(DROPPED.load(Ordering::Relaxed)),
-        args_lost: Count::new(ARGS_LOST.load(Ordering::Relaxed)),
-        unregistered: Count::new(UNREGISTERED.load(Ordering::Relaxed)),
-        unlisted: Count::new(UNLISTED.load(Ordering::Relaxed)),
-    }
-}
 
 /// Where a drain hands what it took: a writer into a run, or a test's list.
 pub trait Sink {

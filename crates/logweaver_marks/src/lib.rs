@@ -174,6 +174,7 @@ mod boost;
 mod budget;
 mod callsite;
 mod clock;
+mod counts;
 mod drain;
 #[cfg(feature = "fakes")]
 pub mod fakes;
@@ -198,7 +199,8 @@ pub use budget::{
 };
 pub use callsite::{ArgKind, CALLSITES_MAX, Callsite, CallsiteId, FIELDS_MAX, Field, MarkKind, callsite};
 pub use clock::{epoch, now};
-pub use drain::{Counts, DRAIN_EVERY, Drain, Draining, Sink, counts};
+pub use counts::{Counts, counts};
+pub use drain::{DRAIN_EVERY, Drain, Draining, Sink};
 pub use filter::{
     DIRECTIVES_MAX, FILTER_CHANGES_MAX, FILTER_ENV, FILTER_TEXT_MAX, Filter, FilterChange, FilterError, FilterOrigin,
     HOOKS_MAX, filter, max_level, max_level_boosted, on_replace, selects, set_filter, set_filter_from,
