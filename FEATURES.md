@@ -63,19 +63,19 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Levels, targets and the filter that selects them at run time, the same for the macros and the `tracing` layer.
 - A filter is directives in `RUST_LOG`'s form (`eventfull_store=debug,ww_tape::read=trace`): a default level and a level per target. The longest target that covers a callsite's target decides. An application reads it from `LOGWEAVER_LOG` at start (`Filter::from_env`) and replaces it at run time (`set_filter`). Span and regular-expression filters are refused.
 - Each callsite caches whether the filter selects it, decided at its first mark: a mark that is off stays one load and one branch. Replacing the filter recomputes the cache of every callsite seen, then runs the hooks of bridges. `logweaver_tracing`'s rebuilds `tracing`'s interest cache; `logweaver_log`'s sets `log`'s maximum level.
-- Where: `Level` in `crates/logweaver_core/src/level.rs`, saved in 3 bits; `Filter`, `set_filter` and the hooks in `crates/logweaver_marks/src/filter.rs`, the cache in `src/callsite.rs`.
+- Where: `Level` in `crates/logweaver_core/src/level.rs`, saved in 3 bits; `Filter` in `crates/logweaver_marks/src/filter.rs`, `set_filter` and the hooks in `src/selection.rs`, the cache in `src/callsite.rs`.
 - Tested: `crates/logweaver_marks/src/filter.rs` (directives), `tests/it/filter.rs` and `crates/logweaver_tracing/tests/it/filter.rs` (targets, replaces, a replace while threads mark); a mark off in BENCH-1.
 
 ## CAP: capture in the application
 
 ### ✅ CAP-1 logging-macros
 - `error!` to `trace!`, `span!` and `event!` with named fields, on the marks crate's callsite statics (CAP-9). A field's kind is declared (`bytes: u64 = n`) or left to its value (`ArgKind::Any`); a value that does not fit is a compile error. Values are encoded, never formatted, and evaluated only while the mark is recorded.
-- Where: proc macros in `crates/logweaver_macros`; `macro_rules!` wrappers in `crates/logweaver_marks/src/macros.rs`; which types fit which kind in `src/fit.rs` (`FieldValue`); `span_with` in `src/mark.rs`.
+- Where: proc macros in `crates/logweaver_macros`; `macro_rules!` wrappers in `crates/logweaver_marks/src/macros.rs`; `FieldValue` in `src/mark.rs`, which types fit which kind in `src/fit.rs`; `span_with` in `src/mark.rs`.
 - Tested: `crates/logweaver_marks/tests/it/macros.rs`; refused calls in `crates/logweaver_compile_fail/tests/cases`; `span!` off and on in BENCH-1.
 
 ### ✅ CAP-2 thread-buffers
 - Records go into a buffer of the calling thread: no shared lock on the hot path. The drain swaps a thread's buffer for a spare every 10 ms, so a warm drain allocates nothing. A full buffer drops records and counts them.
-- Where: `crates/logweaver_marks/src/thread.rs` (buffers, their size a setting: `set_thread_buffer`), `src/drain.rs` (`Drain`, `Draining`, `counts`).
+- Where: `crates/logweaver_marks/src/thread.rs` (buffers, their size a setting: `set_thread_buffer`), `src/drain.rs` (`Drain`, `Draining`), `src/counts.rs` (`counts`).
 - Tested: `crates/logweaver_marks/tests/it/drain.rs`, `tests/it/warm.rs`; `src/drain.rs` unit tests place each drop with its buffer; `cargo bench -p logweaver_benchmarks --bench marks` (BENCH-1).
 
 ### 💡 CAP-3 tsc-clock
@@ -160,7 +160,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - an optional WireWeaver resource of the application, for tools and agents: `filter` and `set_filter` calls on wire line w0;
   - the collector, which hands a new filter to the processes it serves through the ring's control area (RING-1).
 - Every change of the filter is a record of the run, so a reader sees which records were selected when. Each replace is kept as a `FilterChange` (number, time, filter, origin), and the drain hands it to its sink before its records (`Sink::filter`).
-- Where: `set_filter_from`, `FilterChange` and the last `FILTER_CHANGES_MAX` changes in `crates/logweaver_marks/src/filter.rs`, handed on in `src/drain.rs`. The API in `crates/logweaver_remote_api`, served by `FilterServer` in `crates/logweaver_remote`.
+- Where: `FilterChange` in `crates/logweaver_marks/src/filter.rs`; `set_filter_from` and the last `FILTER_CHANGES_MAX` changes in `src/selection.rs`, handed on in `src/drain.rs`. The API in `crates/logweaver_remote_api`, served by `FilterServer` in `crates/logweaver_remote`.
 - Tested: `crates/logweaver_marks/tests/it/filter.rs` (each change once, a new drain, a gap past the max); `crates/logweaver_remote/tests/it/served.rs` (a client reads and replaces, refusals); the API snapshot in `crates/logweaver_remote_api/tests/it/evolution.rs`.
 - The writer saves each change as a `logweaver_core::FilterChange` on the track `logweaver.filters`, at the time it was put in force. A run's first change is the filter in force at the writer's first drain. The same change is put on the state track `logweaver.filter_in_force`, which each piece of the run carries.
 - Where of the record: `FilterChange` in `crates/logweaver_core/src/item.rs`, written in `crates/logweaver/src/writer.rs`; tested in `crates/logweaver/tests/it/filters.rs`.
@@ -180,7 +180,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - A drain ends the boosts due at its start. A span boost keeps its slot in each callsite's masks: a mark off and in no boost's raise stays one load and one branch.
 - Each start and end is a record of the run: kept as a `BoostChange`, handed to the sink (`Sink::boost`), saved as `logweaver_core::BoostChange` (wire w1.1) on the track `logweaver.boosts`. The boosts in force at the writer's first drain come first.
 - Each start is also put on the keyed state track `logweaver.boosts_in_force`, and deleted at its end. Each piece of the run carries the boosts in force (CAP-22).
-- Where: `crates/logweaver_marks/src/boost.rs` with the masks in `src/filter.rs`, `src/callsite.rs`, `src/thread.rs`; `write_boost` in `crates/logweaver/src/writer.rs`; the calls in `crates/logweaver_remote_api` and `crates/logweaver_remote`.
+- Where: `crates/logweaver_marks/src/boost.rs`, `boost` and the masks in `src/selection.rs`, `src/callsite.rs`, `src/thread.rs`; `write_boost` in `crates/logweaver/src/writer.rs`; the calls in `crates/logweaver_remote_api` and `crates/logweaver_remote`.
 - Tested: `crates/logweaver_marks/tests/it/boost.rs` (ends driven by `end_boosts_due` at chosen times, spans on their thread only, nesting, a gap past the max); `crates/logweaver/tests/it/boosts.rs`; `crates/logweaver_remote/tests/it/served.rs`; `crates/logweaver_core/tests/it/wire.rs`.
 
 ### 📋 CAP-18 tracing-span-boosts
@@ -220,7 +220,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - The filter, the budgets and the boosts apply as to the marks. `log`'s maximum level follows `max_level_boosted` through a replace hook, so a call finer than every selected level is `log`'s own check.
 - A warm call finds its callsite in a cache of its thread by the addresses of its file and target, and allocates nothing. A record made by hand, its file not static, looks in a shared table under a lock.
 - Beside `tracing`: one `log` logger per process, so `log` records go through `logweaver_log` or through `tracing_log::LogTracer` into `logweaver_tracing`, never both. `tracing`'s `log-always` would record each event twice; the crate docs and README say so.
-- Where: `crates/logweaver_log` (`lib.rs` the logger, `callsites.rs`, `values.rs`); `max_level_boosted` in `crates/logweaver_marks/src/filter.rs`; `Text` in `crates/logweaver_marks/src/text.rs`, shared with `logweaver_tracing`.
+- Where: `crates/logweaver_log` (`lib.rs` the logger, `callsites.rs`, `values.rs`); `max_level_boosted` in `crates/logweaver_marks/src/selection.rs`; `Text` in `crates/logweaver_marks/src/text.rs`, shared with `logweaver_tracing`.
 - Tested: `crates/logweaver_log/tests/it/run.rs` (a dependency's `log::info!` in a run read back), `records.rs`, `filter.rs` (filter, boost, budget, maximum level), `tracing_route.rs`, `warm.rs`; `--bench log` (BENCH-1).
 
 ### ✅ CAP-21 one-call-setup
