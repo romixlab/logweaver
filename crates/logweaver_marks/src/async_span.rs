@@ -263,7 +263,8 @@ impl On {
         let open = held.marker.open.take();
         let trace = held.trace.take();
         lock(&buf.open).remove(held);
-        if let Some(open) = open {
+        // Borrowed: a move would copy the span's arguments a second time.
+        if let Some(open) = &open {
             let asynchronous = EndedAsync {
                 opener: buf.id,
                 end: how,

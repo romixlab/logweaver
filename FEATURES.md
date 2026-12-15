@@ -256,7 +256,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - `async_span!` opens a span that crosses `.await` and threads: a `Send` guard, or `in_future` around a future. `end_span!` ends it with fields declared as `_` at the start. Dropped without an end, it is recorded as dropped; off, it costs a check.
 - The writer puts each on the first async lane free at its start, and lists the open ones at each seal. `finish` records those still open as open; keys left on the track name what a killed process waited for.
 - Where: `crates/logweaver_marks/src/async_span.rs`, `open.rs`; `crates/logweaver/src/async_spans.rs`; `crates/logweaver_core/src/async_span.rs` (w1.3); `docs/spans.md`.
-- Tested: `tests/it/async_spans.rs` of `logweaver` and `logweaver_decoder`, `async_span.rs` of `logweaver_marks`; `logweaver/tests/it/crash.rs` (SIGKILL). BENCH-1 on gpd-omarchy, loaded: off 0.37 ns; on 77 to 88 ns, 4 threads 111 to 135 ns.
+- Tested: `tests/it/async_spans.rs` of `logweaver` and `logweaver_decoder`, `async_span.rs` of `logweaver_marks`; `logweaver/tests/it/crash.rs` (SIGKILL). BENCH-1 on gpd-omarchy, loaded: off 0.37 ns; on 77 to 88 ns, 4 threads 111 to 135 ns. Unloaded on its Zen5c cores, net of the clock: 91 ns, 4 threads 80 ns.
 
 ### ✅ CAP-27 thread-span-end-fields
 - A thread span declares fields with the value `_` (`span!("chunk", decode_ns: u64 = _)`) and sets them at its end with `end_span!`, or while open with `Marker::field`. The record is written at the end, so a span ends with the sums of its parts.
