@@ -6,6 +6,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+- `span!` takes fields `= _`, set at the end by `end_span!` or while open by `Marker::field` (CAP-27).
+- `EndSpan`: `end_span!` ends a thread span as well as an async span (CAP-27).
+
 ### Changed
 - Updates to eventfull 0.102.0, wire_weaver commit 75ad8803 and exact_units a0ffe7d9; ww_tape stays 0.30.0.
 

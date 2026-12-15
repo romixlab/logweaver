@@ -31,6 +31,8 @@ pub(crate) fn expand_end(input: TokenStream) -> TokenStream {
 }
 
 /// Sets each field of `end` by its name and ends the span while it is recorded; one that is not costs a check.
+///
+/// The span is a thread span or an async span: `EndSpan` takes either, and refuses anything else by name.
 fn end_call(end: End) -> syn::Result<TokenStream> {
     refuse_twice(&end.fields)?;
     let krate = end.krate.into_token_stream();
@@ -40,16 +42,16 @@ fn end_call(end: End) -> syn::Result<TokenStream> {
         let kind = kind(field);
         let value = value(field);
         quote_spanned! {field.value.span()=>
-            #krate::AsyncSpan::field::<#krate::kind::#kind, _>(&mut #span, #name, &#value);
+            #krate::EndSpan::field::<#krate::kind::#kind, _>(&mut #span, #name, &#value);
         }
     });
     let mutable = (!end.fields.is_empty()).then(|| quote!(mut));
     let ended = &end.span;
     Ok(quote!({
-        let #mutable #span: #krate::AsyncSpan = #ended;
-        if #krate::AsyncSpan::is_on(&#span) {
+        let #mutable #span = #ended;
+        if #krate::EndSpan::is_on(&#span) {
             #(#setters)*
-            #krate::AsyncSpan::end(#span);
+            #krate::EndSpan::end(#span);
         }
     }))
 }

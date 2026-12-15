@@ -37,14 +37,17 @@ log_macro!($, trace, Trace, "the finest detail");
 ///
 /// `span!([Level::X,] "name" [, "message"] [, field]*)`: the level is [`Level::Info`](crate::Level::Info) without
 /// one. The message and the fields follow the [crate docs](crate#logging-macros). The field values are set when the span
-/// opens.
+/// opens. A field whose value is `_` is set later: by [`end_span!`](crate::end_span!), or while the span is open by
+/// [`Marker::field`](crate::Marker::field).
 ///
 /// ```
 /// use logweaver_marks::Level;
 ///
 /// let piece = 7_u64;
-/// let _read = logweaver_marks::span!(Level::Debug, "store.read", "read {piece}", bytes: u64 = 4096);
+/// let read = logweaver_marks::span!(Level::Debug, "store.read", "read {piece}", bytes: u64 = _);
 /// // ... the read ...
+/// let bytes = 4096_u64;
+/// logweaver_marks::end_span!(read, bytes);
 /// ```
 #[macro_export]
 macro_rules! span {
@@ -73,16 +76,20 @@ macro_rules! async_span {
     };
 }
 
-/// Ends an async span with the fields known only then: its outcome.
+/// Ends a span with the fields known only then: its outcome, or the sums of its parts.
 ///
-/// `end_span!(span [, field]*)` takes the [`AsyncSpan`](crate::AsyncSpan) by value. Each field is one the span
-/// declares with the value `_`, found by its name ([`AsyncSpan::field`](crate::AsyncSpan::field)). The values are
-/// computed only while the span is recorded.
+/// `end_span!(span [, field]*)` takes the guard by value: a thread span's [`Span`](crate::Span) or an async span's
+/// [`AsyncSpan`](crate::AsyncSpan) ([`EndSpan`](crate::EndSpan)). Each field is one the span declares with the value
+/// `_`, found by its name ([`Marker::field`](crate::Marker::field)). The values are computed only while the span is
+/// recorded. A thread span ends on its own thread; an async span on any.
 ///
 /// ```
 /// let write = logweaver_marks::async_span!("device.write", ok: bool = _, bytes: u64 = _);
 /// let bytes = 512_u64;
 /// logweaver_marks::end_span!(write, ok = true, bytes);
+///
+/// let chunk = logweaver_marks::span!("chunk", chunk: u64 = 3, decode_ns: u64 = _, frames: u64 = _);
+/// logweaver_marks::end_span!(chunk, decode_ns: u64 = 1_250_000, frames: u64 = 48);
 /// ```
 #[macro_export]
 macro_rules! end_span {

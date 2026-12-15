@@ -22,7 +22,8 @@ pub fn log(input: TokenStream) -> TokenStream {
     expand::expand(input.into(), Form::Log).into()
 }
 
-/// A span: `span!(path; [Level::X,] "name" [, "message"] [, field]*)`, the guard as its value.
+/// A span: `span!(path; [Level::X,] "name" [, "message"] [, field]*)`, the guard as its value. A field `name = _`
+/// is set later, at the end.
 #[proc_macro]
 pub fn span(input: TokenStream) -> TokenStream {
     expand::expand(input.into(), Form::Span).into()
@@ -35,7 +36,7 @@ pub fn async_span(input: TokenStream) -> TokenStream {
     expand::expand(input.into(), Form::Async).into()
 }
 
-/// The end of an async span: `end_span!(path; span [, field]*)`.
+/// The end of a thread span or an async span: `end_span!(path; span [, field]*)`.
 #[proc_macro]
 pub fn end_span(input: TokenStream) -> TokenStream {
     expand::expand_end(input.into()).into()

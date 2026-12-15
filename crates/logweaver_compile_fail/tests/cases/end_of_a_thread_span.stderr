@@ -1,8 +1,0 @@
-error[E0308]: mismatched types
- --> tests/cases/end_of_a_thread_span.rs:5:32
-  |
-5 |     logweaver_marks::end_span!(read, outcome = "done");
-  |     ---------------------------^^^^-------------------
-  |     |                          |
-  |     |                          expected `AsyncSpan`, found `Span`
-  |     expected due to this

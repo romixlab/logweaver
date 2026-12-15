@@ -53,6 +53,16 @@
 //! fit each). A field's index is its place in the call; the message's placeholders the call does not list follow, in
 //! the message's order, each the variable of its name. A call has at most [`FIELDS_MAX`] fields.
 //!
+//! A span's field may take the value `_`: it is declared at the start and set at the end, by [`end_span!`], or while
+//! the span is open by [`Marker::field`]. A span of a chunk of work ends with the sums of its parts this way:
+//!
+//! ```
+//! let chunk = logweaver_marks::span!("chunk", chunk: u64 = 3, decode_ns: u64 = _);
+//! // ... the decode, the inference ...
+//! let decode_ns = 1_250_000_u64;
+//! logweaver_marks::end_span!(chunk, decode_ns);
+//! ```
+//!
 //! ## Messages
 //!
 //! A message is text with fields' names in braces, `"read {bytes} bytes"`, and `{{` and `}}` for braces. It is put
@@ -199,8 +209,8 @@ pub use fit::{FieldValue, kind};
 pub use gauge::{Gauge, Pulled, pull};
 pub use logweaver_core::Level;
 pub use mark::{
-    InstantMark, MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Marker, Span, Suppressed, instant, span, span_with,
-    suppress,
+    EndSpan, InstantMark, MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Marker, Span, Suppressed, instant, span,
+    span_with, suppress,
 };
 pub use open::{OpenSpan, open_spans};
 pub use record::{Args, AsyncEnd, Mark, Records};

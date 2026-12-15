@@ -157,7 +157,7 @@ impl Call {
             return Err(syn::Error::new(name.span(), "a callsite's name is not empty"));
         }
         let fields = fields(input)?;
-        if form != Form::Async {
+        if matches!(form, Form::Log | Form::Event) {
             refuse_unset(&fields)?;
         }
         Ok(Self {
@@ -201,14 +201,14 @@ fn fields(input: ParseStream<'_>) -> syn::Result<Vec<FieldArg>> {
     Ok(fields.into_iter().collect())
 }
 
-/// Refuses a field without a value: only an async span sets one later.
+/// Refuses a field without a value: only a span sets one later.
 fn refuse_unset(fields: &[FieldArg]) -> syn::Result<()> {
     match fields.iter().find(|field| field.is_unset()) {
         None => Ok(()),
         Some(field) => Err(syn::Error::new_spanned(
             &field.value,
             format!(
-                "the field `{}` needs a value: only `async_span!` takes `_`, for a field that `end_span!` sets",
+                "the field `{}` needs a value: only `span!` and `async_span!` take `_`, for a field set at the span's end",
                 field.name
             ),
         )),

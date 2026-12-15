@@ -46,6 +46,7 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
     for (what, written) in [
         ("mark off", Written::Hand),
         ("span! off", Written::Macro),
+        ("span! ended with a field, off", Written::Ended),
         ("async_span! off", Written::Async),
         ("info! off", Written::Info),
     ] {
@@ -61,6 +62,8 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
         (Written::Hand, one, SPAN_ON_MAX),
         (Written::Hand, settings.threads, SPAN_ON_THREADS_MAX),
         (Written::Macro, one, SPAN_ON_MAX),
+        (Written::Ended, one, SPAN_ON_MAX),
+        (Written::Ended, settings.threads, SPAN_ON_THREADS_MAX),
         (Written::Async, one, SPAN_ON_MAX),
         (Written::Async, settings.threads, SPAN_ON_THREADS_MAX),
         (Written::Info, one, SPAN_ON_MAX),
@@ -69,6 +72,7 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
         let name = match written {
             Written::Hand => "span",
             Written::Macro => "span!",
+            Written::Ended => "span! ended with a field",
             Written::Async => "async_span!",
             Written::Info => "info!",
         };

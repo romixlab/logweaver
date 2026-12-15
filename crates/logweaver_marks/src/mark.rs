@@ -6,9 +6,10 @@ use std::ops::{Deref, DerefMut};
 use exact_units::{Fixed, Nanos, Seq, prefix, units};
 
 use crate::args::ArgBuf;
-use crate::callsite::{Callsite, CallsiteId, Interest};
+use crate::callsite::{ArgKind, Callsite, CallsiteId, Interest};
 use crate::clock::now;
 use crate::drain::count_unregistered;
+use crate::fit::FieldValue;
 use crate::record::{EndedAsync, Header};
 use crate::thread::{self, ThreadId};
 
@@ -70,6 +71,8 @@ pub(crate) enum Nest {
 /// An open mark: its callsite, start and arguments so far.
 #[derive(Debug)]
 pub(crate) struct Open {
+    /// Its callsite, by which a field is found by its name.
+    def: &'static Callsite,
     pub(crate) callsite: CallsiteId,
     /// Its target's budget slot.
     target: u16,
@@ -113,6 +116,7 @@ impl Open {
         };
         Some(Self {
             boosts_before: (opens != 0 && nest == Nest::Enter).then(|| thread::enter_boosts(opens)),
+            def: callsite,
             callsite: id,
             target,
             depth: match nest {
@@ -210,6 +214,67 @@ impl Marker {
             open.args.bytes(field, value);
         }
         self
+    }
+
+    /// Sets the field named `name` of its callsite to `value`, which fits kind `K`: a field the span declares as `_`.
+    ///
+    /// What `end_span!` expands to, for each of its fields. It does nothing while the mark is not recorded. A name the
+    /// callsite does not declare is counted as a lost argument ([`crate::Counts::args_lost`]). A field set twice is
+    /// recorded twice.
+    ///
+    /// ```
+    /// use logweaver_marks::kind;
+    ///
+    /// let mut chunk = logweaver_marks::span!("chunk", decode_ns: u64 = _);
+    /// // ... the decode ...
+    /// chunk.field::<kind::U64, _>("decode_ns", &1_250_u64);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When the callsite declares no field `name`, or declares it with another kind than the value's, in debug
+    /// builds.
+    #[inline]
+    pub fn field<K, V: FieldValue<K> + ?Sized>(&mut self, name: &str, value: &V) -> &mut Self {
+        let Some(open) = &self.open else {
+            return self;
+        };
+        let def = open.def;
+        let declared = def.fields().iter().zip(0_u8..).find(|(f, _)| f.name == name);
+        debug_assert!(
+            declared.is_some(),
+            "span {} declares no field `{name}`: declare it as `{name} = _`",
+            def.name()
+        );
+        let (kind, number) = declared.map_or((ArgKind::Any, crate::FIELDS_MAX), |(f, number)| (f.kind, number));
+        value.set(self, number);
+        debug_assert!(
+            self.last_fits(number, kind),
+            "field `{name}` of span {} is declared {kind:?}: name the kind at the end too",
+            def.name()
+        );
+        self
+    }
+
+    /// Whether its last argument is of the kind field `number` declares; true when the argument was lost.
+    fn last_fits(&self, number: u8, declared: ArgKind) -> bool {
+        use logweaver_core::Value;
+        let last = self.open.as_ref().and_then(|open| {
+            let args = crate::record::Args::new(open.args.encoded());
+            args.last().filter(|a| a.field == number)
+        });
+        last.is_none_or(|arg| {
+            declared == ArgKind::Any
+                || declared
+                    == match arg.value {
+                        Value::U64(_) => ArgKind::U64,
+                        Value::I64(_) => ArgKind::I64,
+                        Value::F64(_) => ArgKind::F64,
+                        Value::Bool(_) => ArgKind::Bool,
+                        Value::Str(_) => ArgKind::Str,
+                        Value::Bytes(_) => ArgKind::Bytes,
+                    }
+        })
     }
 
     /// Names the mark of another thread that caused this one: the work it handed over.
@@ -358,6 +423,54 @@ impl Drop for Span {
         if let Some(open) = &self.marker.open {
             close_span(open);
         }
+    }
+}
+
+impl Span {
+    /// Ends the span now and records it, with the fields set so far: what dropping the guard does.
+    #[inline]
+    pub fn end(self) {
+        drop(self);
+    }
+}
+
+/// Keeps [`EndSpan`] to the guards of this crate.
+pub trait Sealed {}
+
+/// A span guard that `end_span!` ends: a thread span ([`Span`]) or an async span ([`crate::AsyncSpan`]).
+///
+/// What `end_span!` expands to calls it; code names the guards' own methods.
+#[diagnostic::on_unimplemented(
+    message = "`end_span!` ends a span, and `{Self}` is not one",
+    label = "a guard of `span!` or `async_span!`, taken by value"
+)]
+pub trait EndSpan: Sealed {
+    /// Whether the span will be recorded.
+    fn is_on(&self) -> bool;
+
+    /// Sets the field named `name` to `value`, which fits kind `K` ([`Marker::field`]).
+    fn field<K, V: FieldValue<K> + ?Sized>(&mut self, name: &str, value: &V);
+
+    /// Ends the span now and records it.
+    fn end(self);
+}
+
+impl Sealed for Span {}
+
+impl EndSpan for Span {
+    #[inline]
+    fn is_on(&self) -> bool {
+        self.marker.is_on()
+    }
+
+    #[inline]
+    fn field<K, V: FieldValue<K> + ?Sized>(&mut self, name: &str, value: &V) {
+        self.marker.field(name, value);
+    }
+
+    #[inline]
+    fn end(self) {
+        Self::end(self);
     }
 }
 

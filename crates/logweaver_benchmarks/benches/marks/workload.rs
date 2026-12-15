@@ -24,6 +24,8 @@ pub enum Written {
     Hand,
     /// The `span!` macro with a field: [`one_macro_span`].
     Macro,
+    /// The `span!` macro ended with `end_span!`, which sets its field: [`one_ended_span`].
+    Ended,
     /// The `async_span!` macro ended with `end_span!`, which sets its field: [`one_async_span`].
     Async,
     /// Quill's logger benchmark message through `info!`: a string, an integer and a double: [`one_info`].
@@ -37,6 +39,7 @@ impl Written {
         match self {
             Self::Hand => one_span(),
             Self::Macro => one_macro_span(),
+            Self::Ended => one_ended_span(),
             Self::Async => one_async_span(),
             Self::Info => one_info(),
         }
@@ -63,6 +66,13 @@ fn one_span() {
 #[inline(always)]
 fn one_macro_span() {
     let _guard = logweaver_marks::span!("bench.macro_span", n: u64 = 7);
+}
+
+/// A thread span as `span!` and `end_span!` write it: opened, then ended with a field found by its name.
+#[inline(always)]
+fn one_ended_span() {
+    let span = logweaver_marks::span!("bench.ended_span", n: u64 = _);
+    logweaver_marks::end_span!(span, n: u64 = 7);
 }
 
 /// The least an async span does: opened, then ended with a field.

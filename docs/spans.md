@@ -7,8 +7,8 @@ A span records a stretch of work: its name, its start, its end, and its fields. 
 | Macro | `span!` | `async_span!` |
 | Suits | Code that runs on one thread from start to end | Work that waits: a remote call, a device command, an approval |
 | Guard | Stays on its thread | Is `Send`: it crosses `.await` and threads |
-| Ends | When the guard drops | At `end_span!`, or when the guard drops |
-| Fields at the end | Through the guard | In `end_span!` |
+| Ends | At `end_span!`, or when the guard drops | At `end_span!`, or when the guard drops |
+| Fields at the end | Declared `_`, set in `end_span!` or while open | Declared `_`, set in `end_span!` |
 | On the timeline | Nested in the spans of its thread | On a lane of its own |
 
 ## Thread spans
@@ -24,6 +24,18 @@ drop(read);
 
 The guard is not `Send`, because a stack belongs to one thread. The compiler therefore refuses a thread span held across `.await` in a future that may move between threads.
 
+### Fields known at the end
+
+Some fields of a thread span are known only when its work is done: the sums of its parts, a count, an outcome. Declare each with the value `_` at the start, and set it with `end_span!` on the same thread:
+
+```rust
+let chunk = logweaver_marks::span!("chunk", chunk: u64 = 3, decode_ns: u64 = _, infer_ns: u64 = _);
+// ... the decode and the inference, timed by the code ...
+logweaver_marks::end_span!(chunk, decode_ns, infer_ns);
+```
+
+While the span is open, `Marker::field` sets such a field through the guard, by its name. The span writes its record when it ends, at `end_span!` or when the guard drops, so the record holds every field set until then. A field that the code never sets is absent from the record. Set each field once: the record keeps both values of a field set twice.
+
 ## Async spans
 
 An async span measures work that waits and that no single thread owns. A tool call that waits minutes for an approval is an example. The guard, `AsyncSpan`, may be held over `.await`, moved to another thread, and ended there.
@@ -38,7 +50,7 @@ std::thread::spawn(move || {
 });
 ```
 
-Fields at the end are typed as fields at the start are. `end_span!` finds each field by its name among those the span declares. A name the span does not declare, or a value of another kind, is a mistake in the code: a debug build panics. A release build counts an unknown name as a lost argument.
+Fields at the end are typed as fields at the start are, for both kinds of span. `end_span!` finds each field by its name among those the span declares. A name the span does not declare, or a value of another kind, is a mistake in the code: a debug build panics. A release build counts an unknown name as a lost argument.
 
 The span starts on one thread and ends on another, and its record goes into the buffer of the thread that ended it:
 
@@ -91,4 +103,4 @@ Marks made during the work stay on the lanes of their own threads. To connect on
 
 A span that the filter does not select costs one load and one comparison, for both kinds. The values of its fields are not computed, neither at the start nor at the end.
 
-A recorded async span costs more than a recorded thread span, because it is also listed as open. The benchmark `marks` holds both kinds to the same limits: 100 ns on one thread, and 150 ns on four threads at once. The limits leave out the clock readings.
+A recorded async span costs more than a recorded thread span, because it is also listed as open. A field set at the end costs a search of the span's fields by name. The benchmark `marks` holds both kinds of span to the same limits, also with a field set at the end. The limits are 100 ns on one thread, and 150 ns on four threads at once. The limits leave out the clock readings.

@@ -253,6 +253,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_marks/src/async_span.rs`, `open.rs`; `crates/logweaver/src/async_spans.rs`; `crates/logweaver_core/src/async_span.rs` (w1.3); `docs/spans.md`.
 - Tested: `tests/it/async_spans.rs` of `logweaver` and `logweaver_decoder`, `async_span.rs` of `logweaver_marks`; `logweaver/tests/it/crash.rs` (SIGKILL). BENCH-1 on gpd-omarchy, loaded: off 0.37 ns; on 77 to 88 ns, 4 threads 111 to 135 ns.
 
+### ✅ CAP-27 thread-span-end-fields
+- A thread span declares fields with the value `_` (`span!("chunk", decode_ns: u64 = _)`) and sets them at its end with `end_span!`, or while open with `Marker::field`. The record is written at the end, so a span ends with the sums of its parts.
+- `end_span!` takes either guard through the sealed trait `EndSpan`. A borrowed guard, an instant or a value of another kind is a compile error. So is a thread span ended on another thread.
+- Where: `Marker::field` and `EndSpan` in `crates/logweaver_marks/src/mark.rs`; `crates/logweaver_macros/src/input.rs`, `expand.rs`; `docs/spans.md`.
+- Tested: `tests/it/span_end.rs` of `logweaver_marks` and `logweaver` (read back from a run); refused calls in `crates/logweaver_compile_fail/tests/cases`. BENCH-1 on alma-1b, load 7 on 14 cores: `span!` ended with a field, net, 81 ns on 1 thread and 95 ns on 4.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring
@@ -323,6 +329,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_benchmarks/benches`.
   - `marks` (`cargo bench -p logweaver_benchmarks --bench marks`): a mark off, a span on 1 and 4 threads, `span!` with a field off and on, and records lost.
   - `marks` also: `async_span!` with a field set at its end, off and on 1 and 4 threads (CAP-25).
+  - `marks` also: `span!` with a field set at its end by `end_span!`, off and on 1 and 4 threads (CAP-27).
   - `marks` also: Quill's message through `info!` (a string, an integer, a double), off and on 1 and 4 threads; a frame's share of 1/60 s.
   - `marks` also: a warm frame's allocations, and a record into the run with the bytes it holds.
   - `tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads.

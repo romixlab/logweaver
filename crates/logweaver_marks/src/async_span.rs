@@ -7,15 +7,16 @@ use std::task::{Context, Poll};
 
 use pin_project_lite::pin_project;
 
-use crate::callsite::{ArgKind, Callsite, MarkKind};
+use crate::MarkId;
+use crate::callsite::{Callsite, MarkKind};
 use crate::clock::now;
 use crate::drain::{count_dropped, count_unlisted};
 use crate::fit::FieldValue;
+use crate::mark::{EndSpan, Sealed};
 use crate::mark::{Marker, Nest, Open, enabled};
 use crate::open::{Held, OpenSpan};
 use crate::record::{AsyncEnd, EndedAsync};
 use crate::thread::{self, ThreadBuf, lock};
-use crate::{FIELDS_MAX, MarkId};
 
 /// An async span: a stretch of work that belongs to no thread, from [`async_span`](fn@async_span) until
 /// [`AsyncSpan::end`].
@@ -145,30 +146,16 @@ impl AsyncSpan {
 
     /// Sets the field named `name` of its callsite to `value`, which fits kind `K`: the outcome, before the end.
     ///
-    /// What `end_span!` expands to, for each of its fields. It does nothing while the span is not recorded. A name the
-    /// callsite does not declare is counted as a lost argument ([`crate::Counts::args_lost`]).
+    /// [`Marker::field`] on the span: it does nothing while the span is not recorded.
     ///
     /// # Panics
     ///
     /// When the callsite declares no field `name`, or declares it with another kind than the value's, in debug
     /// builds.
     pub fn field<K, V: FieldValue<K> + ?Sized>(&mut self, name: &str, value: &V) {
-        let Some(on) = &mut self.on else {
-            return;
-        };
-        let declared = self.callsite.fields().iter().zip(0_u8..).find(|(f, _)| f.name == name);
-        debug_assert!(
-            declared.is_some(),
-            "async span {} declares no field `{name}`: declare it as `{name} = _`",
-            self.callsite.name()
-        );
-        let (kind, number) = declared.map_or((ArgKind::Any, FIELDS_MAX), |(f, number)| (f.kind, number));
-        value.set(&mut on.held.marker, number);
-        debug_assert!(
-            on.last_fits(number, kind),
-            "field `{name}` of async span {} is declared {kind:?}: name the kind at the end too",
-            self.callsite.name()
-        );
+        if let Some(on) = &mut self.on {
+            on.held.marker.field(name, value);
+        }
     }
 
     /// Ends the span now and records it, on whichever thread this is.
@@ -225,27 +212,6 @@ impl AsyncSpan {
 }
 
 impl On {
-    /// Whether its last argument is of the kind field `number` declares; true when the argument was lost.
-    fn last_fits(&self, number: u8, declared: ArgKind) -> bool {
-        use logweaver_core::Value;
-        let last = self.held.marker.open.as_ref().and_then(|open| {
-            let args = crate::record::Args::new(open.args.encoded());
-            args.last().filter(|a| a.field == number)
-        });
-        last.is_none_or(|arg| {
-            declared == ArgKind::Any
-                || declared
-                    == match arg.value {
-                        Value::U64(_) => ArgKind::U64,
-                        Value::I64(_) => ArgKind::I64,
-                        Value::F64(_) => ArgKind::F64,
-                        Value::Bool(_) => ArgKind::Bool,
-                        Value::Str(_) => ArgKind::Str,
-                        Value::Bytes(_) => ArgKind::Bytes,
-                    }
-        })
-    }
-
     /// Takes the span off its thread's list, then appends its record to this thread's buffer: a writer that lists
     /// the open spans after its last drain sees each span once.
     #[inline(never)]
@@ -263,6 +229,25 @@ impl On {
                 }),
             );
         }
+    }
+}
+
+impl Sealed for AsyncSpan {}
+
+impl EndSpan for AsyncSpan {
+    #[inline]
+    fn is_on(&self) -> bool {
+        Self::is_on(self)
+    }
+
+    #[inline]
+    fn field<K, V: FieldValue<K> + ?Sized>(&mut self, name: &str, value: &V) {
+        Self::field(self, name, value);
+    }
+
+    #[inline]
+    fn end(self) {
+        Self::end(self);
     }
 }
 

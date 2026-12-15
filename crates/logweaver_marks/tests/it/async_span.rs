@@ -321,7 +321,7 @@ mod refused {
     }
 
     #[test]
-    #[should_panic(expected = "field `bytes` of async span test.call is declared U64")]
+    #[should_panic(expected = "field `bytes` of span test.call is declared U64")]
     fn a_value_of_another_kind() {
         on();
         end_span!(async_span!("test.call", bytes: u64 = _), bytes = 7);

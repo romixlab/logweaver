@@ -1,0 +1,5 @@
+error: the field `outcome` needs a value: only `span!` and `async_span!` take `_`, for a field set at the span's end
+ --> tests/cases/unset_outside_a_span.rs:4:51
+  |
+4 |     logweaver_marks::info!("read", outcome: str = _);
+  |                                                   ^

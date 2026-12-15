@@ -31,3 +31,5 @@ mod project;
 mod sample;
 #[cfg(test)]
 mod setup;
+#[cfg(test)]
+mod span_end;

@@ -1,0 +1,16 @@
+error[E0277]: `end_span!` ends a span, and `&mut logweaver_marks::Span` is not one
+ --> tests/cases/end_of_a_borrowed_span.rs:5:5
+  |
+5 |     logweaver_marks::end_span!(&mut read, bytes: u64 = 4096);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     |
+  |     a guard of `span!` or `async_span!`, taken by value
+  |     required by a bound introduced by this call
+  |
+  = help: the trait `EndSpan` is not implemented for `&mut logweaver_marks::Span`
+help: the trait `EndSpan` is implemented for `logweaver_marks::Span`
+ --> $WORKSPACE/crates/logweaver_marks/src/mark.rs
+  |
+  | impl EndSpan for Span {
+  | ^^^^^^^^^^^^^^^^^^^^^
+  = note: this error originates in the macro `logweaver_marks::end_span` (in Nightly builds, run with -Z macro-backtrace for more info)

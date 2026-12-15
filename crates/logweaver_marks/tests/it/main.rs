@@ -12,6 +12,7 @@ mod drain;
 mod filter;
 mod macros;
 mod marks;
+mod span_end;
 mod warm;
 
 #[global_allocator]
