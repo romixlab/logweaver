@@ -186,6 +186,7 @@ mod macros;
 mod mark;
 mod open;
 mod record;
+mod selection;
 mod sync;
 mod text;
 mod thread;
@@ -193,8 +194,7 @@ mod thread;
 pub use args::{ARGS_MAX, ARGS_WIDE_MAX, Arg, Value};
 pub use async_span::{AsyncSpan, async_span, async_span_with};
 pub use boost::{
-    ActiveBoost, BOOST_CHANGES_MAX, BOOST_LASTING_MAX, BOOSTS_MAX, Boost, BoostChange, BoostError, BoostId, boost,
-    boost_from, boosts, end_boost, end_boosts_due,
+    ActiveBoost, BOOST_CHANGES_MAX, BOOST_LASTING_MAX, BOOSTS_MAX, Boost, BoostChange, BoostError, BoostId,
 };
 pub use budget::{
     BUDGET_INTERVAL, OTHER_TARGETS, OverBudget, TARGET_BUDGET_DEFAULT, TARGETS_MAX, set_target_budget, target_budget,
@@ -203,10 +203,7 @@ pub use callsite::{ArgKind, CALLSITES_MAX, Callsite, CallsiteId, FIELDS_MAX, Fie
 pub use clock::{epoch, now};
 pub use counts::{Counts, counts};
 pub use drain::{DRAIN_EVERY, Drain, Draining, Sink};
-pub use filter::{
-    DIRECTIVES_MAX, FILTER_CHANGES_MAX, FILTER_ENV, FILTER_TEXT_MAX, Filter, FilterChange, FilterError, FilterOrigin,
-    HOOKS_MAX, filter, max_level, max_level_boosted, on_replace, selects, set_filter, set_filter_from,
-};
+pub use filter::{DIRECTIVES_MAX, FILTER_ENV, FILTER_TEXT_MAX, Filter, FilterChange, FilterError, FilterOrigin};
 pub use fit::kind;
 pub use gauge::{Gauge, Pulled, pull};
 pub use id::{MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, ThreadId};
@@ -214,6 +211,10 @@ pub use logweaver_core::Level;
 pub use mark::{EndSpan, FieldValue, InstantMark, Marker, Span, Suppressed, instant, span, span_with, suppress};
 pub use open::{OPEN_SPANS_MAX, OpenSpan, open_spans};
 pub use record::{Args, AsyncEnd, Mark, Records};
+pub use selection::{
+    FILTER_CHANGES_MAX, HOOKS_MAX, boost, boost_from, boosts, end_boost, end_boosts_due, filter, max_level,
+    max_level_boosted, on_replace, selects, set_filter, set_filter_from,
+};
 pub use text::{TEXT_MAX, Text};
 pub use thread::{THREAD_BUFFER_DEFAULT, ThreadInfo, set_thread_buffer, thread_buffer};
 

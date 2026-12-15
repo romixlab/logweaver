@@ -12,10 +12,11 @@ use crate::boost::{self, BoostChange};
 use crate::budget::OverBudget;
 use crate::callsite::{self, Callsite, CallsiteId};
 use crate::clock::now;
-use crate::filter::{self, FilterChange};
+use crate::filter::FilterChange;
 use crate::gauge::{self, Gauge, PulledGauge};
 use crate::mark::suppress;
 use crate::record::Records;
+use crate::selection;
 use crate::sync::lock;
 use crate::thread::{self, ThreadBuf, ThreadInfo};
 
@@ -86,12 +87,12 @@ impl Drain {
         }
     }
 
-    /// Ends the boosts due ([`boost::end_boosts_due`]), hands the filter's and the boosts' changes since the last
+    /// Ends the boosts due ([`crate::end_boosts_due`]), hands the filter's and the boosts' changes since the last
     /// drain to `sink`, then every thread's records, then the gauges, then tells it the drain ended
     /// ([`Sink::drained`]); the calling thread's own marks are suppressed meanwhile.
     pub fn drain(&mut self, sink: &mut impl Sink) {
         let _quiet = suppress();
-        boost::end_boosts_due(now());
+        selection::end_boosts_due(now());
         self.filter_changes(sink);
         self.boost_changes(sink);
         self.threads.clear();
@@ -130,7 +131,7 @@ impl Drain {
     }
 
     fn filter_changes(&mut self, sink: &mut impl Sink) {
-        let latest = filter::latest_change();
+        let latest = selection::latest_filter_change();
         if self.filter_seen == Some(latest) {
             return;
         }
@@ -140,7 +141,7 @@ impl Drain {
             return;
         }
         self.filter_changes.clear();
-        filter::changes_since(self.filter_seen, &mut self.filter_changes);
+        selection::filter_changes_since(self.filter_seen, &mut self.filter_changes);
         for change in &self.filter_changes {
             sink.filter(change);
             self.filter_seen = Some(change.seq.get());
@@ -154,7 +155,7 @@ impl Drain {
             return;
         }
         self.boost_changes.clear();
-        let latest = boost::changes_since(self.boost_seen, &mut self.boost_changes);
+        let latest = selection::boost_changes_since(self.boost_seen, &mut self.boost_changes);
         for change in &self.boost_changes {
             sink.boost(change);
         }

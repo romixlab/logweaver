@@ -1,18 +1,10 @@
-//! The filter: which callsites are on, by target and level, as directives in `RUST_LOG`'s form.
+//! The filter: which marks are recorded, by target and level, as directives in `RUST_LOG`'s form.
 
-use std::collections::VecDeque;
 use std::fmt;
 use std::str::FromStr;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use exact_units::{Bytes, Nanos, Seq, units};
 use logweaver_core::Level;
-
-use crate::boost::Boosts;
-use crate::callsite::{CALLSITES_MAX, Callsite, Interest};
-use crate::clock::now;
-use crate::sync::lock;
 
 /// The environment variable [`Filter::from_env`] reads: directives such as `info,ww_tape::read=trace`.
 pub const FILTER_ENV: &str = "LOGWEAVER_LOG";
@@ -22,12 +14,6 @@ pub const FILTER_TEXT_MAX: Bytes<u16> = Bytes::new(4096);
 
 /// Directives of one filter at most, beside its default level.
 pub const DIRECTIVES_MAX: usize = 64;
-
-/// Hooks [`on_replace`] keeps at most.
-pub const HOOKS_MAX: usize = 8;
-
-/// Changes of the filter kept for drains that have not handed them on yet; an older one is lost to such a drain.
-pub const FILTER_CHANGES_MAX: usize = 64;
 
 /// One target's level: `None` turns the target off.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,7 +65,7 @@ pub struct Filter {
 }
 
 impl Filter {
-    /// Nothing selected: what is in force until [`set_filter`] is first called.
+    /// Nothing selected: what is in force until [`crate::set_filter`] is first called.
     pub const OFF: Self = Self {
         default: None,
         directives: Vec::new(),
@@ -322,7 +308,7 @@ impl std::error::Error for FilterError {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterOrigin {
-    /// A call of [`set_filter`] in the process: its start, or the application's own settings.
+    /// A call of [`crate::set_filter`] in the process: its start, or the application's own settings.
     Call,
     /// A tool or an agent from outside the process, through a resource such as `logweaver_remote`'s.
     Remote,
@@ -332,7 +318,7 @@ pub enum FilterOrigin {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilterChange {
     /// Its number in the process, from 1: a gap between two changes a sink is handed means changes it lost, more
-    /// than [`FILTER_CHANGES_MAX`] between two drains.
+    /// than [`crate::FILTER_CHANGES_MAX`] between two drains.
     pub seq: Seq<units::Event, u64>,
     /// When it was put in force, on the marks' clock.
     pub at: Nanos<u64>,
@@ -340,209 +326,6 @@ pub struct FilterChange {
     pub filter: Filter,
     /// Who put it in force.
     pub origin: FilterOrigin,
-}
-
-/// The filter set, the boosts on it, every callsite whose interest they decided, and the latest changes.
-struct Selection {
-    /// The filter [`set_filter`] put in force.
-    filter: Filter,
-    /// `filter` raised by every boost in force everywhere: what decides a callsite outside boosted spans.
-    in_force: Filter,
-    boosts: Boosts,
-    seen: Vec<&'static Callsite>,
-    /// The latest changes, oldest first, at most [`FILTER_CHANGES_MAX`].
-    changes: VecDeque<FilterChange>,
-}
-
-impl Selection {
-    /// Raises the filter by the boosts again and decides every callsite seen so far again.
-    fn reselect(&mut self) {
-        self.in_force = self.boosts.raise(&self.filter);
-        for callsite in &self.seen {
-            decide(&self.in_force, &self.boosts, callsite);
-        }
-        let max = self.in_force.max_level();
-        MAX_RANK.store(max.map_or(0, Level::rank), Ordering::Relaxed);
-        let boosted = max.max(self.boosts.max_level_in_spans());
-        MAX_RANK_BOOSTED.store(boosted.map_or(0, Level::rank), Ordering::Relaxed);
-    }
-}
-
-// spirit-level: allow(static-interior-mutability) the one filter of the process: replaced by set_filter, raised by boosts, read by a callsite's first mark
-static SELECTION: Mutex<Selection> = Mutex::new(Selection {
-    filter: Filter::OFF,
-    in_force: Filter::OFF,
-    boosts: Boosts::new(),
-    seen: Vec::new(),
-    changes: VecDeque::new(),
-});
-
-/// The rank of the finest level the filter selects anywhere; 0 for none.
-static MAX_RANK: AtomicU8 = AtomicU8::new(0);
-
-/// The rank of the finest level the filter or a boost inside spans selects anywhere; 0 for none.
-static MAX_RANK_BOOSTED: AtomicU8 = AtomicU8::new(0);
-
-/// The number of the latest change; 0 before the first.
-static CHANGE_SEQ: AtomicU64 = AtomicU64::new(0);
-
-// spirit-level: allow(static-interior-mutability) the hooks bridges add once, called after each replace
-static HOOKS: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
-
-/// Puts `filter` in force: every callsite seen so far turns on or off at once, then the [`on_replace`] hooks run.
-///
-/// Boosts in force ([`crate::boost`]) stay in force over it, each until its end.
-///
-/// The change is kept, with its time on the marks' clock, for the next drain to hand to its sink: a writer records
-/// it in the run. Reading that time fixes the marks' [`epoch`](crate::epoch) if no mark or read of the clock fixed
-/// it before. A thread that marks while the filter is replaced may record a mark or two by the old filter; a mark
-/// that starts after `set_filter` returns, on a thread that has synchronized with the caller, follows the new one.
-pub fn set_filter(filter: Filter) {
-    set_filter_from(filter, FilterOrigin::Call);
-}
-
-/// Puts `filter` in force as [`set_filter`] does, the change recorded as coming from `origin`.
-pub fn set_filter_from(filter: Filter, origin: FilterOrigin) {
-    {
-        let mut selection = lock(&SELECTION);
-        let seq = Seq::new(CHANGE_SEQ.load(Ordering::Relaxed)).next();
-        if selection.changes.len() >= FILTER_CHANGES_MAX {
-            selection.changes.pop_front();
-        }
-        selection.changes.push_back(FilterChange {
-            seq,
-            at: now(),
-            filter: filter.clone(),
-            origin,
-        });
-        selection.filter = filter;
-        selection.reselect();
-        CHANGE_SEQ.store(seq.get(), Ordering::Release);
-    }
-    run_hooks();
-}
-
-/// Runs `change` on the boosts; when it returns `Ok`, decides every callsite seen so far again and runs the
-/// [`on_replace`] hooks.
-pub(crate) fn reselect<R, E>(change: impl FnOnce(&mut Boosts) -> Result<R, E>) -> Result<R, E> {
-    let changed = {
-        let mut selection = lock(&SELECTION);
-        let changed = change(&mut selection.boosts);
-        if changed.is_ok() {
-            selection.reselect();
-        }
-        changed
-    };
-    if changed.is_ok() {
-        run_hooks();
-    }
-    changed
-}
-
-/// What `read` reads of the boosts.
-pub(crate) fn with_boosts<R>(read: impl FnOnce(&Boosts) -> R) -> R {
-    read(&lock(&SELECTION).boosts)
-}
-
-/// Runs the [`on_replace`] hooks, copied out and run without a lock: a hook calls back into the filter, as
-/// `tracing`'s cache rebuild does.
-fn run_hooks() {
-    let hooks = lock(&HOOKS).clone();
-    for hook in hooks {
-        hook();
-    }
-}
-
-/// The number of the latest change of the filter; 0 before the first. One relaxed load: a drain's check for news.
-pub(crate) fn latest_change() -> u64 {
-    CHANGE_SEQ.load(Ordering::Acquire)
-}
-
-/// Appends to `into` the changes after number `seen`, oldest first, as far as they are kept; with `seen` `None`, the
-/// latest change only: the filter in force when a drain first looks.
-pub(crate) fn changes_since(seen: Option<u64>, into: &mut Vec<FilterChange>) {
-    let selection = lock(&SELECTION);
-    match seen {
-        None => into.extend(selection.changes.back().cloned()),
-        Some(seen) => into.extend(
-            selection
-                .changes
-                .iter()
-                .filter(|change| change.seq.get() > seen)
-                .cloned(),
-        ),
-    }
-}
-
-/// The filter in force, as [`set_filter`] put it: without the boosts on it.
-pub fn filter() -> Filter {
-    lock(&SELECTION).filter.clone()
-}
-
-/// The finest level the filter in force, raised by the boosts everywhere, selects for any target; `None` when it
-/// selects nothing.
-pub fn max_level() -> Option<Level> {
-    Level::from_rank(MAX_RANK.load(Ordering::Relaxed))
-}
-
-/// The finest level a mark may be recorded at anywhere: [`max_level`], raised also by the boosts inside spans; `None`
-/// when nothing is selected.
-///
-/// A bridge whose API checks one global level before it calls the bridge, as `log` does, sets that level from it, so
-/// that a boost inside spans reaches the calls made within those spans.
-pub fn max_level_boosted() -> Option<Level> {
-    Level::from_rank(MAX_RANK_BOOSTED.load(Ordering::Relaxed))
-}
-
-/// Whether the filter in force, raised by the boosts everywhere, selects marks of `target` at `level`.
-///
-/// It takes the filter's lock: for a cache's first look at a callsite, as `tracing`'s `register_callsite`, never
-/// for each mark.
-pub fn selects(target: &str, level: Level) -> bool {
-    lock(&SELECTION).in_force.selects(target, level)
-}
-
-/// Adds `hook`, called after each [`set_filter`] and each start and end of a boost: for a bridge that keeps a cache of its own, as `tracing` does.
-///
-/// # Panics
-///
-/// When [`HOOKS_MAX`] hooks are added already.
-pub fn on_replace(hook: fn()) {
-    let mut hooks = lock(&HOOKS);
-    assert!(hooks.len() < HOOKS_MAX, "at most HOOKS_MAX hooks are added");
-    hooks.push(hook);
-}
-
-/// Decides and keeps the interest of `callsite` under the filter `in_force` and the boosts inside spans.
-fn decide(in_force: &Filter, boosts: &Boosts, callsite: &Callsite) -> Interest {
-    let on = in_force.selects(callsite.target(), callsite.level());
-    let (inside, opens) = boosts.masks(callsite, on);
-    callsite.set_boosts(inside, opens);
-    let interest = if on {
-        Interest::On
-    } else if inside != 0 || opens != 0 {
-        Interest::Boosted
-    } else {
-        Interest::Off
-    };
-    callsite.set_interest(interest);
-    interest
-}
-
-/// Decides the interest of a callsite not seen before, and keeps it so that [`set_filter`] decides it again;
-/// [`Interest::Lost`] once [`CALLSITES_MAX`] are seen.
-#[cold]
-pub(crate) fn see(callsite: &'static Callsite) -> Interest {
-    let mut selection = lock(&SELECTION);
-    if let Some(known) = callsite.interest_seen() {
-        return known;
-    }
-    if selection.seen.len() >= CALLSITES_MAX {
-        callsite.set_interest(Interest::Lost);
-        return Interest::Lost;
-    }
-    selection.seen.push(callsite);
-    decide(&selection.in_force, &selection.boosts, callsite)
 }
 
 #[cfg(test)]

@@ -15,8 +15,7 @@ use exact_units::{Bytes, Millis, Nanos, Rounding, Seq, units};
 use logweaver_core::Level;
 
 use crate::callsite::{Callsite, MarkKind};
-use crate::clock::now;
-use crate::filter::{self, Filter, FilterOrigin};
+use crate::filter::{Filter, FilterOrigin};
 
 /// Boosts in force at once, at most.
 pub const BOOSTS_MAX: usize = 16;
@@ -25,7 +24,7 @@ pub const BOOSTS_MAX: usize = 16;
 pub const BOOST_LASTING_MAX: Millis<u64> = Millis::new(60 * 60 * 1000);
 
 /// Bytes of the name of the spans a boost is in force inside, at most.
-const SPAN_NAME_MAX: Bytes<u16> = Bytes::new(256);
+pub(crate) const SPAN_NAME_MAX: Bytes<u16> = Bytes::new(256);
 
 /// Starts and ends of boosts kept for drains that have not handed them on yet; an older one is lost to such a drain.
 pub const BOOST_CHANGES_MAX: usize = 64;
@@ -46,7 +45,7 @@ impl BoostId {
     }
 }
 
-/// A raise of the filter that ends by itself, as [`boost`] takes it.
+/// A raise of the filter that ends by itself, as [`boost`](fn@crate::boost) takes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Boost {
     /// The raise: while the boost is in force, a target's level is the finer of the filter's and this one's.
@@ -76,6 +75,24 @@ impl Boost {
             lasting,
         }
     }
+
+    /// How long it lasts, in ns of the marks' clock.
+    ///
+    /// # Errors
+    ///
+    /// When it lasts no time or past [`BOOST_LASTING_MAX`], or the name of its spans is empty or longer than 256 bytes.
+    pub(crate) fn check(&self) -> Result<Nanos<u64>, BoostError> {
+        let lasting: Nanos<u64> = self.lasting.to_saturating(Rounding::Truncate);
+        if lasting.get() == 0 || self.lasting > BOOST_LASTING_MAX {
+            return Err(BoostError::Lasting);
+        }
+        if let Some(name) = &self.span
+            && (name.is_empty() || name.len() > usize::from(SPAN_NAME_MAX.get()))
+        {
+            return Err(BoostError::Span);
+        }
+        Ok(lasting)
+    }
 }
 
 /// A boost in force.
@@ -89,7 +106,7 @@ pub struct ActiveBoost {
     pub span: Option<Box<str>>,
     /// When it was put in force, on the marks' clock.
     pub since: Nanos<u64>,
-    /// When it ends, on the marks' clock: the first drain at or after it ends it ([`end_boosts_due`]).
+    /// When it ends, on the marks' clock: the first drain at or after it ends it ([`crate::end_boosts_due`]).
     pub until: Nanos<u64>,
     /// Who put it in force.
     pub origin: FilterOrigin,
@@ -111,7 +128,7 @@ pub enum BoostChange {
         at: Nanos<u64>,
         /// The boost.
         boost: BoostId,
-        /// Who ended it before its time ([`end_boost`]); `None`: its time ran out.
+        /// Who ended it before its time ([`crate::end_boost`]); `None`: its time ran out.
         ended_by: Option<FilterOrigin>,
     },
 }
@@ -219,6 +236,35 @@ impl Boosts {
         (inside, opens)
     }
 
+    /// Puts `boost`, checked to last `lasting`, in force from `since` in a free slot, as coming from `origin`.
+    ///
+    /// # Errors
+    ///
+    /// When [`BOOSTS_MAX`] boosts are in force.
+    pub(crate) fn begin(
+        &mut self,
+        boost: Boost,
+        origin: FilterOrigin,
+        since: Nanos<u64>,
+        lasting: Nanos<u64>,
+    ) -> Result<BoostId, BoostError> {
+        let seq = next_seq();
+        let id = BoostId::new(seq.get()).ok_or(BoostError::TooMany)?;
+        let active = ActiveBoost {
+            id,
+            filter: boost.filter,
+            span: boost.span,
+            since,
+            until: Nanos::new(since.get().saturating_add(lasting.get())),
+            origin,
+        };
+        if self.start(active) {
+            Ok(id)
+        } else {
+            Err(BoostError::TooMany)
+        }
+    }
+
     /// Puts `active` in force in a free slot; `false` when none is free.
     fn start(&mut self, active: ActiveBoost) -> bool {
         let Some(slot) = self.slots.iter().position(Option::is_none) else {
@@ -238,7 +284,7 @@ impl Boosts {
     }
 
     /// Ends the boosts `ends` picks at `at`, each with who `ends` gives as ending it; `true` when it ended any.
-    fn end(&mut self, at: Nanos<u64>, ends: impl Fn(&ActiveBoost) -> Option<Option<FilterOrigin>>) -> bool {
+    pub(crate) fn end(&mut self, at: Nanos<u64>, ends: impl Fn(&ActiveBoost) -> Option<Option<FilterOrigin>>) -> bool {
         let mut ended = Vec::new();
         for (slot, held) in self.slots.iter_mut().enumerate() {
             let Some(ended_by) = held.as_ref().and_then(&ends) else {
@@ -295,7 +341,7 @@ impl Boosts {
     }
 
     /// The boosts in force, oldest first.
-    fn active(&self) -> Vec<ActiveBoost> {
+    pub(crate) fn active(&self) -> Vec<ActiveBoost> {
         let mut all: Vec<ActiveBoost> = self.slots.iter().flatten().cloned().collect();
         all.sort_unstable_by_key(|b| b.id);
         all
@@ -307,130 +353,12 @@ fn next_seq() -> Seq<units::Event, u64> {
     Seq::new(CHANGE_SEQ.load(Ordering::Relaxed)).next()
 }
 
+/// Whether the end of a boost in force is at or before `at`, a time of the marks' clock: one load.
+pub(crate) fn any_due(at: Nanos<u64>) -> bool {
+    at.get() >= NEXT_END.load(Ordering::Relaxed)
+}
+
 /// The number of the latest change of a boost; 0 before the first. One load: a drain's check for news.
 pub(crate) fn latest_change() -> u64 {
     CHANGE_SEQ.load(Ordering::Acquire)
-}
-
-/// Puts `boost` in force from now, as a call in the process ([`FilterOrigin::Call`]).
-///
-/// # Errors
-///
-/// When [`BOOSTS_MAX`] boosts are in force, it lasts no time or past [`BOOST_LASTING_MAX`], or the name of its spans
-/// is empty or longer than 256 bytes.
-pub fn boost(boost: Boost) -> Result<BoostId, BoostError> {
-    boost_from(boost, FilterOrigin::Call)
-}
-
-/// Puts `boost` in force from now as [`boost`] does, the change recorded as coming from `origin`.
-///
-/// Every callsite seen so far is decided again, then the [`crate::on_replace`] hooks run. The start is kept for the
-/// next drain to hand to its sink. The boost ends at the first drain at or after its end ([`end_boosts_due`]), or at
-/// [`end_boost`].
-///
-/// # Errors
-///
-/// As [`boost`].
-pub fn boost_from(boost: Boost, origin: FilterOrigin) -> Result<BoostId, BoostError> {
-    let lasting: Nanos<u64> = boost.lasting.to_saturating(Rounding::Truncate);
-    if lasting.get() == 0 || boost.lasting > BOOST_LASTING_MAX {
-        return Err(BoostError::Lasting);
-    }
-    if let Some(name) = &boost.span
-        && (name.is_empty() || name.len() > usize::from(SPAN_NAME_MAX.get()))
-    {
-        return Err(BoostError::Span);
-    }
-    let since = now();
-    filter::reselect(|boosts| {
-        let seq = next_seq();
-        let id = BoostId::new(seq.get()).ok_or(BoostError::TooMany)?;
-        let active = ActiveBoost {
-            id,
-            filter: boost.filter,
-            span: boost.span,
-            since,
-            until: Nanos::new(since.get().saturating_add(lasting.get())),
-            origin,
-        };
-        if boosts.start(active) {
-            Ok(id)
-        } else {
-            Err(BoostError::TooMany)
-        }
-    })
-}
-
-/// Ends boost `id` before its time, the end recorded as coming from `origin`; `false` when it is not in force.
-pub fn end_boost(id: BoostId, origin: FilterOrigin) -> bool {
-    let at = now();
-    filter::reselect(|boosts| {
-        let ended = boosts.end(at, |b| (b.id == id).then_some(Some(origin)));
-        if ended { Ok(()) } else { Err(()) }
-    })
-    .is_ok()
-}
-
-/// Ends each boost whose end is at or before `at`, a time of the marks' clock, as of `at`.
-///
-/// Each [`crate::Drain::drain`] calls it with the time it starts: a boost ends at the first drain at or after its end.
-/// Before any end is due it costs one load.
-pub fn end_boosts_due(at: Nanos<u64>) {
-    if at.get() < NEXT_END.load(Ordering::Relaxed) {
-        return;
-    }
-    // Ok when it ended some: the callsites are decided again.
-    let _ended = filter::reselect(|boosts| {
-        let ended = boosts.end(at, |b| (b.until <= at).then_some(None));
-        if ended { Ok(()) } else { Err(()) }
-    });
-}
-
-/// Appends to `into` the changes after number `seen` and returns the latest's, as [`Boosts::changes_since`] does.
-pub(crate) fn changes_since(seen: Option<u64>, into: &mut Vec<BoostChange>) -> u64 {
-    filter::with_boosts(|boosts| boosts.changes_since(seen, into))
-}
-
-/// The boosts in force, oldest first.
-pub fn boosts() -> Vec<ActiveBoost> {
-    filter::with_boosts(Boosts::active)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_boost_that_lasts_no_time_or_too_long_is_refused() {
-        let off = Filter::OFF;
-        assert_eq!(
-            boost(Boost::everywhere(off.clone(), Millis::new(0))),
-            Err(BoostError::Lasting)
-        );
-        let past = Millis::new(BOOST_LASTING_MAX.get().saturating_add(1));
-        assert_eq!(boost(Boost::everywhere(off.clone(), past)), Err(BoostError::Lasting));
-        assert_eq!(
-            boost(Boost::in_spans("", off.clone(), Millis::new(1))),
-            Err(BoostError::Span)
-        );
-        let long = "s".repeat(usize::from(SPAN_NAME_MAX.get()) + 1);
-        assert_eq!(
-            boost(Boost::in_spans(&long, off, Millis::new(1))),
-            Err(BoostError::Span)
-        );
-        assert!(boosts().is_empty(), "none put in force");
-    }
-
-    #[test]
-    fn past_the_max_a_boost_is_refused_until_one_ends() {
-        let lasting = Millis::new(60_000);
-        let ids: Vec<BoostId> = (0..BOOSTS_MAX)
-            .map(|_| boost(Boost::everywhere(Filter::OFF, lasting)).unwrap())
-            .collect();
-        assert_eq!(boost(Boost::everywhere(Filter::OFF, lasting)), Err(BoostError::TooMany));
-        let last = ids.last().copied().unwrap();
-        assert!(end_boost(last, FilterOrigin::Call), "in force");
-        assert!(!end_boost(last, FilterOrigin::Call), "ended already");
-        assert!(boost(Boost::everywhere(Filter::OFF, lasting)).is_ok(), "a slot is free");
-    }
 }

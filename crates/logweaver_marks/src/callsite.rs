@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use logweaver_core::Level;
 
 use crate::budget::Targets;
-use crate::filter;
 use crate::sync::lock;
 
 /// Fields a callsite declares at most; an argument of a field past it is lost and counted.
@@ -263,18 +262,6 @@ impl Callsite {
     #[inline(always)]
     pub(crate) fn maybe_on(&self) -> bool {
         self.interest.load(Ordering::Relaxed) != OFF
-    }
-
-    /// Whether the filter in force selects it, decided at the first call and again at each [`crate::set_filter`].
-    #[inline]
-    pub fn is_on(&'static self) -> bool {
-        self.interest() == Interest::On
-    }
-
-    /// Its interest, decided at the first call.
-    #[inline]
-    pub(crate) fn interest(&'static self) -> Interest {
-        self.interest_seen().unwrap_or_else(|| filter::see(self))
     }
 
     /// Its interest; `None` before its first mark.
