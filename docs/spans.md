@@ -224,16 +224,29 @@ The queue to the writer holds `ROUND_TRIPS_MAX` trips. The run counts each trip 
 - the marks that continue the trace from it, in any run;
 - the marks of its process that name it as their cause (`Marker::caused_by`), unless they record another trace.
 
-A mark that continues the trace from a span none of the runs holds becomes a root of its own, `Joined::Root` with that span's id. A mark nested in a poll of an async span records nothing of the async span, so a reader finds it only when it names the async span as its cause.
+```mermaid
+flowchart LR
+    job["job (home, main thread)"] -- nested --> plan["job.plan"]
+    job -- continued --> unit["node.unit (node process)"]
+    unit -- nested --> chunk1["node.chunk 0"]
+    unit -- nested --> chunk2["node.chunk 1"]
+    job -- caused --> worker["job.worker (home, worker thread)"]
+```
 
-The tree is on one clock: the host clock of the run of its first root. `logweaver_query::align::Clocks` puts the other hosts' marks on it. Where the runs hold a map track between the two hosts, that map is used. Elsewhere the route goes through UTC. Each node keeps the error bound of its start and end. Runs of one boot need no map.
+A mark that continues the trace from a span none of the runs holds becomes a root of its own, `Joined::Root` with that span's id. A mark nested in a poll of an async span records nothing of the async span. A reader finds it only when it names the async span as its cause.
+
+The tree is on one clock: the host clock of the run of its first root. `logweaver_query::align::Clocks` puts the other hosts' marks on it. Where the runs hold a map track between the two hosts, that map is used. Elsewhere the route goes through UTC.
+
+Each node keeps the error bound of its start and end. Runs of one boot need no map.
 
 Each node has two times:
 
 - `total`: its end less its start, on its own clock;
 - `self_time`: the time between its start and end when none of its children ran, on the trace's clock.
 
-`Trace::critical_path` walks a node's subtree back from its end. Of the children that end before where it stands, the one that ends last is on the path, clipped to where the walk stands; the walk enters it, then goes on from its start. A child that starts before its parent is clipped to the parent's start. Stretches that no child covers are the node's own. The answer is a list of steps in order of time, which together cover the node from start to end.
+`Trace::critical_path` walks a node's subtree back from its end. Of the children that end before where it stands, the one that ends last is on the path, clipped to where the walk stands. The walk enters it, then goes on from its start.
+
+A child that starts before its parent is clipped to the parent's start. Stretches that no child covers are the node's own. The answer is a list of steps in order of time, which together cover the node from start to end.
 
 `Trace::sums` groups the nodes by callsite and the values of the fields it is given, with counts, total and self time. A node without a field takes the value of the nearest node above it that has one. Work split into chunks on another machine therefore groups under the pass and the machine that its unit of work names:
 
