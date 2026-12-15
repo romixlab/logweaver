@@ -6,7 +6,7 @@ use std::ops::{Deref, DerefMut};
 use exact_units::{Fixed, Nanos, Seq, prefix, units};
 
 use crate::args::ArgBuf;
-use crate::callsite::{ArgKind, Callsite, CallsiteId, Interest};
+use crate::callsite::{ArgKind, Callsite, CallsiteId, FIELDS_MAX, Interest, MarkKind};
 use crate::clock::now;
 use crate::drain::count_unregistered;
 use crate::fit::FieldValue;
@@ -274,7 +274,7 @@ impl Marker {
             "span {} declares no field `{name}`: declare it as `{name} = _`",
             def.name()
         );
-        let (kind, number) = declared.map_or((ArgKind::Any, crate::FIELDS_MAX), |(f, number)| (f.kind, number));
+        let (kind, number) = declared.map_or((ArgKind::Any, FIELDS_MAX), |(f, number)| (f.kind, number));
         value.set(self, number);
         debug_assert!(
             self.last_fits(number, kind),
@@ -352,10 +352,7 @@ pub struct Span {
 /// When `callsite` is an instant's callsite, in debug builds.
 #[inline]
 pub fn span(callsite: &'static Callsite) -> Span {
-    debug_assert!(
-        callsite.kind() == crate::MarkKind::Span,
-        "span() takes a span's callsite"
-    );
+    debug_assert!(callsite.kind() == MarkKind::Span, "span() takes a span's callsite");
     if enabled(callsite) {
         open_span(callsite)
     } else {
@@ -386,10 +383,7 @@ pub fn span(callsite: &'static Callsite) -> Span {
 /// When `callsite` is an instant's callsite, in debug builds.
 #[inline]
 pub fn span_with(callsite: &'static Callsite, set: impl FnOnce(&mut Marker)) -> Span {
-    debug_assert!(
-        callsite.kind() == crate::MarkKind::Span,
-        "span_with() takes a span's callsite"
-    );
+    debug_assert!(callsite.kind() == MarkKind::Span, "span_with() takes a span's callsite");
     if enabled(callsite) {
         open_span_with(callsite, set)
     } else {
@@ -522,7 +516,7 @@ pub struct InstantMark {
 #[inline]
 pub fn instant(callsite: &'static Callsite) -> InstantMark {
     debug_assert!(
-        callsite.kind() == crate::MarkKind::Instant,
+        callsite.kind() == MarkKind::Instant,
         "instant() takes an instant's callsite"
     );
     if enabled(callsite) {

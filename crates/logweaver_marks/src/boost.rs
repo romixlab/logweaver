@@ -12,8 +12,8 @@ use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use exact_units::{Bytes, Millis, Nanos, Rounding, Seq, units};
+use logweaver_core::Level;
 
-use crate::Level;
 use crate::callsite::{Callsite, MarkKind};
 use crate::clock::now;
 use crate::filter::{self, Filter, FilterOrigin};

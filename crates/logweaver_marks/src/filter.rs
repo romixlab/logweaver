@@ -9,9 +9,8 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use exact_units::{Bytes, Nanos, Seq, units};
 use logweaver_core::Level;
 
-use crate::CALLSITES_MAX;
 use crate::boost::Boosts;
-use crate::callsite::{Callsite, Interest};
+use crate::callsite::{CALLSITES_MAX, Callsite, Interest};
 use crate::clock::now;
 use crate::thread::lock;
 

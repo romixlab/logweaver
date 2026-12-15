@@ -2,11 +2,14 @@
 
 use exact_units::Nanos;
 
-use crate::OPEN_SPANS_MAX;
 use crate::args::{Args, Listed};
 use crate::callsite::CallsiteId;
 use crate::mark::{MarkId, Marker};
 use crate::thread::{self, lock};
+
+/// Async spans listed as open per thread that opened them ([`open_spans`]); one past it is recorded at its end all
+/// the same, and counted ([`crate::Counts::unlisted`]).
+pub const OPEN_SPANS_MAX: u16 = 1024;
 
 /// An async span that has not ended: what it was opened with.
 #[derive(Clone, Debug)]

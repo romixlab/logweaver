@@ -1,7 +1,7 @@
 //! The logging macros: `error!` to `trace!`, `span!` and `event!`, wrappers that hand this crate's path to
 //! `logweaver_macros`. The crate docs describe their fields and messages.
 
-use crate::FIELDS_MAX;
+use crate::callsite::FIELDS_MAX;
 
 const _: () = assert!(FIELDS_MAX == 32, "logweaver_macros refuses a call past 32 fields");
 

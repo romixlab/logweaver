@@ -18,6 +18,9 @@ use crate::mark::suppress;
 use crate::record::Records;
 use crate::thread::{self, ThreadBuf, ThreadInfo, lock};
 
+/// How often to drain: [`crate::THREAD_BUFFER_DEFAULT`] holds a thread's marks of this long at 600 000 spans a second.
+pub const DRAIN_EVERY: Millis<u64> = Millis::new(10);
+
 static DROPPED: AtomicU64 = AtomicU64::new(0);
 static ARGS_LOST: AtomicU64 = AtomicU64::new(0);
 static UNREGISTERED: AtomicU64 = AtomicU64::new(0);

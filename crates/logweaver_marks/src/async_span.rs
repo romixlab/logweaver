@@ -7,13 +7,12 @@ use std::task::{Context, Poll};
 
 use pin_project_lite::pin_project;
 
-use crate::MarkId;
 use crate::callsite::{Callsite, MarkKind};
 use crate::clock::now;
 use crate::drain::{count_dropped, count_unlisted};
 use crate::fit::FieldValue;
 use crate::mark::{EndSpan, Sealed};
-use crate::mark::{Marker, Nest, Open, enabled};
+use crate::mark::{MarkId, Marker, Nest, Open, enabled};
 use crate::open::{Held, OpenSpan};
 use crate::record::{AsyncEnd, EndedAsync};
 use crate::thread::{self, ThreadBuf, lock};

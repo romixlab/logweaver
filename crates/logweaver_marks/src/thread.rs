@@ -9,11 +9,14 @@ use exact_units::{Bytes, Count, Seq, units};
 
 use exact_units::Nanos;
 
-use crate::THREAD_BUFFER_DEFAULT;
 use crate::boost::{BOOSTS_MAX, SLOT_BOOST};
 use crate::budget::Credits;
 use crate::drain::count_dropped;
 use crate::open::Table;
+
+/// Bytes a thread's buffer holds between two drains unless [`set_thread_buffer`] says otherwise: about 6 000 spans
+/// with a few numbers each.
+pub const THREAD_BUFFER_DEFAULT: Bytes<u32> = Bytes::new(256 << 10);
 
 /// A thread's number among the marking threads of this process, from 1 in the order they first marked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

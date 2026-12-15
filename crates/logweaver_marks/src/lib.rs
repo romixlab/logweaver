@@ -187,9 +187,7 @@ mod record;
 mod text;
 mod thread;
 
-use exact_units::{Bytes, Millis};
-
-pub use args::{Arg, Value};
+pub use args::{ARGS_MAX, ARGS_WIDE_MAX, Arg, Value};
 pub use async_span::{AsyncSpan, async_span, async_span_with};
 pub use boost::{
     ActiveBoost, BOOST_CHANGES_MAX, BOOST_LASTING_MAX, BOOSTS_MAX, Boost, BoostChange, BoostError, BoostId, boost,
@@ -198,9 +196,9 @@ pub use boost::{
 pub use budget::{
     BUDGET_INTERVAL, OTHER_TARGETS, OverBudget, TARGET_BUDGET_DEFAULT, TARGETS_MAX, set_target_budget, target_budget,
 };
-pub use callsite::{ArgKind, Callsite, CallsiteId, Field, MarkKind, callsite};
+pub use callsite::{ArgKind, CALLSITES_MAX, Callsite, CallsiteId, FIELDS_MAX, Field, MarkKind, callsite};
 pub use clock::{epoch, now};
-pub use drain::{Counts, Drain, Draining, Sink, counts};
+pub use drain::{Counts, DRAIN_EVERY, Drain, Draining, Sink, counts};
 pub use filter::{
     DIRECTIVES_MAX, FILTER_CHANGES_MAX, FILTER_ENV, FILTER_TEXT_MAX, Filter, FilterChange, FilterError, FilterOrigin,
     HOOKS_MAX, filter, max_level, max_level_boosted, on_replace, selects, set_filter, set_filter_from,
@@ -212,51 +210,11 @@ pub use mark::{
     EndSpan, InstantMark, MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Marker, Span, Suppressed, instant, span,
     span_with, suppress,
 };
-pub use open::{OpenSpan, open_spans};
+pub use open::{OPEN_SPANS_MAX, OpenSpan, open_spans};
 pub use record::{Args, AsyncEnd, Mark, Records};
 pub use text::{TEXT_MAX, Text};
-pub use thread::{ThreadId, ThreadInfo, set_thread_buffer, thread_buffer};
+pub use thread::{THREAD_BUFFER_DEFAULT, ThreadId, ThreadInfo, set_thread_buffer, thread_buffer};
 
 /// The proc macros the logging macros expand through; not an API of its own.
 #[doc(hidden)]
 pub use logweaver_macros as __macros;
-
-/// Bytes a thread's buffer holds between two drains unless [`set_thread_buffer`] says otherwise: about 6 000 spans
-/// with a few numbers each.
-pub const THREAD_BUFFER_DEFAULT: Bytes<u32> = Bytes::new(256 << 10);
-
-/// Bytes of arguments one mark carries, a warn or error mark's aside; text or bytes past it are cut to fit, another
-/// argument past it is lost, and either is counted ([`Counts::args_lost`]).
-pub const ARGS_MAX: Bytes<u8> = Bytes::new(128);
-
-/// Bytes of arguments a warn or error mark carries, other than an async span.
-///
-/// Past [`ARGS_MAX`], they move to a heap buffer, on that cold path only. It is the most a record's 1-byte length of
-/// its arguments holds.
-pub const ARGS_WIDE_MAX: Bytes<u8> = Bytes::new(255);
-
-/// Fields a callsite declares at most; an argument of a field past it is lost and counted.
-///
-/// It is [`logweaver_core::FIELDS_MAX`], as many as an argument's tag can name.
-#[expect(
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "the assert proves the value fits a u8, and `u8::try_from` is not const"
-)]
-pub const FIELDS_MAX: u8 = {
-    assert!(
-        logweaver_core::FIELDS_MAX <= u8::MAX as usize,
-        "a field index fits a u8"
-    );
-    logweaver_core::FIELDS_MAX as u8
-};
-
-/// Callsites registered at most; marks of a callsite past it are lost and counted ([`Counts::unregistered`]).
-pub const CALLSITES_MAX: usize = 1 << 16;
-
-/// Async spans listed as open per thread that opened them ([`open_spans`]); one past it is recorded at its end all
-/// the same, and counted ([`Counts::unlisted`]).
-pub const OPEN_SPANS_MAX: u16 = 1024;
-
-/// How often to drain: [`THREAD_BUFFER_DEFAULT`] holds a thread's marks of this long at 600 000 spans a second.
-pub const DRAIN_EVERY: Millis<u64> = Millis::new(10);

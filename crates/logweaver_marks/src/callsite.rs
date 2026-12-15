@@ -7,7 +7,26 @@ use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use logweaver_core::Level;
 
 use crate::budget::Targets;
-use crate::{CALLSITES_MAX, FIELDS_MAX, filter, thread::lock};
+use crate::{filter, thread::lock};
+
+/// Fields a callsite declares at most; an argument of a field past it is lost and counted.
+///
+/// It is [`logweaver_core::FIELDS_MAX`], as many as an argument's tag can name.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "the assert proves the value fits a u8, and `u8::try_from` is not const"
+)]
+pub const FIELDS_MAX: u8 = {
+    assert!(
+        logweaver_core::FIELDS_MAX <= u8::MAX as usize,
+        "a field index fits a u8"
+    );
+    logweaver_core::FIELDS_MAX as u8
+};
+
+/// Callsites registered at most; marks of a callsite past it are lost and counted ([`crate::Counts::unregistered`]).
+pub const CALLSITES_MAX: usize = 1 << 16;
 
 /// Whether a callsite's marks have a duration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

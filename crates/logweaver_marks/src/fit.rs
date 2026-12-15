@@ -1,6 +1,6 @@
 //! Values of the macros' fields: which Rust types fit which kind of field, and how each is written.
 
-use crate::Marker;
+use crate::mark::Marker;
 
 /// The kinds of field a macro declares, as types: `name: u64 = value` takes a value that fits [`kind::U64`].
 ///

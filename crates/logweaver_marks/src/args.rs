@@ -4,15 +4,26 @@
 //! value: 8 bytes little-endian for a number, 1 for a bool, a 1-byte length and the bytes for text and bytes. A record
 //! of `logweaver_core` saves them as they are, and its `Args` reads them back here too.
 
+use exact_units::Bytes;
 use logweaver_core::ValueKind;
 
 use std::borrow::Cow;
 use std::sync::Mutex;
 
+use crate::drain::count_args_lost;
 use crate::thread::lock;
-use crate::{ARGS_MAX, ARGS_WIDE_MAX, drain::count_args_lost};
 
 pub use logweaver_core::{Arg, Value};
+
+/// Bytes of arguments one mark carries, a warn or error mark's aside; text or bytes past it are cut to fit, another
+/// argument past it is lost, and either is counted ([`crate::Counts::args_lost`]).
+pub const ARGS_MAX: Bytes<u8> = Bytes::new(128);
+
+/// Bytes of arguments a warn or error mark carries, other than an async span.
+///
+/// Past [`ARGS_MAX`], they move to a heap buffer, on that cold path only. It is the most a record's 1-byte length of
+/// its arguments holds.
+pub const ARGS_WIDE_MAX: Bytes<u8> = Bytes::new(255);
 
 /// Bytes of arguments a guard holds in place.
 #[expect(
@@ -419,7 +430,7 @@ fn write(buf: &mut [u8], len: &mut u8, field: u8, kind: ValueKind, value_len: Op
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FIELDS_MAX;
+    use crate::callsite::FIELDS_MAX;
 
     /// The encoded arguments of `buf`.
     fn bytes(buf: &ArgBuf) -> Vec<u8> {
