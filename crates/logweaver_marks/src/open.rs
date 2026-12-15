@@ -4,7 +4,8 @@ use exact_units::Nanos;
 
 use crate::args::{Args, Listed};
 use crate::callsite::CallsiteId;
-use crate::mark::{MarkId, Marker};
+use crate::id::MarkId;
+use crate::mark::Marker;
 use crate::sync::lock;
 use crate::thread;
 
@@ -120,7 +121,7 @@ mod tests {
 
     use super::*;
     use crate::args::ArgBuf;
-    use crate::thread::ThreadId;
+    use crate::id::ThreadId;
 
     fn span(seq: u64) -> OpenSpan {
         OpenSpan {

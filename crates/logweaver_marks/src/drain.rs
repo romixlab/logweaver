@@ -273,8 +273,9 @@ mod tests {
 
     use super::take;
     use crate::budget::Credits;
+    use crate::id::ThreadId;
     use crate::sync::lock;
-    use crate::thread::{Buffer, ThreadBuf, ThreadId, drop_full};
+    use crate::thread::{Buffer, ThreadBuf, drop_full};
 
     /// Bytes the buffers of these tests hold.
     const HELD: usize = 8;

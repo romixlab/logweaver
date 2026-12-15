@@ -9,8 +9,7 @@ use exact_units::{Nanos, Seq, units};
 
 pub use crate::args::Args;
 use crate::callsite::CallsiteId;
-use crate::mark::MarkId;
-use crate::thread::ThreadId;
+use crate::id::{MarkId, ThreadId};
 
 /// Bytes of a record's header.
 pub(crate) const HEADER_LEN: usize = 32;

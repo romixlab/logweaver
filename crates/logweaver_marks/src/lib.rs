@@ -181,6 +181,7 @@ pub mod fakes;
 mod filter;
 mod fit;
 mod gauge;
+mod id;
 mod macros;
 mod mark;
 mod open;
@@ -208,15 +209,13 @@ pub use filter::{
 };
 pub use fit::{FieldValue, kind};
 pub use gauge::{Gauge, Pulled, pull};
+pub use id::{MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, ThreadId};
 pub use logweaver_core::Level;
-pub use mark::{
-    EndSpan, InstantMark, MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Marker, Span, Suppressed, instant, span,
-    span_with, suppress,
-};
+pub use mark::{EndSpan, InstantMark, Marker, Span, Suppressed, instant, span, span_with, suppress};
 pub use open::{OPEN_SPANS_MAX, OpenSpan, open_spans};
 pub use record::{Args, AsyncEnd, Mark, Records};
 pub use text::{TEXT_MAX, Text};
-pub use thread::{THREAD_BUFFER_DEFAULT, ThreadId, ThreadInfo, set_thread_buffer, thread_buffer};
+pub use thread::{THREAD_BUFFER_DEFAULT, ThreadInfo, set_thread_buffer, thread_buffer};
 
 /// The proc macros the logging macros expand through; not an API of its own.
 #[doc(hidden)]

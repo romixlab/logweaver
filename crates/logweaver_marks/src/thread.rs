@@ -1,7 +1,6 @@
 //! Buffers per thread: each marking thread appends to its own, a drain swaps it for a spare.
 
 use std::cell::Cell;
-use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -12,28 +11,13 @@ use exact_units::Nanos;
 use crate::boost::{BOOSTS_MAX, SLOT_BOOST};
 use crate::budget::Credits;
 use crate::counts::count_dropped;
+use crate::id::ThreadId;
 use crate::open::Table;
 use crate::sync::lock;
 
 /// Bytes a thread's buffer holds between two drains unless [`set_thread_buffer`] says otherwise: about 6 000 spans
 /// with a few numbers each.
 pub const THREAD_BUFFER_DEFAULT: Bytes<u32> = Bytes::new(256 << 10);
-
-/// A thread's number among the marking threads of this process, from 1 in the order they first marked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ThreadId(NonZeroU32);
-
-impl ThreadId {
-    /// Its number.
-    pub const fn get(self) -> u32 {
-        self.0.get()
-    }
-
-    /// The id numbered `id`; `None` for 0.
-    pub(crate) fn new(id: u32) -> Option<Self> {
-        NonZeroU32::new(id).map(Self)
-    }
-}
 
 /// A marking thread as a drain hands it on, with what it lost since the last drain.
 #[derive(Clone, Copy, Debug)]
