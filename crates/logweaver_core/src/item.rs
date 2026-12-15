@@ -83,6 +83,13 @@ pub enum Loss<'i> {
         /// Bytes the records dropped would have taken in the capture's buffers.
         bytes: Bytes<u64>,
     },
+    /// Lines the echo did not write since it started: its queue was full, or its output refused them; written when
+    /// it changed.
+    #[since = "w1.4"]
+    Echo {
+        /// Lines not written.
+        lines: Count<units::Line, u64>,
+    },
 }
 
 /// A replace of the filter, as an instant of the run's filter track at the time it was put in force.

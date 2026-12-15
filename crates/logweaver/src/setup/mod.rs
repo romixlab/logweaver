@@ -23,7 +23,7 @@ use ww_tape::CutPolicy;
 
 use crate::files::{Cut, CutRule, Keep, KeepRule, NowSource};
 use crate::sample::Probe;
-use crate::{Cutting, Settings, Writer};
+use crate::{Cutting, Echo, Settings, Writer};
 
 pub use error::{FinishError, StartError};
 pub use instance::{INSTANCE_ID_BYTES_MAX, INSTANCES_MAX_DEFAULT};
@@ -117,6 +117,7 @@ enum FilterFrom {
 /// | writer | [`Settings::default`], no probe sampled |
 /// | cut | [`Cut::default`]: at the machine's midnight and at 64 MiB |
 /// | keep | [`Keep::default`]: every piece |
+/// | echo | none: [`Self::echo`] writes records as text lines to stdout |
 /// | instances | none named, [`INSTANCES_MAX_DEFAULT`] projects tried |
 /// | project | piece files, actor 0, the machine's host name, wall times as read |
 /// | run | [`RunOptions::live`] with no cut of its own, and [`crate::run_options`] on top |
@@ -132,6 +133,7 @@ pub struct Setup {
     project: ProjectOptions,
     run: RunOptions,
     probe: Option<Box<dyn Probe>>,
+    echo: Option<Echo>,
 }
 
 impl std::fmt::Debug for Setup {
@@ -145,6 +147,7 @@ impl std::fmt::Debug for Setup {
             .field("instance", &self.instance)
             .field("instances_max", &self.instances_max)
             .field("sampled", &self.probe.is_some())
+            .field("echo", &self.echo)
             .finish_non_exhaustive()
     }
 }
@@ -177,6 +180,7 @@ impl Setup {
             project,
             run,
             probe: None,
+            echo: None,
         }
     }
 
@@ -272,6 +276,12 @@ impl Setup {
         self
     }
 
+    /// Echoes the records `echo` selects as text lines into its output, stdout for a journal ([`Echo::stdout`]).
+    pub fn echo(mut self, echo: Echo) -> Self {
+        self.echo = Some(echo);
+        self
+    }
+
     /// Opens the application's project, or creates it, begins a run in it, puts the filter in force and starts the
     /// drain thread; the writer trims the oldest pieces the keep rule lets go.
     ///
@@ -320,6 +330,9 @@ impl Setup {
         let mut writer = Writer::new(run, self.settings)?.cutting(self.cutting)?;
         if let Some(probe) = self.probe {
             writer = writer.sample(probe)?;
+        }
+        if let Some(echo) = self.echo {
+            writer = writer.echo(echo)?;
         }
         let trimmer = writer.trimmer();
         let before = logweaver_marks::filter();

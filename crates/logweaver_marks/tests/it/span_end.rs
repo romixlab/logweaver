@@ -132,7 +132,11 @@ fn an_unknown_name_is_counted_as_a_lost_argument_in_a_release_build() {
     let before = counts().args_lost;
     let chunk = span!("chunk", frames: u64 = _);
     end_span!(chunk, frame: u64 = 3);
-    assert_eq!(counts().args_lost.get(), before.get().saturating_add(1), "one argument lost");
+    assert_eq!(
+        counts().args_lost.get(),
+        before.get().saturating_add(1),
+        "one argument lost"
+    );
     let sink = drained();
     assert!(one(&sink, "chunk").args_lost, "and the mark says so");
 }

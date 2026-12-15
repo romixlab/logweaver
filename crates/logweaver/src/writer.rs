@@ -15,6 +15,7 @@ use ww_tape::TrackRepeat;
 use crate::async_spans::{AsyncSpans, Into};
 use crate::clock::{self, Epoch, Wall};
 use crate::cutting::{Cuts, Cutting, Trimmer};
+use crate::echo::{Echo, Echoing};
 use crate::sample::{Probe, Sampler};
 use crate::{WriteError, tracks};
 
@@ -129,6 +130,8 @@ pub struct Writer {
     sealed: Nanos<u64>,
     sampler: Option<Sampler>,
     cuts: Option<Cuts>,
+    echo: Option<Echoing>,
+    echo_lost_written: u64,
     failure: Option<WriteError>,
 }
 
@@ -140,6 +143,7 @@ impl std::fmt::Debug for Writer {
             .field("threads", &self.threads.len())
             .field("lanes", &self.lanes)
             .field("lost", &self.lost)
+            .field("echo", &self.echo)
             .field("failure", &self.failure)
             .finish_non_exhaustive()
     }
@@ -230,6 +234,8 @@ impl Writer {
             sealed: logweaver_marks::now(),
             sampler: None,
             cuts: None,
+            echo: None,
+            echo_lost_written: 0,
             failure: None,
         })
     }
@@ -260,6 +266,22 @@ impl Writer {
     pub fn sample(mut self, probe: impl Probe + 'static) -> Result<Self, WriteError> {
         self.sampler = Some(Sampler::new(Box::new(probe), self.settings.sample_every)?);
         Ok(self)
+    }
+
+    /// Echoes the records `echo` selects as text lines into its output, from the next drain on, and counts the lines
+    /// lost into the run's [`tracks::LOSSES`] ([`Loss::Echo`]).
+    ///
+    /// # Errors
+    ///
+    /// When the echo's thread cannot be started.
+    pub fn echo(mut self, echo: Echo) -> Result<Self, WriteError> {
+        self.echo = Some(Echoing::start(echo).map_err(WriteError::Echo)?);
+        Ok(self)
+    }
+
+    /// Lines the echo lost since it started: past its queue, refused by its output, or still queued at the end.
+    pub fn echo_lost(&self) -> Count<units::Line, u64> {
+        self.echo.as_ref().map_or(Count::new(0), Echoing::lost)
     }
 
     /// The run written into.
@@ -357,6 +379,9 @@ impl Writer {
         };
         self.async_spans
             .write_open(&mut into, &mut self.own.open_spans, &open)?;
+        if let Some(echo) = &mut self.echo {
+            echo.end();
+        }
         self.write_losses()?;
         self.seal_tracks()?;
         Ok(self.run)
@@ -409,6 +434,11 @@ impl Writer {
                 records: Count::new(lost),
             })?;
             self.lost_written = lost;
+        }
+        let echo_lost = self.echo_lost();
+        if echo_lost.get() != self.echo_lost_written {
+            self.push_loss(Loss::Echo { lines: echo_lost })?;
+            self.echo_lost_written = echo_lost.get();
         }
         Ok(())
     }
@@ -714,6 +744,9 @@ fn arg_kind(kind: logweaver_marks::ArgKind) -> logweaver_core::ArgKind {
 
 impl Sink for Writer {
     fn callsite(&mut self, id: CallsiteId, callsite: &'static Callsite) {
+        if let Some(echo) = &mut self.echo {
+            echo.callsite(id, callsite);
+        }
         if let Err(e) = self.write_callsite(id, callsite) {
             self.fail(e, 0);
         }
@@ -732,6 +765,9 @@ impl Sink for Writer {
             if let Err(e) = loss {
                 self.fail(e, 0);
             }
+        }
+        if let Some(echo) = &mut self.echo {
+            echo.records(records.clone());
         }
         self.write_records(&thread, &mut records);
         if records.broken() {

@@ -11,6 +11,8 @@
 //!
 //! [`evolution`] checks the saved types of a crate against its API snapshots.
 //!
+//! [`out`] is an output for an echo: it keeps what it is given, holds each write until the test opens it, or refuses.
+//!
 //! [`library`] logs through the `log` facade from a crate of its own, as an application's dependencies do.
 
 pub mod alloc;
@@ -18,4 +20,5 @@ pub mod evolution;
 pub mod file;
 pub mod keyed;
 pub mod library;
+pub mod out;
 pub mod run;

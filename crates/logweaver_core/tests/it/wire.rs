@@ -219,6 +219,7 @@ fn losses_round_trip() {
             dropped: Count::new(40_000),
             bytes: Bytes::new(1_280_000),
         },
+        Loss::Echo { lines: Count::new(9) },
     ];
     for loss in losses {
         let mut buf = [0_u8; 64];

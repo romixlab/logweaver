@@ -69,6 +69,29 @@ The filter comes from the `LOGWEAVER_LOG` environment variable, such as `LOGWEAV
 
 The `finish` method drains a last time, closes the run, and returns the first error the run met. Dropping the guard does the same, and `logweaver::take_drop_failure` returns what went wrong then. For the defaults alone, `logweaver::start!("logs/app")?` is the whole call.
 
+### Echo records to stdout for journald
+
+A service under systemd keeps its records in the run, and `journalctl` still reads its log. The setup's echo writes the records at a level and above to stdout, one text line each:
+
+```rust
+use logweaver::Echo;
+use logweaver_marks::{Filter, Level, warn};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let logging = logweaver::setup!("logs/app")
+        .default_filter(Filter::up_to(Level::Debug))
+        .echo(Echo::stdout(Level::Info).priority(true))
+        .start()?;
+    warn!("unit {unit} overdue", unit: u64 = 7, doing = "pass 2");
+    logging.finish()?;
+    Ok(())
+}
+```
+
+The line reads `<4>WARN app::units: unit 7 overdue doing="pass 2"`. The `<4>` prefix is the syslog priority, which journald reads and strips, so `journalctl -p warning` selects by level; drop `priority(true)` for a terminal. The echo sees only what the filter records, and its own level narrows that. Spans are left out unless `spans(true)` asks for them.
+
+The drain thread formats the lines into a queue of 64 KiB, and a thread of the echo's own writes them to stdout. A slow stdout never holds up a logging thread or the drain. When the queue is full, the line is lost and counted in the run's loss track, as an `Echo` loss. At the end, the guard waits up to one second for stdout to take the queued lines; `queue_max` and `end_wait` change both limits. `Echo::to` writes into any other output.
+
 [Record work with spans](docs/spans.md) explains spans on one thread and async spans, which cross `.await` and threads and end with an outcome.
 
 [Cut and keep logs by day](docs/logs-per-day.md) explains the pieces and the cut and keep policies. It also covers two processes of one application starting together.

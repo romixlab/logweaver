@@ -259,6 +259,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `Marker::field` and `EndSpan` in `crates/logweaver_marks/src/mark.rs`; `crates/logweaver_macros/src/input.rs`, `expand.rs`; `docs/spans.md`.
 - Tested: `tests/it/span_end.rs` of `logweaver_marks` and `logweaver` (read back from a run); refused calls in `crates/logweaver_compile_fail/tests/cases`. BENCH-1 on alma-1b, load 7 on 14 cores: `span!` ended with a field, net, 81 ns on 1 thread and 95 ns on 4.
 
+### ✅ CAP-28 echo-to-stdout
+- `Setup::echo` writes the records at a level and above as text lines to stdout, for journald. A line holds the level, target, message with its fields, then the other fields. A syslog priority prefix and spans are options.
+- Bounded: the drain thread queues lines into `Echo::queue_max` bytes and a thread of the echo's own writes them. A line past the queue, refused by the output or still queued at the end is lost. The run counts it as `Loss::Echo` (wire w1.4).
+- Where: `crates/logweaver/src/echo.rs`; `Writer::echo`; `Loss::Echo` in `crates/logweaver_core/src/item.rs`; the README section on journald.
+- Tested: `crates/logweaver/tests/it/echo.rs` with the held, refusing and open outputs of `logweaver_testkit::out`.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring

@@ -43,6 +43,8 @@ pub enum WriteError {
     NoPiece,
     /// The size of the piece being written could not be read from its file.
     PieceSize(std::io::Error),
+    /// The echo's thread could not be started ([`crate::Echo`]).
+    Echo(std::io::Error),
 }
 
 impl fmt::Display for WriteError {
@@ -60,6 +62,7 @@ impl fmt::Display for WriteError {
             Self::Broken => f.write_str("a thread's records did not read back"),
             Self::NoPiece => f.write_str("the project lists no piece being written"),
             Self::PieceSize(_) => f.write_str("the size of the piece being written could not be read"),
+            Self::Echo(_) => f.write_str("the echo's thread could not be started"),
         }
     }
 }
@@ -71,7 +74,7 @@ impl std::error::Error for WriteError {
             Self::Clock(e) => Some(e),
             Self::Map(e) => Some(e),
             Self::Encode(e) => Some(e),
-            Self::PieceSize(e) => Some(e),
+            Self::PieceSize(e) | Self::Echo(e) => Some(e),
             Self::Time { .. }
             | Self::WallTime
             | Self::TooDeep { .. }

@@ -16,6 +16,8 @@ mod crash;
 #[cfg(test)]
 mod cut;
 #[cfg(test)]
+mod echo;
+#[cfg(test)]
 mod example;
 #[cfg(test)]
 mod files;

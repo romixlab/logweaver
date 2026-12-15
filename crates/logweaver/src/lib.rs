@@ -32,6 +32,7 @@
 mod async_spans;
 mod clock;
 mod cutting;
+mod echo;
 mod error;
 pub mod files;
 pub mod sample;
@@ -41,6 +42,7 @@ mod writer;
 
 pub use clock::{HOST_CLOCK, MARKS_CLOCK, UTC_CLOCK};
 pub use cutting::{Cutting, TrimError, Trimmer};
+pub use echo::{ECHO_END_WAIT_DEFAULT, ECHO_QUEUE_MAX_DEFAULT, Echo};
 pub use error::WriteError;
 pub use setup::{
     DRAIN_EVERY_DEFAULT, FinishError, INSTANCE_ID_BYTES_MAX, INSTANCES_MAX_DEFAULT, Logging, Producer, Setup,
