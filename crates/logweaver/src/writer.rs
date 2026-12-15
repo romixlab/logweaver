@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use eventfull_store::{EventsWriter, RunFile, RunOptions};
 use eventfull_time::MapSegment;
 use exact_units::{Bytes, Count, Millis, Nanos, Seq, units};
-use logweaver_core::{BoostEnd, CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem};
+use logweaver_core::{BoostEnd, CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem, SpanId, SpanTrace};
 use logweaver_marks::{
     Args, BoostChange, Callsite, CallsiteId, FilterChange, Mark, MarkId, OverBudget, Records, Sink, ThreadInfo,
 };
@@ -92,6 +92,8 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 /// - the track [`tracks::FILTERS`] on the marks' clock: a `FilterChange` at each replace of the filter, the first the
 ///   filter in force when the writer's first drain ran; the same `FilterChange` put on the state track
 ///   [`tracks::FILTER_IN_FORCE`];
+/// - the state track [`tracks::SPAN_IDS`] on the marks' clock: the `SpanIds` of the process, put once. The lanes
+///   carry the relations [`tracks::TRACE_SPAN`] and [`tracks::TRACE_PARENT`]: each mark's span id and its remote parent's;
 /// - the track [`tracks::BOOSTS`] on the marks' clock: a `BoostChange` at each start and end of a level boost
 ///   ([`logweaver_marks::boost`]), the first the boosts in force when the writer's first drain ran; each start put on
 ///   the keyed state track [`tracks::BOOSTS_IN_FORCE`] under [`tracks::boost_key`], deleted at its end.
@@ -158,6 +160,7 @@ struct Own {
     boosts: EventsWriter,
     boosts_in_force: EventsWriter,
     open_spans: EventsWriter,
+    span_ids: EventsWriter,
     wall: EventsWriter,
 }
 
@@ -178,6 +181,7 @@ impl Own {
             boosts: add(tracks::BOOSTS, TrackRepeat::Stream, "BoostChange")?,
             boosts_in_force: add(tracks::BOOSTS_IN_FORCE, TrackRepeat::KEYED, "BoostChange")?,
             open_spans: add(tracks::OPEN_SPANS, TrackRepeat::KEYED, "OpenSpanItem")?,
+            span_ids: span_ids(add(tracks::SPAN_IDS, TrackRepeat::STATE, "SpanIds")?)?,
             wall,
         })
     }
@@ -192,6 +196,7 @@ impl Own {
             &mut self.boosts,
             &mut self.boosts_in_force,
             &mut self.open_spans,
+            &mut self.span_ids,
             &mut self.wall,
         ] {
             track.seal()?;
@@ -657,17 +662,22 @@ fn write_mark(
     let Some(lane) = lane else {
         return Err(WriteError::Broken);
     };
-    let payload = mark_item((mark.callsite, mark.id, mark.cause), mark.args_lost, &mark.args)?;
+    let payload = mark_item(
+        (mark.callsite, mark.id, mark.cause),
+        (mark.args_lost, &mark.args),
+        mark.trace,
+    )?;
     let bytes = payload.to_ww_bytes(&mut item[..])?;
-    lane.push(epoch.tick(mark.start)?, epoch.tick(mark.end)?, 0, bytes)?;
+    let ids = span_relations(mark.id, mark.trace);
+    lane.push_related(epoch.tick(mark.start)?, epoch.tick(mark.end)?, 0, bytes, &ids)?;
     Ok(())
 }
 
-/// A mark of `callsite` numbered `id` and caused by `cause`, as the run saves it.
+/// A mark of `callsite` numbered `id`, caused by `cause` and naming `trace`, as the run saves it.
 pub(crate) fn mark_item<'a>(
     (callsite, id, cause): (CallsiteId, MarkId, Option<MarkId>),
-    args_lost: bool,
-    args: &Args<'a>,
+    (args_lost, args): (bool, &Args<'a>),
+    trace: Option<SpanTrace>,
 ) -> Result<MarkItem<'a>, WriteError> {
     Ok(MarkItem {
         callsite: core_callsite(callsite)?,
@@ -675,8 +685,24 @@ pub(crate) fn mark_item<'a>(
         cause: cause.map(core_mark).transpose()?,
         args_lost,
         args: RefVec::new_bytes(args.encoded()),
-        trace: None,
+        trace,
     })
+}
+
+/// The values of a lane's relations [`tracks::TRACE_SPAN`] and [`tracks::TRACE_PARENT`] for mark `id` naming `trace`.
+pub(crate) fn span_relations(id: MarkId, trace: Option<SpanTrace>) -> [u64; 2] {
+    let value = |span: Option<SpanId>| span.map_or(0, |span| u64::from_be_bytes(span.0));
+    [
+        value(logweaver_marks::trace::span_id(id)),
+        value(trace.and_then(|t| t.parent)),
+    ]
+}
+
+/// `track`, the state track [`tracks::SPAN_IDS`], with the key of this process put on it.
+fn span_ids(mut track: EventsWriter) -> Result<EventsWriter, WriteError> {
+    let at = Epoch::marks_now()?;
+    track.push(at, at, 0, &logweaver_marks::trace::span_ids().to_ww_bytes_owned()?)?;
+    Ok(track)
 }
 
 /// `at`, ns of the marks' clock, as a tick of it.

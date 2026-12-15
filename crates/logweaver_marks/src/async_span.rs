@@ -123,6 +123,7 @@ fn open(callsite: &'static Callsite, set: impl FnOnce(&mut Marker)) -> Option<On
             seq: open.seq,
         },
         cause: open.cause,
+        trace,
         args: open.args.listed(),
     });
     let (slot, spare) = {

@@ -35,3 +35,5 @@ mod sample;
 mod setup;
 #[cfg(test)]
 mod span_end;
+#[cfg(test)]
+mod trace;

@@ -11,8 +11,8 @@ use logweaver_marks::{BoostId, CallsiteId, MarkId};
 use shrink_wrap::prelude::UNib32;
 use ww_tape::summary::{SeriesStats, SeriesSummarySpec};
 use ww_tape::{
-    ClockNum, DimensionOwned, Element, ElementDesc, GridDefOwned, ItemsOwned, Segment, TrackDefOwned, TrackKey,
-    TrackKindOwned, TrackNum, TrackRepeat, TypeRefOwned,
+    ClockNum, DimensionOwned, Element, ElementDesc, GridDefOwned, ItemsOwned, RelationDefOwned, RelationIndex,
+    RelationValues, Segment, TrackDefOwned, TrackKey, TrackKindOwned, TrackNum, TrackRepeat, TypeRefOwned,
 };
 
 /// The key space of logweaver's tracks.
@@ -37,6 +37,19 @@ pub const BOOSTS_IN_FORCE: &str = "logweaver.boosts_in_force";
 /// An `OpenSpanItem` each, its key [`open_span_key`], deleted at its end. The keys left in the run of a killed process
 /// name the work it was waiting for.
 pub const OPEN_SPANS: &str = "logweaver.open_spans";
+/// The label of the state track of how the run's spans give their ids: one `SpanIds`, the key of the process.
+pub const SPAN_IDS: &str = "logweaver.span_ids";
+/// The relation of a lane's items to their span ids.
+///
+/// Its value is the W3C span id of each mark as a big-endian `u64`, 0 for a mark that has none. [`SPAN_IDS`] turns
+/// it back into the mark's id.
+pub const TRACE_SPAN: &str = "trace.span";
+/// The relation of a lane's items to their remote parents.
+///
+/// Its value is the span id a span continues a trace from, as [`TRACE_SPAN`] gives one; 0 for a mark that continues
+/// none. A span nested in a traced span has 0: its thread and depth place it. It is not eventfull's `parent`, which
+/// names an item of the run.
+pub const TRACE_PARENT: &str = "trace.parent";
 /// The dimension naming a lane's thread; [`ASYNC`] on a lane of async spans.
 pub const THREAD: &str = "thread";
 /// The thread the lanes of async spans name: they belong to none.
@@ -128,7 +141,7 @@ pub(crate) fn async_lane(at: (u32, u32), depth: u16) -> TrackDefOwned {
 /// `path`.
 fn spans(at: (u32, u32), key: &[Segment<'_>], (name, depth): (&str, u16), path: &str) -> TrackDefOwned {
     let key = ww_tape::track_key(KEY_SPACE, key);
-    track(
+    let mut def = track(
         at,
         (key, format!("{name} {depth}"), TrackRepeat::Stream),
         // in ascending order of name, as the store asks
@@ -140,7 +153,21 @@ fn spans(at: (u32, u32), key: &[Segment<'_>], (name, depth): (&str, u16), path: 
                 flags: false,
             }),
         ),
-    )
+    );
+    // In the order of the values the writer pushes with each item
+    def.relations = [TRACE_SPAN, TRACE_PARENT].map(id_relation).into();
+    def
+}
+
+/// A relation `name` whose values are W3C span ids: kept with the items, neither ordered nor indexed.
+fn id_relation(name: &str) -> RelationDefOwned {
+    RelationDefOwned {
+        name: name.to_owned(),
+        target: None,
+        values: RelationValues::Stored,
+        monotone: false,
+        index: RelationIndex::None,
+    }
 }
 
 /// An instants track `label` of `logweaver_core` type `path`, its items repeating as `repeat` says: a stream of

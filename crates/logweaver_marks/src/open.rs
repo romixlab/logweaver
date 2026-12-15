@@ -25,6 +25,8 @@ pub struct OpenSpan {
     pub id: MarkId,
     /// The mark that caused it, if it was opened with one.
     pub cause: Option<MarkId>,
+    /// The trace it was opened in; one set later comes with its record.
+    pub trace: Option<SpanTrace>,
     pub(crate) args: Listed,
 }
 
@@ -135,6 +137,7 @@ mod tests {
                 seq: Seq::new(seq),
             },
             cause: None,
+            trace: None,
             args: ArgBuf::new(false).listed(),
         }
     }

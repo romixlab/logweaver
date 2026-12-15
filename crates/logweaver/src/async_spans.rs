@@ -10,7 +10,7 @@ use logweaver_marks::{Mark, OpenSpan};
 use shrink_wrap::prelude::*;
 
 use crate::clock::Epoch;
-use crate::writer::{Settings, core_mark, mark_item};
+use crate::writer::{Settings, core_mark, mark_item, span_relations};
 use crate::{WriteError, tracks};
 
 /// A lane of async spans: none of them overlaps another, unless it is the last one allowed.
@@ -59,12 +59,17 @@ impl AsyncSpans {
                 logweaver_marks::AsyncEnd::Ended => AsyncEnd::Ended,
                 logweaver_marks::AsyncEnd::Dropped => AsyncEnd::Dropped,
             },
-            mark: mark_item((mark.callsite, mark.id, mark.cause), mark.args_lost, &mark.args)?,
+            mark: mark_item(
+                (mark.callsite, mark.id, mark.cause),
+                (mark.args_lost, &mark.args),
+                mark.trace,
+            )?,
         };
-        self.push(into, (mark.start, mark.end), &item)
+        let ids = span_relations(mark.id, mark.trace);
+        self.push(into, (mark.start, mark.end), (&item, ids))
     }
 
-    /// Writes `item`, a span over `times`, into the first lane whose last span ended before it started.
+    /// Writes `item`, a span over `times` with the relation values `ids`, into the first lane whose last span ended before it started.
     ///
     /// Spans come in the order they end, so one that took minutes starts long before the newest written. On a lane
     /// free since its start it is still the newest, which keeps each lane in order. A lane is added when none is
@@ -74,7 +79,7 @@ impl AsyncSpans {
         &mut self,
         into: &mut Into<'_>,
         (start, end): (Nanos<u64>, Nanos<u64>),
-        item: &AsyncMarkItem<'_>,
+        (item, ids): (&AsyncMarkItem<'_>, [u64; 2]),
     ) -> Result<(), WriteError> {
         let (start, end) = (into.epoch.tick(start)?, into.epoch.tick(end)?);
         let free = self.lanes.iter().position(|lane| lane.end <= start);
@@ -88,7 +93,7 @@ impl AsyncSpans {
         };
         let lane = lane.ok_or(WriteError::TooManyLanes)?;
         let bytes = item.to_ww_bytes(&mut *into.item)?;
-        lane.track.push(start, end, 0, bytes)?;
+        lane.track.push_related(start, end, 0, bytes, &ids)?;
         lane.end = lane.end.max(end);
         Ok(())
     }
@@ -138,7 +143,11 @@ impl AsyncSpans {
             let value = OpenSpanItem {
                 start: logweaver_core::Tick(start),
                 thread: core_mark(span.id)?.thread,
-                mark: mark_item((span.callsite, span.id, span.cause), span.args_lost(), &span.args())?,
+                mark: mark_item(
+                    (span.callsite, span.id, span.cause),
+                    (span.args_lost(), &span.args()),
+                    span.trace,
+                )?,
             };
             track.put_key(at, &key, value.to_ww_bytes(&mut *item)?)?;
             self.listed.insert(key);
@@ -160,9 +169,13 @@ impl AsyncSpans {
             let item = AsyncMarkItem {
                 thread: core_mark(span.id)?.thread,
                 end: AsyncEnd::Open,
-                mark: mark_item((span.callsite, span.id, span.cause), span.args_lost(), &span.args())?,
+                mark: mark_item(
+                    (span.callsite, span.id, span.cause),
+                    (span.args_lost(), &span.args()),
+                    span.trace,
+                )?,
             };
-            self.push(into, (span.start, now), &item)?;
+            self.push(into, (span.start, now), (&item, span_relations(span.id, span.trace)))?;
         }
         let at = Epoch::marks_now()?;
         for key in std::mem::take(&mut self.listed) {

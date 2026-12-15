@@ -18,6 +18,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `AsyncSpan::trace_parent`, `new_trace`, `context`; an async span takes its opener's trace and lends it to polls (CORE-3).
 - `trace` module: span ids, the calling thread's trace (`current`) and `TRACEPARENT` (`from_env`) (CORE-3, PROP-1).
 - `Counts::untraced` counts spans past `TRACES_NESTED_MAX` nested traces that record no trace (CORE-3).
+- Lanes carry each mark's span id and remote parent as relations `trace.span` and `trace.parent` (CORE-3).
+- State track `logweaver.span_ids` holds the key that turns a run's span ids back into mark ids (CORE-3).
+- The writer saves the trace a span names; `OpenSpan::trace` lists an open async span's (CORE-3).
 
 ### Changed
 - Text or bytes past a mark's argument room are cut to fit and marked, no longer lost whole (CAP-29).
