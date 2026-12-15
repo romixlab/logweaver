@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use exact_units::{Bytes, Millis, Percent};
 use logweaver::sample::{Probe, Reading};
-use logweaver::{HOST_CLOCK, Settings, WriteError};
+use logweaver::{Settings, WriteError, host_clock_key};
 use logweaver_marks::{Drain, Filter, Level, info, set_filter};
 use ww_tape::TrackKindOwned;
 
@@ -41,7 +41,7 @@ fn a_drain_samples_each_quantity_into_its_grouped_series() {
         .described()
         .clocks
         .iter()
-        .find(|(_, c)| c.key() == HOST_CLOCK)
+        .find(|(_, c)| c.key() == host_clock_key())
         .unwrap();
     let host = *host.0;
     let series: Vec<_> = read

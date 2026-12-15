@@ -16,6 +16,7 @@ use crate::async_spans::{AsyncSpans, Into};
 use crate::clock::{self, Epoch, Wall};
 use crate::cutting::{Cuts, Cutting, Trimmer};
 use crate::echo::{Echo, Echoing};
+use crate::peers::Peers;
 use crate::sample::{Probe, Sampler};
 use crate::{WriteError, tracks};
 
@@ -75,7 +76,7 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 /// [`logweaver_marks::Drain`] of the application's own.
 ///
 /// The run gets:
-/// - the host clock ([`clock::HOST_CLOCK`]), which the lanes are on, and the marks' clock with its map to it;
+/// - the host clock ([`clock::host_clock_key`]), which the lanes are on, and the marks' clock with its map to it;
 /// - a map track from the host clock to UTC ([`clock::UTC_CLOCK`]), its first segment read when the writer began,
 ///   from the marks' epoch on;
 /// - an events track per thread and depth (a lane), spans and instants as `MarkItem`s, with the dimensions
@@ -94,6 +95,7 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 ///   [`tracks::FILTER_IN_FORCE`];
 /// - the state track [`tracks::SPAN_IDS`] on the marks' clock: the `SpanIds` of the process, put once. The lanes
 ///   carry the relations [`tracks::TRACE_SPAN`] and [`tracks::TRACE_PARENT`]: each mark's span id and its remote parent's;
+/// - a map track from the host clock to each peer's that round trips were handed for ([`crate::peers`]);
 /// - the track [`tracks::BOOSTS`] on the marks' clock: a `BoostChange` at each start and end of a level boost
 ///   ([`logweaver_marks::boost`]), the first the boosts in force when the writer's first drain ran; each start put on
 ///   the keyed state track [`tracks::BOOSTS_IN_FORCE`] under [`tracks::boost_key`], deleted at its end.
@@ -134,6 +136,8 @@ pub struct Writer {
     cuts: Option<Cuts>,
     echo: Option<Echoing>,
     echo_lost_written: u64,
+    peers: Peers,
+    trips_lost_written: u64,
     failure: Option<WriteError>,
 }
 
@@ -169,7 +173,7 @@ impl Own {
     /// its first segment from `epoch`'s host tick on.
     fn new(run: &mut RunFile, (host, marks): (u32, u32), epoch: Epoch) -> Result<Self, WriteError> {
         let number = run.next_track_number()?;
-        let def = eventfull_store::map_track_def(number, host, clock::HOST_CLOCK, clock::UTC_CLOCK);
+        let def = eventfull_store::map_track_def(number, host, clock::host_clock_key(), clock::UTC_CLOCK);
         let mut wall = run.add_events_track(&def)?;
         push_segment(&mut wall, &Wall::read()?.segment(epoch.host)?)?;
         let mut add = |label, repeat, path| instants(run, marks, (label, repeat), path);
@@ -241,6 +245,8 @@ impl Writer {
             cuts: None,
             echo: None,
             echo_lost_written: 0,
+            peers: Peers::default(),
+            trips_lost_written: 0,
             failure: None,
         })
     }
@@ -337,6 +343,7 @@ impl Writer {
         }
         self.async_spans.seal()?;
         self.own.seal()?;
+        self.peers.seal()?;
         if let Some(sampler) = &mut self.sampler {
             sampler.seal()?;
         }
@@ -387,6 +394,8 @@ impl Writer {
         if let Some(echo) = &mut self.echo {
             echo.end();
         }
+        self.peers.write(&mut self.run, self.host)?;
+        self.peers.finish()?;
         self.write_losses()?;
         self.seal_tracks()?;
         Ok(self.run)
@@ -444,6 +453,11 @@ impl Writer {
         if echo_lost.get() != self.echo_lost_written {
             self.push_loss(Loss::Echo { lines: echo_lost })?;
             self.echo_lost_written = echo_lost.get();
+        }
+        let trips = self.peers.lost();
+        if trips.get() != self.trips_lost_written {
+            self.push_loss(Loss::RoundTrips { trips })?;
+            self.trips_lost_written = trips.get();
         }
         Ok(())
     }
@@ -830,6 +844,9 @@ impl Sink for Writer {
     }
 
     fn drained(&mut self) {
+        if let Err(e) = self.peers.write(&mut self.run, self.host) {
+            self.fail(e, 0);
+        }
         if let Err(e) = self.write_losses() {
             self.fail(e, 0);
         }

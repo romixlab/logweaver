@@ -26,8 +26,11 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_query::join::Runs`: runs of several processes read together; spans found by id, remote parents, continuations (PROP-2).
 - `Runs::links`, `Runs::enclosing`: fan-in through nested marks that continue other requests' traces (PROP-2).
 - `tracks::lane_key` gives the key of a thread's lane at a depth (PROP-2).
+- `peers::round_trip`, `RoundTrip`: the writer maps this host's clock to a peer's, bound by half the round trip (PROP-3).
+- `host_tick` reads the host clock; `Loss::RoundTrips` counts trips not written; wire revision w1.5 (PROP-3).
 
 ### Changed
+- The host clock's key is per host and boot (`host_clock_key`), no longer the fixed `HOST_CLOCK` on Linux (PROP-3).
 - Text or bytes past a mark's argument room are cut to fit and marked, no longer lost whole (CAP-29).
 - `WriteError` gains the variant `Echo`: the echo's thread could not be started (CAP-28).
 - Updates to eventfull 0.102.0, wire_weaver commit 75ad8803 and exact_units a0ffe7d9; ww_tape stays 0.30.0.

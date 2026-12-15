@@ -35,12 +35,13 @@ mod cutting;
 mod echo;
 mod error;
 pub mod files;
+pub mod peers;
 pub mod sample;
 mod setup;
 pub mod tracks;
 mod writer;
 
-pub use clock::{HOST_CLOCK, MARKS_CLOCK, UTC_CLOCK};
+pub use clock::{HOST_CLOCK, MARKS_CLOCK, UTC_CLOCK, host_clock_key, host_tick};
 pub use cutting::{Cutting, TrimError, Trimmer};
 pub use echo::{ECHO_END_WAIT_DEFAULT, ECHO_QUEUE_MAX_DEFAULT, Echo};
 pub use error::WriteError;

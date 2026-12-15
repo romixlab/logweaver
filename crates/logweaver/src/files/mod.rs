@@ -54,7 +54,7 @@ use crate::clock::host_now;
 pub struct Now {
     /// The wall time, in UTC.
     pub wall: Timestamp,
-    /// The host's monotonic clock ([`crate::HOST_CLOCK`]): nanoseconds since boot, unmoved by a wall clock step.
+    /// The host's monotonic clock ([`crate::host_clock_key`]): nanoseconds since boot, unmoved by a wall clock step.
     pub host: Tick,
     /// The machine's time zone, which [`Zone::Local`] stands for.
     pub zone: TimeZone,

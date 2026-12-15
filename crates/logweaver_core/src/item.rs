@@ -95,6 +95,13 @@ pub enum Loss<'i> {
         /// Lines not written.
         lines: Count<units::Line, u64>,
     },
+    /// Round trips to peers the writer did not write since it started: its queue was full, the run held as many
+    /// peers' maps as it may, or the trip's times went back; written when it changed.
+    #[since = "w1.5"]
+    RoundTrips {
+        /// Round trips not written.
+        trips: Count<units::Event, u64>,
+    },
 }
 
 /// A replace of the filter, as an instant of the run's filter track at the time it was put in force.

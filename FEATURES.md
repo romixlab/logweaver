@@ -336,8 +336,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_query/src/join.rs`, `crates/logweaver/src/tracks.rs`; docs in `docs/spans.md`.
 - Tested: `crates/logweaver_query/tests/it/join.rs` (two child processes' project files: remote parent, continuations, a link and its batch, a parent whose run is missing).
 
-### 📋 PROP-3 clock-alignment
+### ✅ PROP-3 clock-alignment
 - A request and its response give an offset between two hosts' clocks with an error bound; the pairs make a clock map between the runs.
+- The host clock's key is per host and boot (`host_clock_key`: the Linux boot id folded; `HOST_CLOCK` where none is read). `peers::round_trip` hands the writer a `RoundTrip` (`host_tick` on this side, the peer's key and readings from its reply). The writer keeps a map track to each peer: segments between consecutive trips' middles, bound by the larger half round trip less the peer's time. Limits `ROUND_TRIPS_MAX`, `PEERS_MAX`; lost trips are `Loss::RoundTrips` (w1.5).
+- Where: `crates/logweaver/src/peers.rs`, `crates/logweaver/src/clock.rs`; docs in `docs/spans.md`.
+- Tested: `peers::tests` (two simulated hosts, a drifting peer within the bound); `crates/logweaver/tests/it/peers.rs` (the map read back and checked against the simulated peer, a lost trip counted).
+- Open: off Linux the boot is not named yet and runs keep `HOST_CLOCK`.
 
 ### 📋 PROP-5 span-id-index
 - Lookups by span id through ww_tape's postings index of relation values, not chunk scans: lifts the cap of `RELATION_SCAN_CHUNKS_MAX` chunks a lane.

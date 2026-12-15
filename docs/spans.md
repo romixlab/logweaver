@@ -146,7 +146,14 @@ A thread can be in at most 16 nested traces at once. A span past that limit reco
 - `continued_by` lists the marks in every run whose remote parent is a given span.
 - `links` and `enclosing` follow fan-in, described below.
 
-A span id names its thread, so `span` searches only that thread's lanes and the async lanes. `continued_by` searches every lane. The values are stored beside the items, with no index, so each lookup scans the chunks of the lanes it searches. A lane is scanned up to eventfull's `RELATION_SCAN_CHUNKS_MAX` chunks, 4096. With 4096 marks to a chunk, that is about 16 million marks of one thread at one depth. A lane longer than that refuses the lookup instead of answering in part. An index of the values in ww_tape will lift the cap (PROP-5).
+A span id names its thread, so `span` searches only that thread's lanes and the async lanes. `continued_by` searches every lane. The values are stored beside the items, with no index, so each lookup scans the chunks of the lanes it searches.
+
+The scan has a cap:
+
+- A lane is scanned up to eventfull's `RELATION_SCAN_CHUNKS_MAX` chunks, 4096.
+- With 4096 marks to a chunk, that is about 16 million marks of one thread at one depth.
+- A lane longer than that refuses the lookup instead of answering in part.
+- An index of the values in ww_tape will lift the cap (PROP-5).
 
 ### Fan-in
 
@@ -163,6 +170,51 @@ for request in &rest {
 ```
 
 `Runs::links` lists the links of a span. From the side of a request, `continued_by` finds the link, and `enclosing` gives the span that holds it. Links work only for thread spans, since an async span has no lane of nested marks.
+
+### Clocks of two hosts
+
+A run's lanes are on its host's monotonic clock, which counts from boot. Its key names the host and the boot: on Linux it is the boot id folded to 64 bits (`logweaver::host_clock_key`). Runs of one boot share the clock. Runs of two hosts have two clocks, so a reader never takes one for the other. Where the boot id cannot be read, as off Linux, the key is the fixed `HOST_CLOCK`.
+
+Each run maps its host clock to UTC, so two hosts' runs always meet within the error of their wall clocks. A request to another host and its reply give a closer map, from four readings of the two clocks:
+
+```mermaid
+sequenceDiagram
+    participant H as This host
+    participant P as Peer
+    Note over H: sent = host_tick()
+    H->>P: request
+    Note over P: peer_received
+    Note over P: peer_replied
+    P->>H: reply with the peer's key and readings
+    Note over H: received = host_tick()
+```
+
+The peer's clock at the middle of the trip is then known within half the round trip, less the time the peer held the request. The reply carries the peer's `host_clock_key` and its two readings of `host_tick`:
+
+```rust
+use logweaver::peers::{RoundTrip, round_trip};
+
+let sent = logweaver::host_tick();
+let reply = call(peer, request);
+let received = logweaver::host_tick();
+round_trip(RoundTrip {
+    peer: reply.clock,
+    sent,
+    peer_received: reply.received,
+    peer_replied: reply.replied,
+    received,
+});
+```
+
+A lease beat that is answered each second gives such a trip each second.
+
+The writer keeps a map track from its host clock to each peer's clock, for up to `PEERS_MAX` peers. It writes a segment between each two trips in a row, through their middles. The segment's error bound is the larger of the two trips' bounds. The bound holds while the two clocks' rates stay the same between the trips, as a crystal's rate does over seconds. The last trip holds at its middle only, and the writer writes it when it finishes.
+
+The queue to the writer holds `ROUND_TRIPS_MAX` trips. The run counts each trip it does not write as `Loss::RoundTrips`:
+
+- a trip that found the queue full;
+- a trip to a peer past `PEERS_MAX`;
+- a trip whose readings go back.
 
 ## What a span costs
 

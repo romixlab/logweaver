@@ -28,6 +28,8 @@ mod filters;
 #[cfg(test)]
 mod losses;
 #[cfg(test)]
+mod peers;
+#[cfg(test)]
 mod pieces;
 #[cfg(test)]
 mod project;

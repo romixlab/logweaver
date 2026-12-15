@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use eventfull_core::{Ends, EventsDef};
 use exact_units::Millis;
-use logweaver::{HOST_CLOCK, MARKS_CLOCK, Settings, UTC_CLOCK};
+use logweaver::{MARKS_CLOCK, Settings, UTC_CLOCK, host_clock_key};
 use logweaver_core::{ArgKind, MarkKind};
 use logweaver_marks::{Drain, Draining, Filter, Level, event, info, set_filter, span};
 use shrink_wrap::prelude::*;
@@ -43,7 +43,7 @@ fn a_lane_per_thread_and_depth_holds_spans_of_mark_items() {
         .described()
         .clocks
         .iter()
-        .find(|(_, c)| c.key() == HOST_CLOCK)
+        .find(|(_, c)| c.key() == host_clock_key())
         .unwrap();
     for lane in &lanes {
         let def = &lane.def;
@@ -130,8 +130,7 @@ fn the_lanes_are_on_the_host_clock_mapped_from_the_marks() {
     let read = finish(writer);
     let described = read.r.described();
     let number = |key| *described.clocks.iter().find(|(_, c)| c.key() == key).unwrap().0;
-    let (host, marks) = (number(HOST_CLOCK), number(MARKS_CLOCK));
-    assert_eq!(HOST_CLOCK.0, 0x4057, "the host clock's key");
+    let (host, marks) = (number(host_clock_key()), number(MARKS_CLOCK));
     assert!(
         described.maps.contains_key(&(marks, host)),
         "the marks' clock mapped onto the host's"
@@ -165,7 +164,7 @@ fn the_host_clock_is_mapped_to_utc_from_the_marks_epoch() {
         .unwrap();
     let dims = def.dimensions.iter().map(|d| (d.name.as_str(), d.value.as_str()));
     let pair = eventfull_core::map_track_pair(def.key.get(), dims);
-    assert_eq!(pair, Some((HOST_CLOCK, UTC_CLOCK)), "from the host clock to UTC");
+    assert_eq!(pair, Some((host_clock_key(), UTC_CLOCK)), "from the host clock to UTC");
     let map = read.labelled(eventfull_store::MAP_TRACK_LABEL);
     assert_eq!(map.len(), 1, "one segment, read at the start");
     let segment = map.first().unwrap();

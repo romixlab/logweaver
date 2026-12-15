@@ -9,6 +9,11 @@
 //! The run also keeps a map track from the host clock to UTC ([`UTC_CLOCK`]): a segment read at the writer's start,
 //! from the marks' epoch on, so a reader dates the run's records. A wall clock step shows as a new segment. No track
 //! is on UTC, so the run names it by its key alone.
+//!
+//! The host clock's key names the host and its boot ([`host_clock_key`]): the runs of one boot share the clock, and
+//! those of two hosts have two clocks, which round trips between them map ([`crate::peers`]).
+
+use std::sync::OnceLock;
 
 use eventfull_time::{Clock, ClockError, ClockKey, ClockMap, ClockOrigin, MapSegment, Rate, Ratio64, Tick};
 use exact_units::Magnitude;
@@ -16,8 +21,13 @@ use exact_units::Nanos;
 
 use crate::WriteError;
 
-/// The host clock's key: the one eventfull's live data and sample runs use, so the run lines up with them unmapped.
+/// The host clock's key where the host's boot cannot be named ([`host_clock_key`]): the one eventfull's live data
+/// and sample runs use.
 pub const HOST_CLOCK: ClockKey = ClockKey(0x4057);
+
+/// Where Linux keeps the id of the boot: a UUID, new at each boot.
+#[cfg(target_os = "linux")]
+const BOOT_ID_PATH: &str = "/proc/sys/kernel/random/boot_id";
 
 /// The marks' clock's key: nanoseconds since [`logweaver_marks::epoch`].
 pub const MARKS_CLOCK: ClockKey = ClockKey(0x4c57);
@@ -25,11 +35,57 @@ pub const MARKS_CLOCK: ClockKey = ClockKey(0x4c57);
 /// The key of UTC, nanoseconds since the Unix epoch: the target of the run's map track from the host clock.
 pub const UTC_CLOCK: ClockKey = ClockKey(0x5554);
 
+/// The key of this host's clock in this boot: the boot's id folded to 64 bits, the top bit set so it meets no fixed
+/// key. [`HOST_CLOCK`] where the boot has no id to read: off Linux, or with `/proc` not mounted.
+///
+/// The host clock counts from boot, so two hosts, or two boots of one, have clocks that no fixed offset relates: a
+/// key per host and boot keeps a reader from taking one for the other.
+pub fn host_clock_key() -> ClockKey {
+    static KEY: OnceLock<ClockKey> = OnceLock::new();
+    *KEY.get_or_init(|| boot_id().and_then(boot_key).unwrap_or(HOST_CLOCK))
+}
+
+/// The key of the boot whose id is `id`.
+fn boot_key(id: u128) -> Option<ClockKey> {
+    let folded = u64::try_from((id >> 64) ^ (id & u128::from(u64::MAX))).ok()?;
+    Some(ClockKey(folded | 1 << 63))
+}
+
+/// The id of this boot, if the system names it.
+#[cfg(target_os = "linux")]
+fn boot_id() -> Option<u128> {
+    let text = std::fs::read_to_string(BOOT_ID_PATH).ok()?;
+    parse_boot_id(&text)
+}
+
+/// The id of this boot, if the system names it.
+#[cfg(not(target_os = "linux"))]
+fn boot_id() -> Option<u128> {
+    None
+}
+
+/// A UUID's 128 bits from its text, dashes and a line end allowed.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "only Linux names its boot by a UUID text")
+)]
+fn parse_boot_id(text: &str) -> Option<u128> {
+    let hex: String = text.trim().chars().filter(|c| *c != '-').collect();
+    (hex.len() == 32).then(|| u128::from_str_radix(&hex, 16).ok()).flatten()
+}
+
+/// The host clock's tick now: nanoseconds of the clock the runs' lanes are on, on [`host_clock_key`].
+///
+/// A round trip to a peer reads it when it sends and when the reply comes ([`crate::peers::RoundTrip`]).
+pub fn host_tick() -> Tick {
+    Tick(host_now())
+}
+
 /// The host clock: 1 GHz from boot, one tick its resolution. A tick is a nanosecond of `CLOCK_MONOTONIC`, the
 /// clock `std::time::Instant` reads on Linux.
 pub(crate) fn host_clock() -> Result<Clock, ClockError> {
     Clock::with_tick_resolution(
-        HOST_CLOCK,
+        host_clock_key(),
         ClockOrigin::Boot,
         Rate::new(Magnitude::pow10(9)),
         "host".to_owned(),
@@ -99,7 +155,7 @@ impl Epoch {
     pub(crate) fn map(self) -> Result<ClockMap, WriteError> {
         let segment = MapSegment::new(Tick(0), None, Tick(self.host), Ratio64::ONE, self.error.get())
             .ok_or(WriteError::Time { at: Nanos::new(0) })?;
-        ClockMap::new(MARKS_CLOCK, HOST_CLOCK, vec![segment]).map_err(WriteError::Map)
+        ClockMap::new(MARKS_CLOCK, host_clock_key(), vec![segment]).map_err(WriteError::Map)
     }
 }
 
@@ -199,7 +255,31 @@ mod tests {
         let e = Epoch::between(100, Nanos::new(20), 104).unwrap();
         let map = e.map().unwrap();
         assert_eq!(map.from(), MARKS_CLOCK, "from the marks' clock");
-        assert_eq!(map.to(), HOST_CLOCK, "to the host clock");
+        assert_eq!(map.to(), host_clock_key(), "to the host clock");
+    }
+
+    #[test]
+    fn a_boot_id_gives_a_key_of_its_own() {
+        let id = parse_boot_id("0f4e8d6c-1a2b-4c3d-9e8f-7a6b5c4d3e2f\n").unwrap();
+        assert_eq!(id, 0x0f4e_8d6c_1a2b_4c3d_9e8f_7a6b_5c4d_3e2f, "the UUID's bits");
+        let key = boot_key(id).unwrap();
+        assert_eq!(
+            key.0,
+            (0x0f4e_8d6c_1a2b_4c3d ^ 0x9e8f_7a6b_5c4d_3e2f) | 1 << 63,
+            "folded, top bit set"
+        );
+        assert_ne!(boot_key(id ^ 1), Some(key), "another boot, another key");
+        assert_eq!(parse_boot_id("not a uuid"), None);
+        assert_eq!(parse_boot_id("0f4e8d6c"), None, "too short");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_host_names_its_clock_by_its_boot() {
+        let key = host_clock_key();
+        assert_ne!(key, HOST_CLOCK, "the boot id is read");
+        assert_eq!(key.0 >> 63, 1, "apart from the fixed keys");
+        assert_eq!(host_clock_key(), key, "the same for the whole process");
     }
 
     #[test]
