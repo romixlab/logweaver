@@ -99,6 +99,44 @@ Async spans overlap freely, so they do not fit into a thread's stack. They have 
 
 Marks made during the work stay on the lanes of their own threads. To connect one to an async span, name the span as its cause with `AsyncSpan::id` and `Marker::caused_by`.
 
+## Traces across processes
+
+A trace is the work of one request across threads and processes. It follows the W3C Trace Context standard, so other tools read the same ids. A trace has a 16-byte trace id, and each span in it has an 8-byte span id. A span that continues work from another process names that process's span as its remote parent.
+
+A span joins a trace in one of two ways. `Marker::new_trace` starts a new trace at the span. `Marker::trace_parent` continues a trace from a context that another process or thread handed on. The spans nested in such a span on its thread belong to its trace without recording anything more. An async span takes the trace of the thread that opened it, and lends that trace to the thread that polls it.
+
+`Marker::context` gives the context to hand on: the trace id, the span's own id, and the trace flags. The work that receives the context passes it to `trace_parent` of its first span:
+
+```rust
+let mut request = logweaver_marks::span!("request");
+request.trace_parent(caller.as_ref());
+let handed_on = request.context();
+```
+
+The context travels in one of these carriers:
+
+| Carrier | The caller sets | The receiving span takes |
+|---|---|---|
+| HTTP | the `traceparent` header, as `TraceParent(context).to_string()` writes it | `parse_traceparent` of the header |
+| WireWeaver call | `CallContext::local().with_trace(context)` for the call | `CallContext::trace` in the handler |
+| Child process | the `TRACEPARENT` environment variable, written the same way | `trace::from_env` |
+| Queue message | a field `trace: Option<TraceContext>` of the message | the field |
+
+The filter server of `logweaver_remote` uses the WireWeaver carrier. A call that changes the filter is a span that continues the caller's trace. The tool's call and the change it made are then one trace.
+
+### What a run stores
+
+A span's id costs nothing to record. It is the span's mark id combined with a random key of the process, and the run stores the key once on the track `logweaver.span_ids`. A reader that holds the key turns a span id back into its mark.
+
+Only a span that starts or continues a trace records the trace itself: its trace id, its remote parent, and the flags. Each lane also carries two values per mark, which eventfull stores as relations:
+
+- `trace.span` is the mark's span id.
+- `trace.parent` is the mark's remote parent, or 0 for none.
+
+Runs of two processes therefore join by value: the child's `trace.parent` equals the parent's `trace.span`.
+
+A thread can be in at most 16 nested traces at once. A span past that limit records no trace, and the run counts it as untraced.
+
 ## What a span costs
 
 A span that the filter does not select costs one load and one comparison, for both kinds. The values of its fields are not computed, neither at the start nor at the end.

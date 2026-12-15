@@ -56,8 +56,13 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `Record` in `crates/logweaver_core/src/record.rs`, `Args` in `src/args.rs`.
 - Tested: `crates/logweaver_core/tests/it/wire.rs`, `tests/it/args.rs` (every kind, unknown kinds, cut and non-UTF-8 values).
 
-### 📋 CORE-3 trace-ids
+### ✅ CORE-3 trace-ids
 - W3C trace context on spans: the trace id, the span's own id and its parent's, stored so that runs of different processes join by value. Uses wire_weaver's `ww_trace_context` types.
+- A span's id is its mark id XOR a random key of the process, so it costs a mark nothing. The run stores the key (`SpanIds`) on the track `logweaver.span_ids`. A span starts a trace (`Marker::new_trace`) or continues one (`trace_parent`). Only such a span records its trace (`SpanTrace`); the spans nested in it on its thread belong to it. An async span takes its opener's trace and lends it to polls.
+- Each lane carries the relations `trace.span` and `trace.parent` (the remote parent, 0 for none) as eventfull relation values. At most `TRACES_NESTED_MAX` (16) nested traces per thread; a span past it is counted in `Counts::untraced`.
+- The hot path keeps its cost. `Open` stays 184 B (const assert in `crates/logweaver_marks/src/mark.rs`). A span with no trace records through the same code as before (`record_with`'s const generics).
+- Where: `SpanTrace`, `SpanIds` and the `traceparent` text in `crates/logweaver_core/src/trace.rs`; the trace stack and context in `crates/logweaver_marks/src/trace.rs`; the record part in `src/record.rs`; the relations in `crates/logweaver/src/tracks.rs` and `src/writer.rs`.
+- Tested: `crates/logweaver_marks/tests/it/trace.rs` (nesting, async spans, polls, the limit), `crates/logweaver/tests/it/trace.rs` (the trace, relations and key a run holds).
 
 ### ✅ CORE-4 levels-and-targets
 - Levels, targets and the filter that selects them at run time, the same for the macros and the `tracing` layer.
@@ -319,8 +324,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ## PROP: across processes and hosts
 
-### 📋 PROP-1 context-carriers
+### ✅ PROP-1 context-carriers
 - Trace context carried in HTTP headers, WireWeaver requests, the `TRACEPARENT` environment variable for child processes, and a field of queue messages.
+- `Marker::context` gives the context to hand on; `trace_parent` takes it. HTTP and `TRACEPARENT` carry `TraceParent` text (`TRACEPARENT_HEADER`, `TRACEPARENT_ENV`, `trace::from_env`); a WireWeaver call carries it in `CallContext::trace`; a queue message holds a `TraceContext` field. `logweaver_remote` records each filter change as a span that continues the caller's trace.
+- Where: `crates/logweaver_marks/src/trace.rs` (the carriers' table in its docs), `crates/logweaver_remote/src/lib.rs`; docs in `docs/spans.md`.
+- Tested: `crates/logweaver/tests/it/carriers.rs` (a child process through `TRACEPARENT`, a filter server in another process through a WireWeaver call over TCP), the queue doctest of `trace`.
 
 ### 📋 PROP-2 remote-parents
 - Runs of several processes read together: a span joins its remote parent by id; fan-in as links.
