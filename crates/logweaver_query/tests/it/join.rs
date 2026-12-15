@@ -2,13 +2,14 @@
 //! fanning in names the other requests it serves by links.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
 
-use eventfull_store::{ChainReader, ProjectFile, ProjectPieces, ReadMode, RunReader};
+use eventfull_store::{ChainReader, ProjectPieces};
 use logweaver_core::{SpanId, parse_traceparent};
-use logweaver_marks::trace::{TRACEPARENT_ENV, TraceContext, TraceParent};
+use logweaver_marks::trace::{TraceContext, TraceParent};
 use logweaver_marks::{Callsite, span};
 use logweaver_query::join::{Mark, Parent, Runs};
+
+use crate::{chain, child, text};
 
 /// The run file a child writes into.
 const RUN: &str = "LOGWEAVER_TEST_JOIN_RUN";
@@ -47,50 +48,18 @@ fn join_child() {
     logging.finish().unwrap();
 }
 
-/// Runs this test binary's `join_child` into `path` with `env`, without the build's environment; its stdout.
-fn child(path: &Path, env: &[(&str, String)]) -> String {
-    let mut cmd = Command::new(std::env::current_exe().unwrap());
-    cmd.args([
-        "join::join_child",
-        "--exact",
-        "--ignored",
-        "--nocapture",
-        "--test-threads=1",
-    ]);
-    for (k, _) in std::env::vars_os() {
-        if k.to_str().is_some_and(|k| {
-            k.starts_with("CARGO") || k.starts_with("NEXTEST") || k.starts_with("LOGWEAVER") || k == TRACEPARENT_ENV
-        }) {
-            cmd.env_remove(k);
-        }
-    }
-    cmd.env(RUN, path)
-        .envs(env.iter().map(|(k, v)| (k, v)))
-        .env(logweaver_marks::FILTER_ENV, "info")
-        .stderr(Stdio::null());
-    let out = cmd.output().unwrap();
-    assert!(out.status.success(), "{}", out.status);
-    String::from_utf8(out.stdout).unwrap()
-}
-
-/// The first run of the project file at `path`.
-fn chain(path: &Path) -> ChainReader<ProjectPieces> {
-    let project = ProjectFile::read_state(path).unwrap();
-    let id = *project.runs.keys().next().unwrap();
-    RunReader::open(path, id, ReadMode::Prefix).unwrap().events
-}
-
 /// The home's run and the node's, with the contexts of the two requests the home handed on.
 fn two_runs(root: &Path) -> ([TraceContext; 2], [ChainReader<ProjectPieces>; 2]) {
     let (home, node) = (root.join("home.wwt"), root.join("node.wwt"));
-    let out = child(&home, &[]);
+    let out = child("join::join_child", &[(RUN, text(&home))]);
     let handed: Vec<String> = out
         .lines()
         .filter_map(|l| l.split_once(HANDED).map(|(_, tp)| tp.to_owned()))
         .collect();
     let handed: [String; 2] = handed.try_into().unwrap();
-    let env: Vec<(&str, String)> = SERVED.into_iter().zip(handed.iter().cloned()).collect();
-    child(&node, &env);
+    let mut env: Vec<(&str, String)> = SERVED.into_iter().zip(handed.iter().cloned()).collect();
+    env.push((RUN, text(&node)));
+    child("join::join_child", &env);
     let contexts = handed.map(|tp| parse_traceparent(&tp).unwrap());
     (contexts, [chain(&home), chain(&node)])
 }

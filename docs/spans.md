@@ -216,6 +216,40 @@ The queue to the writer holds `ROUND_TRIPS_MAX` trips. The run counts each trip 
 - a trip to a peer past `PEERS_MAX`;
 - a trip whose readings go back.
 
+### Reading a trace
+
+`logweaver_query::trace::Trace::read` takes a trace id and the runs of every process the trace went through, as `Runs` holds them. It answers with the trace as a tree of nodes, one node per mark. The marks that record the trace's id start the walk. From each node it takes, in this order:
+
+- the marks nested in it on its thread, unless they record another trace;
+- the marks that continue the trace from it, in any run;
+- the marks of its process that name it as their cause (`Marker::caused_by`), unless they record another trace.
+
+A mark that continues the trace from a span none of the runs holds becomes a root of its own, `Joined::Root` with that span's id. A mark nested in a poll of an async span records nothing of the async span, so a reader finds it only when it names the async span as its cause.
+
+The tree is on one clock: the host clock of the run of its first root. `logweaver_query::align::Clocks` puts the other hosts' marks on it. Where the runs hold a map track between the two hosts, that map is used. Elsewhere the route goes through UTC. Each node keeps the error bound of its start and end. Runs of one boot need no map.
+
+Each node has two times:
+
+- `total`: its end less its start, on its own clock;
+- `self_time`: the time between its start and end when none of its children ran, on the trace's clock.
+
+`Trace::critical_path` walks a node's subtree back from its end. Of the children that end before where it stands, the one that ends last is on the path, clipped to where the walk stands; the walk enters it, then goes on from its start. A child that starts before its parent is clipped to the parent's start. Stretches that no child covers are the node's own. The answer is a list of steps in order of time, which together cover the node from start to end.
+
+`Trace::sums` groups the nodes by callsite and the values of the fields it is given, with counts, total and self time. A node without a field takes the value of the nearest node above it that has one. Work split into chunks on another machine therefore groups under the pass and the machine that its unit of work names:
+
+```rust
+use logweaver_query::{join::Runs, trace::Trace};
+
+let runs = Runs::new([home, node])?;
+let Some(trace) = Trace::read(&runs, trace_id)? else {
+    return Ok(()); // no mark of the runs records the trace
+};
+for &root in &trace.roots {
+    let path = trace.critical_path(root);
+}
+let sums = trace.sums(&["pass", "pc"]);
+```
+
 ## What a span costs
 
 A span that the filter does not select costs one load and one comparison, for both kinds. The values of its fields are not computed, neither at the start nor at the end.

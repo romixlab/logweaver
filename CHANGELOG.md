@@ -28,6 +28,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `tracks::lane_key` gives the key of a thread's lane at a depth (PROP-2).
 - `peers::round_trip`, `RoundTrip`: the writer maps this host's clock to a peer's, bound by half the round trip (PROP-3).
 - `host_tick` reads the host clock; `Loss::RoundTrips` counts trips not written; wire revision w1.5 (PROP-3).
+- `logweaver_query::trace::Trace`: a trace across runs as a tree with total and self time per span (QRY-1).
+- `Trace::critical_path` and `Trace::sums`: what a trace's end waited on, its time per callsite and field (QRY-1).
+- `logweaver_query::align::Clocks`: runs of several hosts on one clock, through peer maps or UTC, with error bounds (QRY-1).
+- `Value` of `logweaver_core` prints as text: numbers, text as it is, bytes in hex (QRY-1).
 
 ### Changed
 - The host clock's key is per host and boot (`host_clock_key`), no longer the fixed `HOST_CLOCK` on Linux (PROP-3).

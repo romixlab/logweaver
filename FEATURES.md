@@ -304,8 +304,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ## QRY: queries
 
-### 📋 QRY-1 span-queries
-- Spans over a duration by call site; time spent per call site and per thread.
+### 🚧 QRY-1 span-queries
+- Spans over a duration by call site; time spent per call site and per thread. A trace read across runs: its tree with self and total time per span, its critical path, its time summed per callsite and field. `Trace::read` takes a trace id and `Runs`; nodes join as nested, continued or caused. `align::Clocks` puts every host's marks on the first root's clock: peer maps first, UTC elsewhere, with error bounds. Fields are inherited from the nodes above. Limits `TRACE_NODES_MAX`, `CAUSED_MAX`.
+- Where: `crates/logweaver_query/src/trace/`, `crates/logweaver_query/src/align.rs`, `crates/logweaver_query/src/sites.rs`; docs in `docs/spans.md`.
+- Tested: `trace::tests`, `align::tests`, `crates/logweaver_query/tests/it/trace.rs` (a job across two processes and a worker thread: tree, times, critical path, sums).
+- Open: spans over a duration and time per callsite and thread in one run. Marks nested in an async span's polls join only through `caused_by`.
 
 ### 📋 QRY-2 error-overview
 - Errors and warnings grouped by call site and by kind, with counts and first and last times.

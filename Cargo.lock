@@ -848,6 +848,7 @@ dependencies = [
  "eventfull_core",
  "eventfull_store",
  "eventfull_time",
+ "exact_units",
  "logweaver",
  "logweaver_core",
  "logweaver_marks",

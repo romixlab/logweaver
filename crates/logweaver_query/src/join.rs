@@ -29,8 +29,8 @@
 use std::fmt;
 
 use eventfull_core::TrackId;
-use eventfull_store::{ChainReader, ItemName, PieceSources, Placed, Relations, StoreError};
-use eventfull_time::{Tick, TickSpan};
+use eventfull_store::{ChainReader, Described, ItemName, PieceSources, Placed, Relations, StoreError};
+use eventfull_time::{ClockKey, Tick, TickSpan};
 use logweaver::tracks;
 use logweaver_core::{AsyncMarkItemOwned, MarkId, MarkItemOwned, SpanId, SpanIds};
 use shrink_wrap::prelude::*;
@@ -40,24 +40,26 @@ use ww_tape::{TrackDefOwned, TrackKey};
 ///
 /// Each run is a chain of a project file or of memory: one process's run, or its pieces copied from another PC.
 pub struct Runs<P: PieceSources> {
-    runs: Vec<Run<P>>,
+    pub(crate) runs: Vec<Run<P>>,
 }
 
 /// A run, its keys and its lanes.
-struct Run<P: PieceSources> {
-    chain: ChainReader<P>,
+pub(crate) struct Run<P: PieceSources> {
+    pub(crate) chain: ChainReader<P>,
     /// The keys its process gave span ids with: one, unless pieces of several runs were chained.
     keys: Vec<SpanIds>,
-    lanes: Vec<Lane>,
+    pub(crate) lanes: Vec<Lane>,
 }
 
 /// A lane of marks: a thread's at a depth, or one of async spans.
 #[derive(Clone, Copy, Debug)]
-struct Lane {
-    track: TrackId,
+pub(crate) struct Lane {
+    pub(crate) track: TrackId,
     key: TrackKey,
-    depth: u16,
-    asynchronous: bool,
+    /// The clock its items' times count: its run's host clock.
+    pub(crate) clock: ClockKey,
+    pub(crate) depth: u16,
+    pub(crate) asynchronous: bool,
 }
 
 /// A mark of one of the runs, as found: where it lies and what it holds.
@@ -77,7 +79,9 @@ pub struct Mark {
     pub depth: u16,
     /// It is an async span, on a lane of its own.
     pub asynchronous: bool,
-    /// Its start, in ticks of its lane's clock: the host clock of its run.
+    /// The clock its start and end count: its run's host clock.
+    pub clock: ClockKey,
+    /// Its start, in ticks of its lane's clock.
     pub start: Tick,
     /// Its end; an instant's start.
     pub end: Tick,
@@ -122,6 +126,11 @@ pub enum JoinError {
         /// The mark's number.
         ordinal: u64,
     },
+    /// A lane names a clock its run does not define.
+    Unclocked {
+        /// The lane.
+        track: TrackId,
+    },
     /// Two marks of the runs hold the span id: runs of one process given twice, or ids that collide.
     Ambiguous {
         /// The id.
@@ -139,6 +148,7 @@ impl fmt::Display for JoinError {
             Self::Depth { track, .. } => write!(f, "lane {track:?} has a depth that is not a number"),
             Self::Gone { track, ordinal } => write!(f, "lane {track:?} lost item {ordinal}"),
             Self::Unnamed { track, ordinal } => write!(f, "mark {ordinal} of lane {track:?} has no span id"),
+            Self::Unclocked { track } => write!(f, "lane {track:?} names a clock its run does not define"),
             Self::Ambiguous { span, marks } => write!(f, "{} marks hold span id {:02x?}", marks.len(), span.0),
         }
     }
@@ -275,6 +285,13 @@ impl<P: PieceSources + Sync> Runs<P> {
     ///
     /// When the lane could not be read.
     pub fn links(&self, mark: &Mark) -> Result<Vec<Mark>, JoinError> {
+        let mut links = self.nested(mark)?;
+        links.retain(|m| m.item.trace.is_some_and(|t| t.parent.is_some()));
+        Ok(links)
+    }
+
+    /// The marks nested in span `mark`, one deeper on its thread and within its start and end; none for an async span.
+    pub(crate) fn nested(&self, mark: &Mark) -> Result<Vec<Mark>, JoinError> {
         if mark.asynchronous {
             return Ok(Vec::new());
         }
@@ -283,7 +300,7 @@ impl<P: PieceSources + Sync> Runs<P> {
         };
         let reads = run.chain.event_reads(lane.track)?;
         let relations = Relations::of_chain(&run.chain, None, lane.track)?;
-        let mut links = Vec::new();
+        let mut nested = Vec::new();
         for ordinal in reads.lower_bound(mark.start.0)?..reads.end_ordinal() {
             let Some(times) = reads.times(ordinal)? else {
                 continue;
@@ -294,16 +311,13 @@ impl<P: PieceSources + Sync> Runs<P> {
             if times.end > mark.end.0 {
                 continue;
             }
-            let nested = run.read((mark.run, lane), &relations, Placed::Run(ordinal))?;
-            if nested.item.trace.is_some_and(|t| t.parent.is_some()) {
-                links.push(nested);
-            }
+            nested.push(run.read((mark.run, lane), &relations, Placed::Run(ordinal))?);
         }
-        Ok(links)
+        Ok(nested)
     }
 
     /// The run of `mark` and its thread's lane at `depth`.
-    fn lane_of(&self, mark: &Mark, depth: u16) -> Option<(&Run<P>, &Lane)> {
+    pub(crate) fn lane_of(&self, mark: &Mark, depth: u16) -> Option<(&Run<P>, &Lane)> {
         let run = self.runs.get(mark.run)?;
         let key = tracks::lane_key(mark.id.thread, depth);
         let lane = run.lanes.iter().find(|l| !l.asynchronous && l.key == key)?;
@@ -326,7 +340,7 @@ impl<P: PieceSources + Sync> Run<P> {
         let lanes = chain
             .tracks()
             .filter_map(|(track, def)| Some((track, def?)))
-            .filter_map(|(track, def)| Lane::of(track, def).transpose())
+            .filter_map(|(track, def)| Lane::of(track, def, described).transpose())
             .collect::<Result<_, _>>()?;
         Ok(Self { chain, keys, lanes })
     }
@@ -349,7 +363,12 @@ impl<P: PieceSources + Sync> Run<P> {
     }
 
     /// Item `at` of `lane`, of run number `index`, with its span id among the lane's `relations`.
-    fn read(&self, (index, lane): (usize, &Lane), relations: &Relations<'_>, at: Placed) -> Result<Mark, JoinError> {
+    pub(crate) fn read(
+        &self,
+        (index, lane): (usize, &Lane),
+        relations: &Relations<'_>,
+        at: Placed,
+    ) -> Result<Mark, JoinError> {
         let (Placed::Run(ordinal) | Placed::Late(ordinal)) = at;
         let gone = JoinError::Gone {
             track: lane.track,
@@ -384,6 +403,7 @@ impl<P: PieceSources + Sync> Run<P> {
             id,
             depth: lane.depth,
             asynchronous: lane.asynchronous,
+            clock: lane.clock,
             start: Tick(item.start),
             end: Tick(item.end),
             item: item_of,
@@ -393,15 +413,20 @@ impl<P: PieceSources + Sync> Run<P> {
 
 impl Lane {
     /// The lane `track`, defined as `def`; `None` for a track that is not a lane of marks.
-    fn of(track: TrackId, def: &TrackDefOwned) -> Result<Option<Self>, JoinError> {
+    fn of(track: TrackId, def: &TrackDefOwned, described: &Described) -> Result<Option<Self>, JoinError> {
         let dimension = |name: &str| def.dimensions.iter().find(|d| d.name == name).map(|d| d.value.as_str());
         let (Some(thread), Some(depth)) = (dimension(tracks::THREAD), dimension(tracks::DEPTH)) else {
             return Ok(None);
         };
         let depth = depth.parse().map_err(|cause| JoinError::Depth { track, cause })?;
+        let clock = described
+            .clocks
+            .get(&def.clock.get())
+            .ok_or(JoinError::Unclocked { track })?;
         Ok(Some(Self {
             track,
             key: def.key,
+            clock: clock.key(),
             depth,
             asynchronous: thread == tracks::ASYNC,
         }))
