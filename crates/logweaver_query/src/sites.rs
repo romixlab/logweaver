@@ -7,7 +7,7 @@ use eventfull_store::describe::track_def_id;
 use eventfull_store::{ChainReader, PieceSources, StoreError};
 use eventfull_time::Tick;
 use logweaver::tracks;
-use logweaver_core::{Args, CallsiteDefOwned, CallsiteId, Value};
+use logweaver_core::{Args, CallsiteDefOwned, CallsiteId, Piece, Value, pieces};
 use shrink_wrap::prelude::*;
 
 /// Callsite definitions read from one run at most: a run past it names its other marks by number only.
@@ -59,4 +59,25 @@ pub(crate) fn field<'a>(def: &CallsiteDefOwned, args: &'a [u8], name: &str) -> O
         .map_while(Result::ok)
         .find(|a| a.field == index)
         .map(|a| a.value)
+}
+
+/// The message of callsite `def` put together with `args`, the arguments of one of its marks: a field the mark has no
+/// argument for stays in braces.
+pub(crate) fn message(def: &CallsiteDefOwned, args: &[u8]) -> String {
+    let mut text = String::new();
+    for piece in pieces(&def.message) {
+        match piece {
+            Piece::Text(t) => text.push_str(t),
+            Piece::Field(name) => {
+                if let Some(value) = field(def, args, name) {
+                    text.push_str(&value.to_string());
+                } else {
+                    text.push('{');
+                    text.push_str(name);
+                    text.push('}');
+                }
+            }
+        }
+    }
+    text
 }

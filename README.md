@@ -92,9 +92,11 @@ The line reads `<4>WARN app::units: unit 7 overdue doing="pass 2"`. The `<4>` pr
 
 The drain thread formats the lines into a queue of 64 KiB, and a thread of the echo's own writes them to stdout. A slow stdout never holds up a logging thread or the drain. When the queue is full, the line is lost and counted in the run's loss track, as an `Echo` loss. At the end, the guard waits up to one second for stdout to take the queued lines; `queue_max` and `end_wait` change both limits. `Echo::to` writes into any other output.
 
-[Record work with spans](docs/spans.md) explains spans on one thread and async spans, which cross `.await` and threads and end with an outcome. It also explains traces across processes.
+The guides:
 
-[Cut and keep logs by day](docs/logs-per-day.md) explains the pieces and the cut and keep policies. It also covers two processes of one application starting together.
+- [Record work with spans](docs/spans.md): spans on one thread and async spans, which cross `.await` and threads and end with an outcome; traces across processes.
+- [Cut and keep logs by day](docs/logs-per-day.md): the pieces and the cut and keep policies; two processes of one application starting together.
+- [Query runs](docs/queries.md): time per callsite and thread, long spans, errors and warnings, and the difference between two runs.
 
 The bridges install beside the setup:
 

@@ -30,22 +30,21 @@
 mod path;
 mod sums;
 
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 
 use eventfull_core::TrackId;
-use eventfull_store::{PieceSources, Placed, Relations, StoreError};
+use eventfull_store::{PieceSources, StoreError};
 use eventfull_time::{At, ClockKey, Tick};
 use exact_units::{Count, Nanos, units};
-use logweaver_core::{AsyncMarkItem, CallsiteDefOwned, MarkId, MarkItem, SpanId, SpanTrace, TraceId, Value};
-use shrink_wrap::prelude::*;
+use logweaver_core::{CallsiteDefOwned, SpanId, TraceId, Value};
 
 pub use self::path::Step;
 pub use self::sums::Sum;
 use crate::align::{AlignError, Clocks};
-use crate::join::{JoinError, Lane, Mark, Run, Runs};
+use crate::join::{JoinError, Mark, Runs};
+use crate::scan::{self, Place, Reader};
 use crate::sites::{self, Sites};
 
 /// Marks a trace holds at most: a trace past it is refused ([`TraceError::Nodes`]).
@@ -213,7 +212,8 @@ impl Trace {
     ///
     /// When a run could not be read, a mark not joined or not put on the trace's clock, or a limit is passed.
     pub fn read<P: PieceSources + Sync>(runs: &Runs<P>, id: TraceId) -> Result<Option<Self>, TraceError> {
-        let scan = Scan::of(runs, id)?;
+        let mut reader = Reader::new(runs);
+        let scan = Scan::of(&mut reader, id)?;
         let Some(first) = scan.traced.first() else {
             return Ok(None);
         };
@@ -226,10 +226,9 @@ impl Trace {
             .map(|r| Sites::read(&r.chain))
             .collect::<Result<Vec<_>, _>>()?;
         let mut tree = Tree {
-            runs,
+            reader,
             id,
-            scan: &scan,
-            relations: BTreeMap::new(),
+            scan,
             found: Vec::new(),
             seen: BTreeSet::new(),
         };
@@ -326,46 +325,41 @@ fn reversed_of(mark: &Mark) -> TraceError {
     }
 }
 
-/// Where a mark lies: its run, its lane, its number in the lane.
-type Place = (usize, Lane, u64);
-
 /// What a scan of every lane of the runs found: the marks that record the trace and the marks that name a cause.
 struct Scan {
     /// The marks that record the trace: first those that start it, then those that continue it from a span no run
     /// holds, then the rest; each by run and start.
     traced: Vec<Mark>,
-    /// The places of the marks of the trace that continue it, by the span they continue it from.
+    /// The places in `traced` of the marks that continue the trace, by the span they continue it from.
     continuing: BTreeMap<[u8; 8], Vec<usize>>,
     /// The places of the marks that name a cause, by run and the cause's thread and number.
     caused: BTreeMap<(usize, u32, u64), Vec<Place>>,
 }
 
 impl Scan {
-    fn of<P: PieceSources + Sync>(runs: &Runs<P>, id: TraceId) -> Result<Self, TraceError> {
-        let mut traced = Vec::new();
+    fn of<P: PieceSources + Sync>(reader: &mut Reader<'_, P>, id: TraceId) -> Result<Self, TraceError> {
+        let mut places = Vec::new();
         let mut caused: BTreeMap<_, Vec<Place>> = BTreeMap::new();
         let mut causes: u32 = 0;
-        for (index, run) in runs.runs.iter().enumerate() {
-            for lane in &run.lanes {
-                let reads = run.chain.event_reads(lane.track)?;
-                let relations = Relations::of_chain(&run.chain, None, lane.track)?;
-                for item in reads.iter_items(reads.lower_bound(i64::MIN)?..reads.end_ordinal()) {
-                    let item = item?;
-                    let (trace, cause) = head(lane, &item.payload)?;
-                    if trace.is_some_and(|t| t.trace_id == id) {
-                        traced.push(run.read((index, lane), &relations, Placed::Run(item.ordinal))?);
-                    }
-                    if let Some(cause) = cause {
-                        causes = causes.checked_add(1).ok_or(TraceError::Causes)?;
-                        if causes > CAUSED_MAX.get() {
-                            return Err(TraceError::Causes);
-                        }
-                        let key = (index, cause.thread.get(), cause.seq.get());
-                        caused.entry(key).or_default().push((index, *lane, item.ordinal));
-                    }
-                }
+        scan::each_mark(reader.runs, |seen| {
+            let place = seen.place();
+            if seen.item.trace.is_some_and(|t| t.trace_id == id) {
+                places.push(place);
             }
-        }
+            if let Some(cause) = seen.item.cause {
+                causes = causes
+                    .checked_add(1)
+                    .filter(|&n| n <= CAUSED_MAX.get())
+                    .ok_or(TraceError::Causes)?;
+                let key = (seen.run, cause.thread.get(), cause.seq.get());
+                caused.entry(key).or_default().push(place);
+            }
+            Ok::<_, TraceError>(())
+        })?;
+        let mut traced = places
+            .into_iter()
+            .map(|place| reader.read(place))
+            .collect::<Result<Vec<_>, _>>()?;
         let spans: BTreeSet<[u8; 8]> = traced.iter().map(|m| m.span.0).collect();
         // the roots first: marks that start the trace, then marks continuing it from a span no run holds
         traced.sort_by_key(|m| {
@@ -387,16 +381,6 @@ impl Scan {
     }
 }
 
-/// The trace a mark of `lane` records and the cause it names, from its payload.
-fn head(lane: &Lane, payload: &[u8]) -> Result<(Option<SpanTrace>, Option<MarkId>), shrink_wrap::Error> {
-    let item = if lane.asynchronous {
-        AsyncMarkItem::from_ww_bytes(payload)?.mark
-    } else {
-        MarkItem::from_ww_bytes(payload)?
-    };
-    Ok((item.trace, item.cause))
-}
-
 /// A mark joined to the trace, before it is put on the trace's clock.
 struct Found {
     mark: Mark,
@@ -406,27 +390,28 @@ struct Found {
 
 /// The trace's marks found so far, grown from its roots.
 struct Tree<'a, P: PieceSources> {
-    runs: &'a Runs<P>,
+    reader: Reader<'a, P>,
     id: TraceId,
-    scan: &'a Scan,
-    /// The relations of each lane read, by run and lane.
-    relations: BTreeMap<(usize, TrackId), Relations<'a>>,
+    scan: Scan,
     found: Vec<Found>,
     /// The marks found, by run, lane and number.
     seen: BTreeSet<(usize, TrackId, u64)>,
 }
 
-impl<'a, P: PieceSources + Sync> Tree<'a, P> {
+impl<P: PieceSources + Sync> Tree<'_, P> {
     /// Finds every mark of the trace: from each mark that records it and is not found yet, as a root, every mark
     /// reached from it.
     fn grow(&mut self) -> Result<(), TraceError> {
-        for mark in &self.scan.traced {
+        for at in 0..self.scan.traced.len() {
+            let Some(mark) = self.scan.traced.get(at).cloned() else {
+                continue;
+            };
             if self.seen.contains(&(mark.run, mark.track, mark.ordinal)) {
                 continue;
             }
             let remote_parent = mark.item.trace.and_then(|t| t.parent);
             let mut queue: VecDeque<usize> = self
-                .add(mark.clone(), None, Joined::Root { remote_parent })?
+                .add(mark, None, Joined::Root { remote_parent })?
                 .into_iter()
                 .collect();
             while let Some(at) = queue.pop_front() {
@@ -460,7 +445,7 @@ impl<'a, P: PieceSources + Sync> Tree<'a, P> {
         let nested = if node.start == node.end {
             Vec::new()
         } else {
-            self.runs.nested(&node)?
+            self.reader.runs.nested(&node)?
         };
         let mut children: Vec<(Mark, Joined)> = nested
             .into_iter()
@@ -474,8 +459,9 @@ impl<'a, P: PieceSources + Sync> Tree<'a, P> {
                 .map(|m| (m.clone(), Joined::Continued)),
         );
         let key = (node.run, node.id.thread.get(), node.id.seq.get());
-        for &place in self.scan.caused.get(&key).into_iter().flatten() {
-            let mark = self.read(place)?;
+        let caused = self.scan.caused.get(&key).cloned().unwrap_or_default();
+        for place in caused {
+            let mark = self.reader.read(place)?;
             if self.belongs(&mark) {
                 children.push((mark, Joined::Caused));
             }
@@ -486,26 +472,6 @@ impl<'a, P: PieceSources + Sync> Tree<'a, P> {
     /// Whether `mark`, reached from a mark of the trace, belongs to it: it records no other trace.
     fn belongs(&self, mark: &Mark) -> bool {
         mark.item.trace.is_none_or(|t| t.trace_id == self.id)
-    }
-
-    /// The mark at `place`, which the scan of these runs found.
-    fn read(&mut self, (index, lane, ordinal): Place) -> Result<Mark, TraceError> {
-        let runs = self.runs;
-        let gone = JoinError::Gone {
-            track: lane.track,
-            ordinal,
-        };
-        let run = runs.runs.get(index).ok_or(gone)?;
-        let relations = self.relations(run, (index, lane.track))?;
-        Ok(run.read((index, &lane), relations, Placed::Run(ordinal))?)
-    }
-
-    /// The relations of lane `track` of `run`, number `index`, read once.
-    fn relations(&mut self, run: &'a Run<P>, (index, track): (usize, TrackId)) -> Result<&Relations<'a>, TraceError> {
-        Ok(match self.relations.entry((index, track)) {
-            Entry::Occupied(e) => e.into_mut(),
-            Entry::Vacant(e) => e.insert(Relations::of_chain(&run.chain, None, track)?),
-        })
     }
 }
 

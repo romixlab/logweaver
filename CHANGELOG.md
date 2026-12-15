@@ -32,6 +32,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `Trace::critical_path` and `Trace::sums`: what a trace's end waited on, its time per callsite and field (QRY-1).
 - `logweaver_query::align::Clocks`: runs of several hosts on one clock, through peer maps or UTC, with error bounds (QRY-1).
 - `Value` of `logweaver_core` prints as text: numbers, text as it is, bytes in hex (QRY-1).
+- `overview::Profile`: marks and span time per callsite and per thread of runs read together (QRY-1).
+- `overview::Over`: the spans that took at least a given time, longest first, at most `SPANS_OVER_MAX` (QRY-1).
+- `overview::Problem`: errors and warnings grouped by callsite, with counts, first and last times and a message (QRY-2).
+- `Profile::diff`: per callsite, time and counts before and after, callsites seen in one run first (QRY-3).
 
 ### Changed
 - The host clock's key is per host and boot (`host_clock_key`), no longer the fixed `HOST_CLOCK` on Linux (PROP-3).

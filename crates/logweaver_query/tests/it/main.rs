@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod join;
 #[cfg(test)]
+mod overview;
+#[cfg(test)]
 mod trace;
 
 #[cfg(test)]
