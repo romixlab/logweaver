@@ -8,6 +8,12 @@
 //! values included, until redaction (CAP-7) lands. Target budgets (CAP-16) cap its volume per target.
 //!
 //! Serve it only on a link the application already trusts, such as a local socket or an authenticated connection.
+//!
+//! # Traces
+//!
+//! A call that changes the filter is a span at `info`: `remote.set_filter`, `remote.boost` or `remote.end_boost`,
+//! target `logweaver_remote`. When the call carries the caller's trace context (`CallContext::trace`), the span
+//! continues it: the tool's call and the change it made are one trace.
 
 use exact_units::prefix::Milli;
 use exact_units::{Millis, Nanos, Rounding, Seq};
@@ -32,23 +38,29 @@ impl LogFilter for MarksFilter {
 
     fn set_filter(
         &self,
-        _cx: &CallContext,
+        cx: &CallContext,
         directives: FilterTextOwned,
     ) -> impl Future<Output = Result<FilterTextOwned, CallError<FilterRefused>>> {
+        let mut call = logweaver_marks::span!("remote.set_filter");
+        call.trace_parent(cx.trace.as_ref());
         std::future::ready(replace(&directives))
     }
 
     fn boost(
         &self,
-        _cx: &CallContext,
+        cx: &CallContext,
         directives: FilterTextOwned,
         span: MaxLen<String, SPAN_NAME_MAX>,
         lasting: Millis<u32>,
     ) -> impl Future<Output = Result<BoostNumber, CallError<BoostRefused>>> {
+        let mut call = logweaver_marks::span!("remote.boost");
+        call.trace_parent(cx.trace.as_ref());
         std::future::ready(start_boost(&directives, &span, lasting).map_err(CallError::Api))
     }
 
-    fn end_boost(&self, _cx: &CallContext, boost: BoostNumber) -> impl Future<Output = Result<bool, Error>> {
+    fn end_boost(&self, cx: &CallContext, boost: BoostNumber) -> impl Future<Output = Result<bool, Error>> {
+        let mut call = logweaver_marks::span!("remote.end_boost");
+        call.trace_parent(cx.trace.as_ref());
         let ended = BoostId::new(boost.get()).is_some_and(|id| logweaver_marks::end_boost(id, FilterOrigin::Remote));
         std::future::ready(Ok(ended))
     }

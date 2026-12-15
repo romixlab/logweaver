@@ -17,6 +17,36 @@
 //! let handed_on = request.context().unwrap();
 //! assert_eq!(trace::current(), Some(handed_on));
 //! ```
+//!
+//! # Carriers
+//!
+//! | Carrier | The caller sets | The callee's span takes |
+//! |---|---|---|
+//! | HTTP | header [`TRACEPARENT_HEADER`]: `TraceParent(context).to_string()` | [`parse_traceparent`] of the header |
+//! | WireWeaver call | `CallContext::local().with_trace(context)`, then the call | `CallContext::trace` |
+//! | child process | variable [`TRACEPARENT_ENV`]: `TraceParent(context).to_string()` | [`from_env`] |
+//! | queue message | a field `trace: Option<TraceContext>` | the field |
+//!
+//! [`TraceContext`] is a WireWeaver type, so a message saved or sent with `shrink_wrap` carries the field as it is.
+//! The callee hands it to [`Marker::trace_parent`](crate::Marker::trace_parent) of its span:
+//!
+//! ```
+//! use logweaver_marks::trace::TraceContext;
+//! # logweaver_marks::set_filter(logweaver_marks::Filter::up_to(logweaver_marks::Level::Info));
+//!
+//! struct Job {
+//!     piece: u64,
+//!     trace: Option<TraceContext>,
+//! }
+//!
+//! let (queue, jobs) = std::sync::mpsc::sync_channel(4);
+//! let mut send = logweaver_marks::span!("job.send");
+//! queue.send(Job { piece: 7, trace: send.context() }).unwrap();
+//! let job = jobs.recv().unwrap();
+//! let mut run = logweaver_marks::span!("job.run", piece = job.piece);
+//! run.trace_parent(job.trace.as_ref());
+//! assert_eq!(run.context().map(|c| c.trace_id), job.trace.map(|c| c.trace_id));
+//! ```
 
 use std::cell::RefCell;
 use std::hash::{BuildHasher, Hasher, RandomState};

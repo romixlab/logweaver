@@ -8,6 +8,8 @@ mod async_spans;
 #[cfg(test)]
 mod boosts;
 #[cfg(test)]
+mod carriers;
+#[cfg(test)]
 mod common;
 #[cfg(test)]
 mod contract;

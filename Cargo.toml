@@ -16,6 +16,7 @@ logweaver_core = { path = "crates/logweaver_core" }
 logweaver_log = { path = "crates/logweaver_log" }
 logweaver_macros = { path = "crates/logweaver_macros" }
 logweaver_marks = { path = "crates/logweaver_marks" }
+logweaver_remote = { path = "crates/logweaver_remote" }
 logweaver_remote_api = { path = "crates/logweaver_remote_api" }
 logweaver_testkit = { path = "crates/logweaver_testkit" }
 logweaver_tracing = { path = "crates/logweaver_tracing" }

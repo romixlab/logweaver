@@ -45,6 +45,13 @@ rustix = { workspace = true, features = ["time", "param", "system", "std"] }
 logweaver_testkit = { workspace = true }
 # The project file a run is written into, in a scratch folder
 tempfile = { workspace = true }
+# tests/it/carriers.rs: the filter served over TCP by a child process, called with a trace context
+logweaver_remote = { workspace = true }
+logweaver_remote_api = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+wire_weaver = { workspace = true, features = ["std"] }
+wire_weaver_client = { workspace = true, features = ["byte_stream", "in_process"] }
+wire_weaver_server = { workspace = true, features = ["tokio"] }
 
 [lints]
 workspace = true
