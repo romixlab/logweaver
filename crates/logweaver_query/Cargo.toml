@@ -32,6 +32,8 @@ ww_tape = { workspace = true, features = ["std"] }
 logweaver_marks = { workspace = true }
 logweaver_testkit = { workspace = true }
 tempfile = { workspace = true }
+# Parses the chrome module's JSON back, to check its nesting
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

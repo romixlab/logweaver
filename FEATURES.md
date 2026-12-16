@@ -330,8 +330,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 💡 QRY-5 text-search
 - Search over dynamic strings (error messages, paths): an index or a summary per chunk.
 
-### 📋 QRY-6 chrome-trace-export
-- A run's spans, instants, cause links and series as Chrome trace event JSON, which Perfetto opens.
+### ✅ QRY-6 chrome-trace-export
+- A trace's spans, instants and cause links as Chrome trace event JSON, which Perfetto and `chrome://tracing` open.
+- `chrome::write` writes one process per run, one thread per lane (a pseudo-thread per async span lane, past `ASYNC_TID_BASE`). A span is a complete event, an instant a point event; a node continued or caused from elsewhere gets a flow event pair to its parent. Bounded by `cap`, a `Count<Item, u32>` argument (`EVENTS_MAX` the suggested default).
+- Where: `crates/logweaver_query/src/chrome.rs`.
+- Tested: `chrome::tests` (escaping, microsecond formatting, pseudo-thread ids), `crates/logweaver_query/tests/it/chrome.rs` (the trace of QRY-1's fixture, parsed back: nesting, flow pairs, the cap, a root's remote parent).
 
 ## PROP: across processes and hosts
 

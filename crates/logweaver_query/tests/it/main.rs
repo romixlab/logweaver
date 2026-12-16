@@ -3,6 +3,8 @@
 //! The modules are `cfg(test)`, so their helpers may unwrap as the tests do.
 
 #[cfg(test)]
+mod chrome;
+#[cfg(test)]
 mod join;
 #[cfg(test)]
 mod overview;
