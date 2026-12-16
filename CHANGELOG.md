@@ -36,6 +36,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `overview::Over`: the spans that took at least a given time, longest first, at most `SPANS_OVER_MAX` (QRY-1).
 - `overview::Problem`: errors and warnings grouped by callsite, with counts, first and last times and a message (QRY-2).
 - `Profile::diff`: per callsite, time and counts before and after, callsites seen in one run first (QRY-3).
+- `logweaver_query::chrome::write`: a trace as Chrome trace event JSON, opened by Perfetto (QRY-6).
 
 ### Changed
 - Builds on eventfull 0.103: run records carry `covers_parts` (eventfull CORE-172).

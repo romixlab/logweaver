@@ -853,6 +853,7 @@ dependencies = [
  "logweaver_core",
  "logweaver_marks",
  "logweaver_testkit",
+ "serde_json",
  "shrink_wrap",
  "tempfile",
  "ww_tape",

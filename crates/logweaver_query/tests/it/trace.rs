@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use eventfull_store::ProjectPieces;
 use logweaver_core::{TraceId, parse_traceparent};
 use logweaver_marks::span;
 use logweaver_marks::trace::TraceParent;
@@ -66,9 +67,13 @@ fn trace_child() {
     logging.finish().unwrap();
 }
 
-/// The trace of the home's job, read from the home's run and the node's, given in that order or the other; the job
-/// continues `upstream` when given.
-fn traced_in(root: &Path, node_first: bool, upstream: Option<&str>) -> Trace {
+/// The runs of the home's job and the home's job's trace, read from the home's run and the node's, given in that
+/// order or the other; the job continues `upstream` when given.
+pub(crate) fn runs_and_traced_in(
+    root: &Path,
+    node_first: bool,
+    upstream: Option<&str>,
+) -> (Runs<ProjectPieces>, Trace) {
     let (home, node) = (root.join("home.wwt"), root.join("node.wwt"));
     let mut env = vec![(RUN, text(&home)), (NODE_RUN, text(&node))];
     env.extend(upstream.map(|u| (UPSTREAM, u.to_owned())));
@@ -79,14 +84,22 @@ fn traced_in(root: &Path, node_first: bool, upstream: Option<&str>) -> Trace {
     if node_first {
         chains.reverse();
     }
-    Trace::read(&Runs::new(chains).unwrap(), id).unwrap().unwrap()
+    let runs = Runs::new(chains).unwrap();
+    let trace = Trace::read(&runs, id).unwrap().unwrap();
+    (runs, trace)
 }
 
-fn traced(root: &Path) -> Trace {
+/// The trace of the home's job, read from the home's run and the node's, given in that order or the other; the job
+/// continues `upstream` when given.
+pub(crate) fn traced_in(root: &Path, node_first: bool, upstream: Option<&str>) -> Trace {
+    runs_and_traced_in(root, node_first, upstream).1
+}
+
+pub(crate) fn traced(root: &Path) -> Trace {
     traced_in(root, false, None)
 }
 
-fn named<'a>(trace: &'a Trace, name: &str) -> Vec<(NodeId, &'a Node)> {
+pub(crate) fn named<'a>(trace: &'a Trace, name: &str) -> Vec<(NodeId, &'a Node)> {
     let nodes = trace.nodes.iter().enumerate().map(|(i, n)| (NodeId(i), n));
     nodes.filter(|(_, n)| n.name() == Some(name)).collect()
 }
