@@ -38,6 +38,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `Profile::diff`: per callsite, time and counts before and after, callsites seen in one run first (QRY-3).
 
 ### Changed
+- Builds on eventfull 0.103: run records carry `covers_parts` (eventfull CORE-172).
 - The host clock's key is per host and boot (`host_clock_key`), no longer the fixed `HOST_CLOCK` on Linux (PROP-3).
 - Text or bytes past a mark's argument room are cut to fit and marked, no longer lost whole (CAP-29).
 - `WriteError` gains the variant `Echo`: the echo's thread could not be started (CAP-28).
