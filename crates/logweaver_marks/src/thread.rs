@@ -26,6 +26,8 @@ pub struct ThreadInfo<'a> {
     pub id: ThreadId,
     /// Its name, or `thread N` for a thread without one.
     pub name: &'a str,
+    /// It was given a name.
+    pub named: bool,
     /// Records it dropped on a full buffer since the last drain: the gap is between the last record handed on before
     /// and the first one now.
     pub dropped: Count<units::Record, u64>,
@@ -50,6 +52,16 @@ pub(crate) fn buffer_capacity() -> usize {
     usize::try_from(thread_buffer().get()).unwrap_or(usize::MAX)
 }
 
+/// A thread that ended, every record it made handed on: see [`crate::Sink::ended`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadEnded {
+    /// Its number.
+    pub id: ThreadId,
+    /// The first number of the threads whose every record starts after its last one ended. A thread numbered lower
+    /// marked while it still ran, or may have.
+    pub later: u32,
+}
+
 /// What a thread hands the drains: its records and its grants of the targets' budgets.
 #[derive(Debug)]
 pub(crate) struct Buffer {
@@ -64,6 +76,8 @@ pub(crate) struct Buffer {
 pub(crate) struct ThreadBuf {
     pub(crate) id: ThreadId,
     pub(crate) name: String,
+    /// It was given its name; without one the name is its number.
+    pub(crate) named: bool,
     /// Its records and grants.
     pub(crate) buffer: Mutex<Buffer>,
     /// Records dropped on the full buffer since the last drain; changed and read only under the buffer's lock.
@@ -72,6 +86,10 @@ pub(crate) struct ThreadBuf {
     pub(crate) open: Mutex<Table>,
     /// Set when the thread ended: no record is added after.
     pub(crate) ended: AtomicBool,
+    /// Read once it ended: the first number of the threads that registered after it did.
+    pub(crate) later: AtomicU32,
+    /// Set by the drain that told its sink of the end.
+    pub(crate) told: AtomicBool,
     /// Set by the drain that took the records left after the thread and the async spans it opened ended: the list
     /// lets it go.
     pub(crate) released: AtomicBool,
@@ -87,18 +105,24 @@ struct Local(Arc<ThreadBuf>);
 
 impl Drop for Local {
     fn drop(&mut self) {
+        // An exchange with the one in `register`: a thread that reads this number or a later one started after this
+        // point, and its clock reads no earlier than this thread's did
+        let later = NEXT_THREAD.fetch_add(0, Ordering::AcqRel);
+        self.0.later.store(later, Ordering::Relaxed);
         self.0.ended.store(true, Ordering::Release);
     }
 }
 
 fn register() -> Option<Local> {
-    let id = ThreadId::new(NEXT_THREAD.fetch_add(1, Ordering::Relaxed))?;
-    let name = std::thread::current()
+    let id = ThreadId::new(NEXT_THREAD.fetch_add(1, Ordering::AcqRel))?;
+    let thread = std::thread::current();
+    let name = thread
         .name()
         .map_or_else(|| format!("thread {}", id.get()), str::to_owned);
     let buf = Arc::new(ThreadBuf {
         id,
         name,
+        named: thread.name().is_some(),
         buffer: Mutex::new(Buffer {
             records: Vec::with_capacity(buffer_capacity()),
             credits: Credits::default(),
@@ -106,6 +130,8 @@ fn register() -> Option<Local> {
         dropped: AtomicU64::new(0),
         open: Mutex::default(),
         ended: AtomicBool::new(false),
+        later: AtomicU32::new(0),
+        told: AtomicBool::new(false),
         released: AtomicBool::new(false),
     });
     lock(&THREADS).push(Arc::clone(&buf));
@@ -119,6 +145,13 @@ thread_local! {
 /// The calling thread's id, registering the thread; `None` once its thread-locals are gone or ids ran out.
 pub(crate) fn current_id() -> Option<ThreadId> {
     LOCAL.try_with(|l| l.as_ref().map(|l| l.0.id)).ok().flatten()
+}
+
+/// Registers the calling thread, unless it is.
+#[cold]
+fn enter() {
+    // A thread whose thread-locals are gone stays unregistered: its marks are counted dropped as they end
+    let _registered = LOCAL.try_with(|_| ());
 }
 
 /// The calling thread's buffer, registering the thread; `None` as [`current_id`] gives it.
@@ -216,11 +249,16 @@ pub(crate) fn leave(depth: u16) {
     STATE.with(|s| s.depth.set(depth));
 }
 
-/// The number of the calling thread's next mark, from 1.
+/// The number of the calling thread's next mark, from 1. The first registers the thread, so it is taken before the mark
+/// reads its start: a thread that registered after another ended then has no mark that starts before that end.
 #[inline]
 pub(crate) fn next_seq() -> Seq<units::Event, u64> {
     STATE.with(|s| {
-        let next = s.seq.get().next();
+        let last = s.seq.get();
+        if last.get() == 0 {
+            enter();
+        }
+        let next = last.next();
         s.seq.set(next);
         next
     })

@@ -121,8 +121,7 @@ fn thread_name<P: PieceSources>(runs: &Runs<P>, mark: &Mark) -> String {
     if lane.asynchronous {
         return format!("async {}", lane.depth);
     }
-    let name = crate::scan::thread_name(run, lane);
-    if name.is_empty() { fallback() } else { name }
+    crate::scan::thread_of(run, lane, mark)
 }
 
 /// A `"M"` metadata event naming `pid` or `tid`'s `name` as `value`.

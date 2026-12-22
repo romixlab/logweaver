@@ -217,7 +217,7 @@ pub use selection::{
     max_level_boosted, on_replace, selects, set_filter, set_filter_from,
 };
 pub use text::{TEXT_MAX, Text};
-pub use thread::{THREAD_BUFFER_DEFAULT, ThreadInfo, set_thread_buffer, thread_buffer};
+pub use thread::{THREAD_BUFFER_DEFAULT, ThreadEnded, ThreadInfo, set_thread_buffer, thread_buffer};
 
 /// The proc macros the logging macros expand through; not an API of its own.
 #[doc(hidden)]

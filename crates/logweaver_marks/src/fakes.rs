@@ -4,8 +4,8 @@ use exact_units::{Count, Nanos, units};
 use logweaver_core::SpanTrace;
 
 use crate::{
-    AsyncEnd, BoostChange, Callsite, CallsiteId, FilterChange, MarkId, OverBudget, Records, Sink, ThreadId, ThreadInfo,
-    Value,
+    AsyncEnd, BoostChange, Callsite, CallsiteId, FilterChange, MarkId, OverBudget, Records, Sink, ThreadEnded,
+    ThreadId, ThreadInfo, Value,
 };
 
 /// An argument's value, copied out of the drain.
@@ -84,6 +84,8 @@ pub struct Collect {
     pub broken: usize,
     /// Each callsite handed or record taken, in order: `Ok` a callsite, `Err` a record's callsite.
     pub order: Vec<Result<CallsiteId, CallsiteId>>,
+    /// The threads that ended ([`Sink::ended`]), each with how many marks were handed on before.
+    pub ended: Vec<(ThreadEnded, usize)>,
     /// Drains ended ([`Sink::drained`]), and how many records and gauges were handed before the last one ended.
     pub drained: Vec<(usize, usize)>,
 }
@@ -131,6 +133,10 @@ impl Sink for Collect {
         if records.broken() {
             self.broken = self.broken.saturating_add(1);
         }
+    }
+
+    fn ended(&mut self, thread: ThreadEnded) {
+        self.ended.push((thread, self.marks.len()));
     }
 
     fn gauge(&mut self, at: Nanos<u64>, name: &'static str, value: i64) {

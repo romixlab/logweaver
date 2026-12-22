@@ -101,10 +101,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - times in ns of the host's monotonic clock (key 0x4057), which lines up with live data on the host clock with no map;
   - the marks' clock and its map to the host clock, read once at the start with an error bound;
   - the API bundle of `logweaver_core`, so a reader decodes the run without logweaver's crates (`run_options`).
-- Limits are settings: `depth_max` and `lanes_max`; a record past them is counted lost. `seal_every` says how often chunks are sealed.
+- Once the drain took the last records of an ended thread (`Sink::ended`), a thread that started later takes its lanes. That is one of the same name, or any thread for lanes named `shared`. Marks of two threads never overlap on a lane.
+- Threads without a name use `shared` lanes; threads of new names do too, once the run holds half of `lanes_max`.
+- Limits are settings: `depth_max` and `lanes_max`, which bounds the threads that mark at once; a record past them is counted lost. `seal_every` says how often chunks are sealed.
 - A crash of the process loses the records not drained, and those drained but neither sealed nor in the live log. A crash of the machine also loses what the system had not written.
-- Where: `crates/logweaver/src` (`writer.rs`, `tracks.rs` for the track definitions, `clock.rs` for the clocks and the map).
-- Tested: `crates/logweaver/tests/it/contract.rs` on a run in memory; `tests/it/crash.rs` kills a writing process with SIGKILL; `tests/it/losses.rs`; its cost limits in BENCH-1.
+- Where: `crates/logweaver/src` (`writer.rs`, `lanes.rs` for the threads' lanes, `tracks.rs` for the track definitions, `clock.rs` for the clocks and the map).
+- Tested: `crates/logweaver/tests/it/contract.rs` on a run in memory; `tests/it/crash.rs` kills a writing process with SIGKILL; `tests/it/losses.rs`; its cost limits in BENCH-1. `tests/it/lanes.rs` keeps the newest of 100 000 threads in one run.
 
 ### 📋 CAP-5 ring-writer
 - The buffers go into a collector's ring (RING-1) instead: a crash loses nothing that was written.
@@ -346,9 +348,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ PROP-2 remote-parents
 - Runs of several processes read together: a span joins its remote parent by id; fan-in as links.
-- `logweaver_query::join::Runs` gives `span`, `remote_parent` (`Parent::Absent` when the parent's run is missing), `continued_by`, and for fan-in `links` and `enclosing`. A link is a mark nested in the span whose `trace_parent` is another request's context; it adds no saved kind. Lanes are found by `tracks::lane_key`.
+- `logweaver_query::join::Runs` gives `span`, `remote_parent` (`Parent::Absent` when the parent's run is missing), `continued_by`, and for fan-in `links` and `enclosing`. A link is a mark nested in the span whose `trace_parent` is another request's context; it adds no saved kind. A mark is looked for on the lanes keyed by its thread (`tracks::lane_key`), then on the others; the lanes of one thread share its name.
 - Where: `crates/logweaver_query/src/join.rs`, `crates/logweaver/src/tracks.rs`; docs in `docs/spans.md`.
-- Tested: `crates/logweaver_query/tests/it/join.rs` (two child processes' project files: remote parent, continuations, a link and its batch, a parent whose run is missing).
+- Tested: `crates/logweaver_query/tests/it/join.rs` (two child processes' project files: remote parent, continuations, a link and its batch, a parent whose run is missing). `tests/it/lanes.rs`: threads on one set of lanes.
 
 ### ✅ PROP-3 clock-alignment
 - A request and its response give an offset between two hosts' clocks with an error bound; the pairs make a clock map between the runs.

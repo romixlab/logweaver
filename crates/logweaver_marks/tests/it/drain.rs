@@ -135,3 +135,56 @@ fn draining_hands_everything_on_by_its_stop() {
     let drain_thread = sink.threads.iter().any(|(_, name, _)| name == "logweaver drain");
     assert!(!drain_thread, "the drain thread records nothing of its own");
 }
+
+#[test]
+fn a_thread_s_end_is_told_once_after_its_last_records() {
+    set_filter(Filter::up_to(Level::Trace));
+    let mut drain = Drain::new();
+    let worker = std::thread::spawn(|| drop(span(&WORK)));
+    worker.join().unwrap();
+    let mut sink = Collect::default();
+    drain.drain(&mut sink);
+    drain.drain(&mut sink);
+    let [(ended, marks)] = <[_; 1]>::try_from(sink.ended.clone()).unwrap();
+    assert_eq!(sink.marks.first().map(|m| m.id.thread), Some(ended.id));
+    assert_eq!(marks, 1, "its record came before");
+
+    std::thread::spawn(|| drop(span(&WORK))).join().unwrap();
+    drain.drain(&mut sink);
+    let later = sink.marks.last().unwrap();
+    assert!(later.id.thread.get() >= ended.later, "it started after the end");
+    let first_end = sink.marks.first().unwrap().end;
+    assert!(later.start >= first_end, "and so did its marks");
+}
+
+#[test]
+fn a_thread_that_marks_before_another_ends_is_numbered_below_its_later_ones() {
+    set_filter(Filter::up_to(Level::Trace));
+    let mut drain = Drain::new();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let (began, seen) = std::sync::mpsc::channel();
+    let first = std::thread::spawn(move || {
+        drop(span(&WORK));
+        began.send(()).unwrap();
+        wait.recv().unwrap();
+    });
+    seen.recv().unwrap();
+    let (go_open, wait_open) = std::sync::mpsc::channel::<()>();
+    let (began, seen) = std::sync::mpsc::channel();
+    // Its span is open, not yet recorded, as the first thread ends
+    let second = std::thread::spawn(move || {
+        let _open = span(&WORK);
+        began.send(()).unwrap();
+        wait_open.recv().unwrap();
+    });
+    seen.recv().unwrap();
+    go.send(()).unwrap();
+    first.join().unwrap();
+    go_open.send(()).unwrap();
+    second.join().unwrap();
+
+    let mut sink = Collect::default();
+    drain.drain(&mut sink);
+    let [(first, _), (second, _)] = <[_; 2]>::try_from(sink.ended).unwrap();
+    assert!(second.id.get() < first.later, "{second:?} ran beside {first:?}");
+}

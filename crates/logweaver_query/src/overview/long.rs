@@ -81,7 +81,7 @@ impl Over {
                 thread: runs
                     .runs
                     .get(run)
-                    .map(|r| scan::thread_name(r, &lane))
+                    .map(|r| scan::thread_of(r, &lane, &mark))
                     .unwrap_or_default(),
                 length: Nanos::new(length),
                 mark,

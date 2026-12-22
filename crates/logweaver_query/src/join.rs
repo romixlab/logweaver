@@ -3,7 +3,8 @@
 //!
 //! Every mark of a lane carries its W3C span id and, when it continues a trace handed on from another thread or
 //! process, its remote parent's span id: the lane's relations `trace.span` and `trace.parent`. A span is found by its
-//! id among the lanes of its thread, which the run's key ([`SpanIds`]) gives, and the async lanes. The spans that
+//! id among the lanes added for its thread, which the run's key ([`SpanIds`]) gives, and the async lanes, then among the
+//! others: a thread may have taken the lanes of one that ended before it. The spans that
 //! continue a span are found by their `trace.parent` among every lane of every run.
 //!
 //! The values are kept beside the items, with no index. A lookup scans the chunks of each lane it searches, at most
@@ -26,6 +27,7 @@
 //! }
 //! ```
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use eventfull_core::TrackId;
@@ -56,6 +58,8 @@ pub(crate) struct Run<P: PieceSources> {
 pub(crate) struct Lane {
     pub(crate) track: TrackId,
     key: TrackKey,
+    /// The place of its thread's name among the names of the run's lanes: the lanes of one thread have one.
+    thread: usize,
     /// The clock its items' times count: its run's host clock.
     pub(crate) clock: ClockKey,
     pub(crate) depth: u16,
@@ -206,13 +210,18 @@ impl<P: PieceSources + Sync> Runs<P> {
         let mut found = Vec::new();
         for (index, run) in self.runs.iter().enumerate() {
             for mark in run.keys.iter().filter_map(|k| k.mark_id(span)) {
-                let lanes = run
-                    .lanes
-                    .iter()
-                    .filter(|l| l.asynchronous || l.key == tracks::lane_key(mark.thread, l.depth));
-                for lane in lanes {
-                    let marks = run.find((index, lane), tracks::TRACE_SPAN, span)?;
-                    found.extend(marks.into_iter().filter(|m| m.id == mark));
+                // Its thread took the lanes of an earlier one, unless a lane was added for it: those are looked at first
+                let own = |l: &&Lane| l.asynchronous || l.key == tracks::lane_key(mark.thread, l.depth);
+                let (first, rest): (Vec<_>, Vec<_>) = run.lanes.iter().partition(own);
+                for lanes in [first, rest] {
+                    let before = found.len();
+                    for lane in lanes {
+                        let marks = run.find((index, lane), tracks::TRACE_SPAN, span)?;
+                        found.extend(marks.into_iter().filter(|m| m.id == mark));
+                    }
+                    if found.len() != before {
+                        break;
+                    }
                 }
             }
         }
@@ -275,7 +284,9 @@ impl<P: PieceSources + Sync> Runs<P> {
             return Ok(None);
         };
         let relations = Relations::of_chain(&run.chain, None, lane.track)?;
-        run.read((mark.run, lane), &relations, Placed::Run(ordinal)).map(Some)
+        let around = run.read((mark.run, lane), &relations, Placed::Run(ordinal))?;
+        // The lane holds the marks of earlier and later threads too
+        Ok(Some(around).filter(|m| m.id.thread == mark.id.thread))
     }
 
     /// The marks nested in span `mark`, one deeper on its thread, that continue a trace from another span: the
@@ -311,7 +322,10 @@ impl<P: PieceSources + Sync> Runs<P> {
             if times.end > mark.end.0 {
                 continue;
             }
-            nested.push(run.read((mark.run, lane), &relations, Placed::Run(ordinal))?);
+            let inside = run.read((mark.run, lane), &relations, Placed::Run(ordinal))?;
+            if inside.id.thread == mark.id.thread {
+                nested.push(inside);
+            }
         }
         Ok(nested)
     }
@@ -319,8 +333,9 @@ impl<P: PieceSources + Sync> Runs<P> {
     /// The run of `mark` and its thread's lane at `depth`.
     pub(crate) fn lane_of(&self, mark: &Mark, depth: u16) -> Option<(&Run<P>, &Lane)> {
         let run = self.runs.get(mark.run)?;
-        let key = tracks::lane_key(mark.id.thread, depth);
-        let lane = run.lanes.iter().find(|l| !l.asynchronous && l.key == key)?;
+        let own = run.lanes.iter().find(|l| l.track == mark.track)?;
+        let mut at_depth = run.lanes.iter().filter(|l| !l.asynchronous && l.depth == depth);
+        let lane = at_depth.find(|l| l.thread == own.thread)?;
         Some((run, lane))
     }
 }
@@ -337,10 +352,11 @@ impl<P: PieceSources + Sync> Run<P> {
                 }
             }
         }
+        let mut names: BTreeMap<&str, usize> = BTreeMap::new();
         let lanes = chain
             .tracks()
             .filter_map(|(track, def)| Some((track, def?)))
-            .filter_map(|(track, def)| Lane::of(track, def, described).transpose())
+            .filter_map(|(track, def)| Lane::of(track, def, (described, &mut names)).transpose())
             .collect::<Result<_, _>>()?;
         Ok(Self { chain, keys, lanes })
     }
@@ -412,8 +428,12 @@ impl<P: PieceSources + Sync> Run<P> {
 }
 
 impl Lane {
-    /// The lane `track`, defined as `def`; `None` for a track that is not a lane of marks.
-    fn of(track: TrackId, def: &TrackDefOwned, described: &Described) -> Result<Option<Self>, JoinError> {
+    /// The lane `track`, defined as `def`, its thread numbered in `names`; `None` for a track that is not a lane of marks.
+    fn of<'a>(
+        track: TrackId,
+        def: &'a TrackDefOwned,
+        (described, names): (&Described, &mut BTreeMap<&'a str, usize>),
+    ) -> Result<Option<Self>, JoinError> {
         let dimension = |name: &str| def.dimensions.iter().find(|d| d.name == name).map(|d| d.value.as_str());
         let (Some(thread), Some(depth)) = (dimension(tracks::THREAD), dimension(tracks::DEPTH)) else {
             return Ok(None);
@@ -423,9 +443,11 @@ impl Lane {
             .clocks
             .get(&def.clock.get())
             .ok_or(JoinError::Unclocked { track })?;
+        let next = names.len();
         Ok(Some(Self {
             track,
             key: def.key,
+            thread: *names.entry(thread).or_insert(next),
             clock: clock.key(),
             depth,
             asynchronous: thread == tracks::ASYNC,

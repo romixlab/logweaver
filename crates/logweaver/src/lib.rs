@@ -35,6 +35,7 @@ mod cutting;
 mod echo;
 mod error;
 pub mod files;
+mod lanes;
 pub mod peers;
 pub mod sample;
 mod setup;

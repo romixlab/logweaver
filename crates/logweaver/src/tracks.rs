@@ -55,6 +55,11 @@ pub const TRACE_PARENT: &str = "trace.parent";
 pub const THREAD: &str = "thread";
 /// The thread the lanes of async spans name: they belong to none.
 pub const ASYNC: &str = "async";
+/// The thread the lanes of threads of any name give.
+///
+/// They hold threads without a name of their own, one after the other, and named ones past the names the run keeps
+/// lanes for. More such lanes at one depth are `shared #2` and on.
+pub const SHARED: &str = "shared";
 /// The dimension naming a lane's depth: how many spans of its thread were open around its records. The lanes of async
 /// spans are numbered by it, each span on the first lane that was free when it started.
 pub const DEPTH: &str = "depth";
@@ -122,7 +127,17 @@ fn track(
     }
 }
 
-/// The key of the lane of thread `thread` at depth `depth`: a reader finds a mark's lanes by the thread of its id.
+/// Whether `thread`, as a lane's dimension [`THREAD`] gives it, stands for threads of no name of their own ([`SHARED`]).
+pub fn is_shared(thread: &str) -> bool {
+    thread
+        .strip_prefix(SHARED)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(" #"))
+}
+
+/// The key of a lane at depth `depth` whose first thread was `thread`.
+///
+/// A thread that ended gives its lanes to a later one, so a mark also lies on a lane keyed by an earlier thread. The
+/// lanes of one thread at its depths have one [`THREAD`] dimension, and no other lane of the run has it.
 pub fn lane_key(thread: ThreadId, depth: u16) -> TrackKey {
     ww_tape::track_key(KEY_SPACE, &lane_segments(thread.get(), depth))
 }

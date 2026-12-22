@@ -43,7 +43,8 @@ pub struct SiteTime {
 pub struct ThreadTime {
     /// Its run: the index of its chain among those [`Runs::new`] took.
     pub run: usize,
-    /// Its name, as the run's lanes give it.
+    /// Its name, as the run's lanes give it: threads of one name that ran one after the other are one, and so are those
+    /// without a name ([`SHARED`](logweaver::tracks::SHARED)).
     pub thread: String,
     /// Its marks at every depth.
     pub count: Count<units::Item, u64>,

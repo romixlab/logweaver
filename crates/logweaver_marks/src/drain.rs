@@ -18,7 +18,7 @@ use crate::mark::suppress;
 use crate::record::Records;
 use crate::selection;
 use crate::sync::lock;
-use crate::thread::{self, ThreadBuf, ThreadInfo};
+use crate::thread::{self, ThreadBuf, ThreadEnded, ThreadInfo};
 
 /// How often to drain: [`crate::THREAD_BUFFER_DEFAULT`] holds a thread's marks of this long at 600 000 spans a second.
 pub const DRAIN_EVERY: Millis<u64> = Millis::new(10);
@@ -30,6 +30,11 @@ pub trait Sink {
 
     /// The records of one thread since the last drain, oldest first.
     fn records(&mut self, thread: ThreadInfo<'_>, records: Records<'_>);
+
+    /// A thread ended and every record it made was handed on; called once per thread. A writer gives what it kept for the
+    /// thread to a later one. An async span the thread opened may still end, on another thread. The default does
+    /// nothing.
+    fn ended(&mut self, _thread: ThreadEnded) {}
 
     /// The value of a gauge at time `at`.
     fn gauge(&mut self, at: Nanos<u64>, name: &'static str, value: i64);
@@ -110,11 +115,18 @@ impl Drain {
                 let info = ThreadInfo {
                     id: buf.id,
                     name: &buf.name,
+                    named: buf.named,
                     dropped,
                 };
                 sink.records(info, Records::new(&self.spare, buf.id));
             }
             self.spare.clear();
+            if ended && !buf.told.swap(true, Ordering::Relaxed) {
+                sink.ended(ThreadEnded {
+                    id: buf.id,
+                    later: buf.later.load(Ordering::Relaxed),
+                });
+            }
             if ended && lock(&buf.open).is_empty() {
                 buf.released.store(true, Ordering::Relaxed);
             }
@@ -270,7 +282,7 @@ impl<S: Sink + Send + 'static> Draining<S> {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicBool, AtomicU64};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
     use super::take;
     use crate::budget::Credits;
@@ -288,6 +300,7 @@ mod tests {
         ThreadBuf {
             id: ThreadId::new(1).unwrap(),
             name: "full".to_owned(),
+            named: true,
             buffer: Mutex::new(Buffer {
                 records,
                 credits: Credits::default(),
@@ -295,6 +308,8 @@ mod tests {
             dropped: AtomicU64::new(0),
             open: Mutex::default(),
             ended: AtomicBool::new(false),
+            later: AtomicU32::new(0),
+            told: AtomicBool::new(false),
             released: AtomicBool::new(false),
         }
     }

@@ -7,6 +7,8 @@ mod chrome;
 #[cfg(test)]
 mod join;
 #[cfg(test)]
+mod lanes;
+#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod trace;

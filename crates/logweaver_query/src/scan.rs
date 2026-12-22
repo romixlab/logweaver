@@ -85,6 +85,17 @@ pub(crate) fn thread_name<P: PieceSources>(run: &Run<P>, lane: &Lane) -> String 
     thread.map(|d| d.value.clone()).unwrap_or_default()
 }
 
+/// The name of `mark`'s thread, which `lane` of `run` holds: the lane's, or `thread N` where the lane's is shared by
+/// threads without one ([`tracks::SHARED`]) or gone.
+pub(crate) fn thread_of<P: PieceSources>(run: &Run<P>, lane: &Lane, mark: &Mark) -> String {
+    let name = thread_name(run, lane);
+    if name.is_empty() || tracks::is_shared(&name) {
+        format!("thread {}", mark.id.thread.get())
+    } else {
+        name
+    }
+}
+
 /// Reads marks by place, each lane's relations read once.
 pub(crate) struct Reader<'a, P: PieceSources> {
     pub(crate) runs: &'a Runs<P>,

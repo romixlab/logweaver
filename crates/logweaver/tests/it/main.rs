@@ -26,6 +26,8 @@ mod files;
 #[cfg(test)]
 mod filters;
 #[cfg(test)]
+mod lanes;
+#[cfg(test)]
 mod losses;
 #[cfg(test)]
 mod peers;

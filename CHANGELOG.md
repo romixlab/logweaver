@@ -39,11 +39,16 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_query::chrome::write`: a trace as Chrome trace event JSON, opened by Perfetto (QRY-6).
 
 ### Changed
+- A second thread of a name in use has lanes named `NAME #2`, no longer its thread number (CAP-4).
 - Builds on eventfull 0.103: run records carry `covers_parts` (eventfull CORE-172).
 - The host clock's key is per host and boot (`host_clock_key`), no longer the fixed `HOST_CLOCK` on Linux (PROP-3).
 - Text or bytes past a mark's argument room are cut to fit and marked, no longer lost whole (CAP-29).
 - `WriteError` gains the variant `Echo`: the echo's thread could not be started (CAP-28).
 - Updates to eventfull 0.102.0, wire_weaver commit 75ad8803 and exact_units a0ffe7d9; ww_tape stays 0.30.0.
+
+### Fixed
+- Threads that ended give their lanes to later ones: long runs no longer lose the newest records (CAP-4).
+- `Runs::span`, `enclosing`, `links`: marks of threads that shared lanes are never taken for each other's (PROP-2).
 
 ## [0.9.3] - 2026-12-13
 

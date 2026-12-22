@@ -60,7 +60,9 @@ impl Read {
     }
 
     pub fn items(&self, track: TrackId) -> Vec<EventItem> {
-        self.r.items(track, None).unwrap().items
+        let read = self.r.items(track, None).unwrap();
+        assert_eq!(read.stopped, None, "every chunk reads");
+        read.items
     }
 
     /// The callsite definitions in force at the run's end, by number.

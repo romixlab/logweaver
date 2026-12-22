@@ -91,6 +91,7 @@ impl Open {
                 Nest::At => thread::depth(false),
                 Nest::Async => 0,
             },
+            // Before `start` is read, as it registers the thread
             seq: thread::next_seq(),
             cause: None,
             args: ArgBuf::new(nest != Nest::Async && matches!(callsite.level(), Level::Error | Level::Warn)),

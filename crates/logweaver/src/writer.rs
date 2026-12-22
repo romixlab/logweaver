@@ -1,13 +1,14 @@
 //! The in-process writer: drained records into a run of an eventfull store.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use eventfull_store::{EventsWriter, RunFile, RunOptions};
 use eventfull_time::MapSegment;
 use exact_units::{Bytes, Count, Millis, Nanos, Seq, units};
 use logweaver_core::{BoostEnd, CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem, SpanId, SpanTrace};
 use logweaver_marks::{
-    Args, BoostChange, Callsite, CallsiteId, FilterChange, Mark, MarkId, OverBudget, Records, Sink, ThreadInfo,
+    Args, BoostChange, Callsite, CallsiteId, FilterChange, Mark, MarkId, OverBudget, Records, Sink, ThreadEnded,
+    ThreadInfo,
 };
 use shrink_wrap::prelude::*;
 use ww_tape::TrackRepeat;
@@ -16,10 +17,13 @@ use crate::async_spans::{AsyncSpans, Into};
 use crate::clock::{self, Epoch, Wall};
 use crate::cutting::{Cuts, Cutting, Trimmer};
 use crate::echo::{Echo, Echoing};
+use crate::lanes::{Set, ThreadLanes};
 use crate::peers::Peers;
 use crate::sample::{Probe, Sampler};
 use crate::{WriteError, tracks};
 
+/// Lanes are named after their threads until the run holds one in this many of [`Settings::lanes_max`].
+const NAMED_PART: u32 = 2;
 /// Bytes a record's item takes at most: its fixed fields and a cause in 64, and its arguments, which
 /// [`logweaver_marks::ARGS_MAX`], a count in a `u8`, keeps under 256.
 const ITEM_MAX: Bytes<u16> = Bytes::new(64 + 256);
@@ -44,6 +48,8 @@ pub struct Settings {
     /// async spans: past it, the last one takes spans that overlap.
     pub depth_max: u16,
     /// Lanes, of all threads and depths, the run holds at most: a record that would need one more is counted lost.
+    /// A thread that ended gives its lanes to a later one, so it bounds the threads that mark at once, not those of the
+    /// run's life. Past half of it, threads of new names share lanes ([`tracks::SHARED`]).
     pub lanes_max: u32,
     /// How often a probe given to [`Writer::sample`] is sampled. Checked at the end of each drain, so a sample
     /// comes at most this often, and late by up to a drain's period.
@@ -80,7 +86,9 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 /// - a map track from the host clock to UTC ([`clock::UTC_CLOCK`]), its first segment read when the writer began,
 ///   from the marks' epoch on;
 /// - an events track per thread and depth (a lane), spans and instants as `MarkItem`s, with the dimensions
-///   [`tracks::THREAD`] and [`tracks::DEPTH`];
+///   [`tracks::THREAD`] and [`tracks::DEPTH`]. Once a thread ended and its last record was written, a thread that
+///   started after its end takes its lanes: one of its name, or any for lanes named [`tracks::SHARED`]. Marks of two
+///   threads never overlap on a lane;
 /// - lanes of async spans ([`logweaver_marks::AsyncSpan`]) as `AsyncMarkItem`s, their thread [`tracks::ASYNC`]: each
 ///   span on the first lane that was free when it started, so those of one lane do not overlap;
 /// - the keyed state track [`tracks::OPEN_SPANS`] on the marks' clock: an `OpenSpanItem` for each async span open at a
@@ -120,8 +128,7 @@ pub struct Writer {
     settings: Settings,
     epoch: Epoch,
     host: u32,
-    threads: BTreeMap<u32, Thread>,
-    names: BTreeSet<String>,
+    threads: ThreadLanes,
     defined: BTreeSet<u32>,
     lanes: u32,
     async_spans: AsyncSpans,
@@ -146,7 +153,7 @@ impl std::fmt::Debug for Writer {
         f.debug_struct("Writer")
             .field("settings", &self.settings)
             .field("epoch", &self.epoch)
-            .field("threads", &self.threads.len())
+            .field("threads", &self.threads.threads())
             .field("lanes", &self.lanes)
             .field("lost", &self.lost)
             .field("echo", &self.echo)
@@ -209,12 +216,6 @@ impl Own {
     }
 }
 
-/// A thread's lanes, by depth, and the name its dimension holds.
-struct Thread {
-    name: String,
-    lanes: Vec<Option<EventsWriter>>,
-}
-
 impl Writer {
     /// A writer into `run`, begun with [`run_options`]: it adds the clocks, the map between them and its tracks.
     pub fn new(mut run: RunFile, settings: Settings) -> Result<Self, WriteError> {
@@ -228,9 +229,7 @@ impl Writer {
             settings,
             epoch,
             host,
-            threads: BTreeMap::new(),
-            // A thread of this name gets its number after it, as a second one of any name does
-            names: BTreeSet::from([tracks::ASYNC.to_owned()]),
+            threads: ThreadLanes::new(),
             defined: BTreeSet::new(),
             lanes: 0,
             async_spans: AsyncSpans::default(),
@@ -336,11 +335,7 @@ impl Writer {
     }
 
     fn seal_tracks(&mut self) -> Result<(), WriteError> {
-        for thread in self.threads.values_mut() {
-            for lane in thread.lanes.iter_mut().flatten() {
-                lane.seal()?;
-            }
-        }
+        self.threads.seal()?;
         self.async_spans.seal()?;
         self.own.seal()?;
         self.peers.seal()?;
@@ -579,31 +574,8 @@ impl Writer {
         Ok(())
     }
 
-    /// The thread `info` names, its dimension's name taken on its first records: a later thread of the same name gets
-    /// its number after it.
-    fn add_thread(&mut self, info: &ThreadInfo<'_>) {
-        let id = info.id.get();
-        if self.threads.contains_key(&id) {
-            return;
-        }
-        let mut name = info.name.to_owned();
-        if name.is_empty() || self.names.contains(&name) {
-            name = format!("{} #{id}", info.name);
-        }
-        self.names.insert(name.clone());
-        self.threads.insert(
-            id,
-            Thread {
-                name,
-                lanes: Vec::new(),
-            },
-        );
-    }
-
     fn write_records(&mut self, info: &ThreadInfo<'_>, records: &mut Records<'_>) {
-        let id = info.id.get();
         let (host, epoch, settings) = (self.host, self.epoch, self.settings);
-        self.add_thread(info);
         let Self {
             run,
             threads,
@@ -615,17 +587,17 @@ impl Writer {
             failure,
             ..
         } = self;
-        let Some(thread) = threads.get_mut(&id) else {
-            return;
+        let names_kept = *lanes < settings.lanes_max.div_ceil(NAMED_PART);
+        let set = match threads.of(info, names_kept) {
+            Ok(set) => set,
+            Err(e) => {
+                failure.get_or_insert(e);
+                return;
+            }
         };
         for mark in records.by_ref() {
             let written = match mark.async_end {
-                None => write_mark(
-                    (run, &mut *item),
-                    (thread, &mut *lanes),
-                    (host, epoch, settings),
-                    (id, &mark),
-                ),
+                None => write_mark((run, &mut *item), (set, &mut *lanes), (host, epoch, settings), &mark),
                 Some(end) => {
                     let mut into = Into {
                         run: &mut *run,
@@ -646,22 +618,22 @@ impl Writer {
     }
 }
 
-/// Writes `mark` of thread `id` into its lane, the lane added at its first record.
+/// Writes `mark` into its lane of `set`, its thread's, the lane added at its first record.
 fn write_mark(
     (run, item): (&mut RunFile, &mut [u8]),
-    (thread, lanes): (&mut Thread, &mut u32),
+    (set, lanes): (&mut Set, &mut u32),
     (host, epoch, settings): (u32, Epoch, Settings),
-    (id, mark): (u32, &Mark<'_>),
+    mark: &Mark<'_>,
 ) -> Result<(), WriteError> {
     let depth = mark.depth;
     if depth >= settings.depth_max {
         return Err(WriteError::TooDeep { depth });
     }
     let slot = usize::from(depth);
-    if thread.lanes.len() <= slot {
-        thread.lanes.resize_with(slot.saturating_add(1), || None);
+    if set.by_depth.len() <= slot {
+        set.by_depth.resize_with(slot.saturating_add(1), || None);
     }
-    let Some(lane) = thread.lanes.get_mut(slot) else {
+    let Some(lane) = set.by_depth.get_mut(slot) else {
         return Err(WriteError::Broken);
     };
     if lane.is_none() {
@@ -669,7 +641,7 @@ fn write_mark(
             return Err(WriteError::TooManyLanes);
         }
         let number = run.next_track_number()?;
-        let def = tracks::lane((number, host), (id, &thread.name), depth);
+        let def = tracks::lane((number, host), (set.first, &set.name), depth);
         *lane = Some(run.add_events_track(&def)?);
         *lanes = lanes.saturating_add(1);
     }
@@ -814,6 +786,10 @@ impl Sink for Writer {
         if records.broken() {
             self.fail(WriteError::Broken, 0);
         }
+    }
+
+    fn ended(&mut self, thread: ThreadEnded) {
+        self.threads.ended(thread);
     }
 
     fn filter(&mut self, change: &FilterChange) {
