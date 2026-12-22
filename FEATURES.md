@@ -118,7 +118,8 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - A field declares who may see its values, `Privacy`: plain, private or secret. Its callsite's definition in the run carries the mark (wire w1.6). Without a mark a number or bool is plain, text and bytes are private.
 - `Shape` stands in a hidden value's place: `<text, 48 bytes>`.
 - Where: `crates/logweaver_core/src/privacy.rs`; `Field::with_privacy` in `logweaver_marks`; the writer's definitions.
-- Missing in capture: the mark in the macros, rules by field name for `tracing` and `log`, secrets kept out of every output, private values out of the echo.
+- Missing in the macros and bridges: the mark, and rules by field name for `tracing` and `log`.
+- Missing in the outputs: secrets kept out of every one, private values out of the echo.
 - Missing for readers: the policies of an export.
 
 ### ✅ CAP-8 tracing-subscriber
