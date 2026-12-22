@@ -112,7 +112,6 @@ fn register() -> Option<Local> {
     Some(Local(buf))
 }
 
-// spirit-level: allow(thread-local-state) marks take no argument for their thread, so its state has no call tree to go down; only the thread itself reads or changes it
 thread_local! {
     static LOCAL: Option<Local> = register();
 }
@@ -187,7 +186,6 @@ struct State {
     entered: [Cell<u64>; BOOSTS_MAX],
 }
 
-// spirit-level: allow(thread-local-state) marks take no argument for their thread, so its state has no call tree to go down; only the thread itself reads or changes it
 thread_local! {
     static STATE: State = const {
         State {
