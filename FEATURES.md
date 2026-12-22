@@ -39,7 +39,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 | `logweaver_remote_api` | The remote filter's WireWeaver API, which tools and agents link. |
 | `logweaver_remote` | The marks' filter served over WireWeaver: read and replaced from outside the process. |
 | `logweaver_collector` | The collector: rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
+| `logweaver_answer` | Questions about logs and their answers, as types that travel between PCs. |
 | `logweaver_query` | Queries over runs for people and agents. |
+| `logweaver_cli_args`, `logweaver_cli` | The `logweaver` command and its arguments. |
 | `logweaver_compile_fail` | Tests only: the calls the logging macros refuse, with their errors. |
 | `logweaver_testkit` | Tests only: an allocator that counts each thread's allocations; later a fixed clock and run builders. |
 | `logweaver_benchmarks` | Per-call latency, measured as Quill's logger benchmarks do. |
@@ -291,6 +293,15 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_core/src/args.rs`; `args.rs`, `record.rs`, `text.rs` and `mark.rs` of `logweaver_marks`; `values.rs` of `logweaver_tracing` and `logweaver_log`.
 - Tested: `long_text_reads_back_as_text` (core), `text::tests`, `an_error_is_kept_with_its_causes` (tracing), `a_long_error_message_is_whole` (log), `a_long_cause_is_whole_in_the_run_and_the_echo` (writer).
 
+### 📋 CAP-31 standard-places
+- `Setup::unit("backupd")` writes the program's log into its standard folder, so a reader finds it by the unit's name. A system unit has `/var/log/logweaver/UNIT` from `LOGS_DIRECTORY`. Another program has `logweaver/UNIT` in the user's state folder.
+- It keeps 30 days and at most 512 MiB unless told otherwise.
+- Where: `crates/logweaver/src/places.rs`, `Setup::unit`.
+
+### 📋 CAP-32 echo-repeats
+- `Echo::repeats` writes the first lines of a callsite in each period, then one line with the count of the rest. The run keeps every record.
+- Where: `crates/logweaver/src/repeats.rs`, `echo.rs`.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring
@@ -340,7 +351,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested: `crates/logweaver_query/tests/it/overview.rs` (a run before and after: an instant renamed, one step more; both runs read together add up).
 
 ### 📋 QRY-4 agent-tools
-- The queries as a command-line tool with text and JSON output, and as an MCP server.
+- The `logweaver` command: `why`, `lines`, `errors`, `trace`, `runs`, `changes`, `history`, `quiet` and `slow`, as text or JSON lines. It reads this PC's logs. Private values show as their shape without `--private`.
+- Not planned now: an MCP server. Agents use the command.
+- Where: `crates/logweaver_cli`, `crates/logweaver_cli_args`.
 
 ### 💡 QRY-5 text-search
 - Search over dynamic strings (error messages, paths): an index or a summary per chunk.
@@ -350,6 +363,46 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - `chrome::write` writes one process per run, one thread per lane (a pseudo-thread per async span lane, past `ASYNC_TID_BASE`). A span is a complete event, an instant a point event; a node continued or caused from elsewhere gets a flow event pair. The pair links it to its parent. Bounded by `cap`, a `Count<Item, u32>` argument (`EVENTS_MAX` the suggested default).
 - Where: `crates/logweaver_query/src/chrome.rs`.
 - Tested: `chrome::tests` (escaping, microsecond formatting, pseudo-thread ids), `crates/logweaver_query/tests/it/chrome.rs` (the trace of QRY-1's fixture, parsed back: nesting, flow pairs, the cap, a root's remote parent).
+
+### 📋 QRY-7 find-runs
+- The logs under the standard places with a run that touches a window, those being written included. Only the pieces the window touches open. A folder that cannot be read is part of the answer.
+- Where: `crates/logweaver_query/src/find.rs`.
+
+### 📋 QRY-8 lines
+- The records of a window as lines in time order over many programs. They filter by unit, level, target, field, text and trace. Repeats fold into one line with a count.
+- Limits: items given, records read, bytes of a text. What a limit cuts, the answer names.
+- Where: `crates/logweaver_query/src/runs.rs`, `filter.rs`, `fold.rs`.
+
+### 📋 QRY-9 why
+- The failures of a window by kind. Each has its cause as the logs name it, and the lines of its trace in every program. Shared field values such as a request id join lines too.
+- A cause that no line names reads "not logged". A link by time alone is never a cause.
+- Where: `crates/logweaver_query/src/why.rs`.
+
+### 📋 QRY-10 run-ends
+- How each run ended: finished, killed or still running. Its last lines, what its threads logged and what was lost.
+- Where: `crates/logweaver_query/src/ends.rs`.
+
+### 🚧 QRY-11 travelling-answers
+- A question and its answer are saved types of wire line w1, so a relay carries them between PCs. The side that answers decides what the asker may see.
+- Missing: `merge`, which puts the answers of several PCs together and names those that were silent.
+- Where: `crates/logweaver_answer`; `crates/logweaver_query/src/merge.rs`.
+- Tested: `crates/logweaver_answer/tests/it` (round trips, evolution).
+
+### 📋 QRY-12 journal-source
+- The systemd journal as a second source of lines, read in place through `journalctl`. Its texts carry no marks, so they count as private.
+- Where: `crates/logweaver_query/src/journal.rs`.
+
+### 📋 QRY-13 changes-and-spread
+- What changed before a failure, from records of target `changed` and unit starts and stops. What else failed near its time in other programs.
+- Where: `crates/logweaver_query/src/changes.rs`, `beside.rs`.
+
+### 📋 QRY-14 history-and-silence
+- Since when a kind of failure occurs and how often, steadily or in bursts; "at least since" where the files begin. What logged regularly and stopped.
+- Where: `crates/logweaver_query/src/history.rs`, `quiet.rs`.
+
+### 📋 QRY-15 slow-requests
+- The slowest requests of a window and where their time went, the way between processes apart.
+- Where: `crates/logweaver_query/src/slow.rs`.
 
 ## PROP: across processes and hosts
 
