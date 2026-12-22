@@ -820,6 +820,9 @@ impl Sink for Writer {
     }
 
     fn drained(&mut self) {
+        if let Some(echo) = &mut self.echo {
+            echo.repeated(Some(logweaver_marks::now()));
+        }
         if let Err(e) = self.peers.write(&mut self.run, self.host) {
             self.fail(e, 0);
         }

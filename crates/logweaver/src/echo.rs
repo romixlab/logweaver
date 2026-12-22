@@ -13,7 +13,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use exact_units::{Bytes, Count, Millis, units};
+use crate::repeats::{Folded, Folding, Repeats};
+use exact_units::{Bytes, Count, Millis, Nanos, units};
 use logweaver_core::{FIELDS_MAX, Piece, pieces};
 use logweaver_marks::{CALLSITES_MAX, Callsite, CallsiteId, Level, Mark, MarkKind, Records, Value};
 
@@ -44,6 +45,7 @@ pub struct Echo {
     priority: bool,
     queue_max: Bytes<u32>,
     end_wait: Millis<u64>,
+    repeats: Option<Repeats>,
     out: Box<dyn Write + Send>,
 }
 
@@ -55,6 +57,7 @@ impl fmt::Debug for Echo {
             .field("priority", &self.priority)
             .field("queue_max", &self.queue_max)
             .field("end_wait", &self.end_wait)
+            .field("repeats", &self.repeats)
             .finish_non_exhaustive()
     }
 }
@@ -73,6 +76,7 @@ impl Echo {
             priority: false,
             queue_max: ECHO_QUEUE_MAX_DEFAULT,
             end_wait: ECHO_END_WAIT_DEFAULT,
+            repeats: None,
             out: Box::new(out),
         }
     }
@@ -99,6 +103,15 @@ impl Echo {
     /// The echo holds two buffers of this size: the queue, and the lines being written.
     pub fn queue_max(mut self, max: Bytes<u32>) -> Self {
         self.queue_max = max;
+        self
+    }
+
+    /// Writes the first lines of a callsite in each period and counts the rest, as `repeats` says; without it every line
+    /// is written.
+    ///
+    /// The count follows as a line of its own at the period's end: `WARN app::disk: disk slow repeated=117`.
+    pub fn repeats(mut self, repeats: Repeats) -> Self {
+        self.repeats = Some(repeats);
         self
     }
 
@@ -154,6 +167,7 @@ pub(crate) struct Echoing {
     /// The callsites seen, at their id less one.
     callsites: Vec<Option<&'static Callsite>>,
     line: String,
+    folding: Option<Folding>,
 }
 
 impl fmt::Debug for Echoing {
@@ -197,6 +211,7 @@ impl Echoing {
             thread: Some(thread),
             callsites: Vec::new(),
             line: String::new(),
+            folding: echo.repeats.map(Folding::new),
         })
     }
 
@@ -241,6 +256,11 @@ impl Echoing {
             if !self.style.selects(callsite) {
                 continue;
             }
+            if let Some(folding) = &mut self.folding
+                && !folding.writes(mark.callsite, mark.end)
+            {
+                continue;
+            }
             self.line.clear();
             if format_line(&mut self.line, callsite, &mark, self.style.priority).is_err() {
                 lost = lost.saturating_add(1);
@@ -264,9 +284,26 @@ impl Echoing {
         }
     }
 
+    /// Queues the counts of the periods that ended by `now`; every count when it is `None`.
+    pub(crate) fn repeated(&mut self, now: Option<Nanos<u64>>) {
+        let Some(folding) = &mut self.folding else {
+            return;
+        };
+        for folded in folding.due(now) {
+            self.count_line(folded);
+        }
+    }
+
+    /// Queues the line that says how many lines of a callsite were not written.
+    fn count_line(&mut self, folded: Folded) {
+        let _asked = (folded.callsite, folded.lines, &self.line);
+        todo!("CAP-32")
+    }
+
     /// Ends the echo: waits at most [`Echo::end_wait`] for its thread to write the queue out, and counts lost what it
     /// did not take. Lines the output is taking then may still be written.
     pub(crate) fn end(&mut self) {
+        self.repeated(None);
         self.shared.queue().end = true;
         self.shared.ready.notify_one();
         let wait = Duration::from_millis(self.end_wait.get());

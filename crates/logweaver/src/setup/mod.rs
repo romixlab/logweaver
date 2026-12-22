@@ -15,13 +15,14 @@ use std::path::{Path, PathBuf};
 
 use eventfull_core::{Actor, ActorId, RunRecordOwned};
 use eventfull_store::{ProjectLayout, ProjectOptions, RunFile, RunOptions, StoreError};
-use exact_units::Millis;
+use exact_units::{Bytes, Millis, Secs};
 use logweaver_core::Instance;
 use logweaver_marks::{Draining, Filter};
 use shrink_wrap::prelude::*;
 use ww_tape::CutPolicy;
 
 use crate::files::{Cut, CutRule, Keep, KeepRule, NowSource};
+use crate::places::{Env, PlaceError};
 use crate::sample::Probe;
 use crate::{Cutting, Echo, Settings, Writer};
 
@@ -82,6 +83,28 @@ macro_rules! start {
         $crate::setup!($path).start()
     };
 }
+
+/// A [`Setup`] of a run of the program named `unit`, in its standard place, by the calling crate's [`producer!`]:
+/// [`Setup::unit`].
+///
+/// ```no_run
+/// let _logging = logweaver::unit!("backupd")?.start()?;
+/// logweaver_marks::info!("started");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[macro_export]
+macro_rules! unit {
+    ($unit:expr $(,)?) => {
+        $crate::Setup::unit($unit, $crate::producer!(), &$crate::places::Env::from_process())
+    };
+}
+
+/// What a program in its standard place keeps unless it says otherwise: 30 days, and 512 MiB at most.
+pub const UNIT_KEEP: Keep = Keep {
+    age_max: Some(Secs::new(30 * 86_400)),
+    bytes_max: Some(Bytes::new(512 << 20)),
+    pieces_max: None,
+};
 
 /// Bytes of an [`Instance`]'s fixed fields, past its id.
 const INSTANCE_BYTES_FIXED: usize = 16;
@@ -182,6 +205,18 @@ impl Setup {
             probe: None,
             echo: None,
         }
+    }
+
+    /// A setup of a run by `producer` in the standard place of the program named `unit`, as `env` gives it
+    /// ([`Env::project`]), so a reader finds its log by the name alone. It keeps [`UNIT_KEEP`].
+    ///
+    /// [`unit!`](crate::unit) takes the producer from the caller's Cargo package and the process's environment.
+    ///
+    /// # Errors
+    ///
+    /// When `unit` names no folder alone, or the environment gives no place.
+    pub fn unit(unit: &str, producer: Producer, env: &Env) -> Result<Self, PlaceError> {
+        Ok(Self::new(env.project(unit)?, producer).keep(UNIT_KEEP))
     }
 
     /// Writes instance `id`'s own project, `path-id`, so a restart of the instance continues it. When another
