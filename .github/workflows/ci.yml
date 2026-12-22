@@ -32,6 +32,9 @@ jobs:
           # the commit lints read the history back to main
           fetch-depth: 0
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          # a tool of an earlier run would stay at its old version: `spl tools needed --missing` takes any it finds
+          cache-bin: "false"
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: just@1.59.0,cargo-binstall@1.31.0
