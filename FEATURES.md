@@ -114,8 +114,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 📋 CAP-6 metrics-tracks
 - Series tracks of the process's own metrics: CPU time, resident memory, allocator counters, queue depths, frame times.
 
-### 📋 CAP-7 redaction
-- Fields marked secret or private are dropped or hashed before a record leaves the process, per field and per call site.
+### 🚧 CAP-7 redaction
+- A field declares who may see its values, `Privacy`: plain, private or secret. Its callsite's definition in the run carries the mark (wire w1.6). Without a mark a number or bool is plain, text and bytes are private.
+- `Shape` stands in a hidden value's place: `<text, 48 bytes>`.
+- Where: `crates/logweaver_core/src/privacy.rs`; `Field::with_privacy` in `logweaver_marks`; the writer's definitions.
+- Missing: the mark in the macros, rules by field name for `tracing` and `log`, secrets kept out of every output, private values out of the echo, the policies of an export.
 
 ### ✅ CAP-8 tracing-subscriber
 - `logweaver_tracing`: a `tracing` subscriber on the marks crate. Each callsite becomes one marks callsite, its fields arguments of any kind. Each enter to exit of a span is a span mark, each event an instant.

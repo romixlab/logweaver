@@ -276,7 +276,7 @@ fn shown(value: Value<'_>, digits: u8) -> impl fmt::Display + '_ {
 mod tests {
     use eventfull_view::Texts;
     use eventfull_view::decode::{Decoder, Tooltip};
-    use logweaver_core::{ArgKind, CallsiteId, FieldDefOwned, Level, MarkItemOwned, MarkKind, ValueKind};
+    use logweaver_core::{ArgKind, CallsiteId, FieldDefOwned, Level, MarkItemOwned, MarkKind, Privacy, ValueKind};
     use shrink_wrap::prelude::*;
 
     use super::{Fields, Marks, Site, Table};
@@ -302,6 +302,7 @@ mod tests {
         let field = |name: &str| FieldDefOwned {
             name: name.to_owned(),
             kind: ArgKind::Any,
+            privacy: Privacy::Unmarked,
         };
         Marks {
             table: One(vec![field("piece"), field("key"), field("ratio")]),

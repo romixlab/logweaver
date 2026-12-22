@@ -12,6 +12,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `Setup::echo`, `Echo`: records at a level and above as text lines to stdout, for journald (CAP-28).
 - `Loss::Echo` counts the echo's lost lines in the run; wire revision w1.4 (CAP-28).
 - `ARGS_WIDE_MAX`: warn and error marks hold up to 8 KiB of arguments (CAP-29, CAP-30).
+- `Privacy`, `Shape`, `Field::with_privacy`: a field's definition says who may see its values; wire revision w1.6 (CAP-7).
 - `Marker::text`, `Causes`: a value formatted as text; an error with every cause behind it (CAP-30).
 - Saved data: value kind `LongStr`, text with a 2-byte length; older readers refuse it (CAP-30).
 - `SpanTrace`, `SpanIds`, `TraceParent`, `parse_traceparent`: W3C trace context of spans and its text form (CORE-3, PROP-1).

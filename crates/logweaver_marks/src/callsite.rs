@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 
-use logweaver_core::Level;
+use logweaver_core::{Level, Privacy};
 
 use crate::budget::Targets;
 use crate::sync::lock;
@@ -63,12 +63,23 @@ pub struct Field {
     pub name: &'static str,
     /// The kind of its values.
     pub kind: ArgKind,
+    /// Who may see its values.
+    pub privacy: Privacy,
 }
 
 impl Field {
-    /// A field named `name` holding values of `kind`.
+    /// A field named `name` holding values of `kind`, its privacy not marked.
     pub const fn new(name: &'static str, kind: ArgKind) -> Self {
-        Self { name, kind }
+        Self {
+            name,
+            kind,
+            privacy: Privacy::Unmarked,
+        }
+    }
+
+    /// The field with its values marked `privacy`.
+    pub const fn with_privacy(self, privacy: Privacy) -> Self {
+        Self { privacy, ..self }
     }
 }
 

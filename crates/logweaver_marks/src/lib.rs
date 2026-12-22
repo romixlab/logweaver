@@ -208,7 +208,7 @@ pub use filter::{DIRECTIVES_MAX, FILTER_ENV, FILTER_TEXT_MAX, Filter, FilterChan
 pub use fit::kind;
 pub use gauge::{Gauge, Pulled, pull};
 pub use id::{MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, ThreadId};
-pub use logweaver_core::Level;
+pub use logweaver_core::{Level, Privacy};
 pub use mark::{EndSpan, FieldValue, InstantMark, Marker, Span, Suppressed, instant, span, span_with, suppress};
 pub use open::{OPEN_SPANS_MAX, OpenSpan, open_spans};
 pub use record::{Args, AsyncEnd, Mark, Records};

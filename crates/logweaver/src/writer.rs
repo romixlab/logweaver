@@ -468,6 +468,7 @@ impl Writer {
             .map(|f| FieldDef {
                 name: f.name,
                 kind: arg_kind(f.kind),
+                privacy: f.privacy,
             })
             .collect();
         let def = CallsiteDef {
