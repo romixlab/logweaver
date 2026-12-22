@@ -50,3 +50,34 @@ fn a_long_text_is_cut_and_counted() {
     assert!(long.starts_with(text), "on a character boundary");
     assert_eq!(counts().text_cut.get(), 1, "counted");
 }
+
+#[test]
+fn an_error_is_kept_with_its_causes() {
+    #[derive(Debug)]
+    struct Turn(std::io::Error);
+    impl std::fmt::Display for Turn {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("the turn failed")
+        }
+    }
+    impl std::error::Error for Turn {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    install();
+    set_filter(Filter::up_to(Level::Trace));
+    let cause = "é".repeat(2000);
+    let failed = Turn(std::io::Error::other(cause.clone()));
+    let error: &(dyn std::error::Error + 'static) = &failed;
+    tracing::error!(error);
+    let sink = drained();
+    let event = sink.marks.first().unwrap();
+    assert_eq!(
+        text(arg(event, "error")),
+        Some(format!("the turn failed: {cause}").as_str()),
+        "the cause whole behind the error"
+    );
+    assert_eq!(counts().text_cut.get(), 0, "nothing cut");
+}

@@ -120,7 +120,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### ✅ CAP-8 tracing-subscriber
 - `logweaver_tracing`: a `tracing` subscriber on the marks crate. Each callsite becomes one marks callsite, its fields arguments of any kind. Each enter to exit of a span is a span mark, each event an instant.
 - Off, it answers `Interest::never`, and a level hint of off while the filter selects nothing (CORE-4). Each `set_filter` rebuilds the interest cache. On, a span's state sits in atomics in its thread's slab. Making, entering, leaving, cloning and closing it take no lock, on any thread. A span past its thread's slab is kept under a lock instead.
-- A parent that encloses a span on its thread shows in its depth; any other parent is its cause. Long text is cut at `TEXT_MAX` and counted.
+- A parent that encloses a span on its thread shows in its depth; any other parent is its cause. Long text is cut at `TEXT_MAX`, a warn or error event's at `ARGS_WIDE_MAX`, and counted.
 - Where: `crates/logweaver_tracing` (`subscriber.rs` over `recorder.rs`, `values.rs` for the fields, `slots.rs` for span state, `ids.rs` and `spans.rs` for spans past a slab).
 - Tested: `crates/logweaver_tracing/tests/it/spans.rs`, `tests/it/events.rs`, `tests/it/threads.rs`, `tests/it/warm.rs`; its cost limits in BENCH-1.
 
@@ -222,7 +222,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ CAP-20 log-facade
 - `logweaver_log`: a `log::Log` that records the `log` calls of libraries as marks; `init()` installs it. The marks macros stay the fast path for the application's own code.
-- Each `log` site (target, file, line, level) becomes a marks callsite at its first record. A static message is the callsite's message and name; a formatted one goes into a `message` field, cut at `TEXT_MAX` and counted.
+- Each `log` site (target, file, line, level) becomes a marks callsite at its first record. A static message is the callsite's message and name; a formatted one goes into a `message` field, cut as `Marker::text` says and counted.
 - Key-values (log's `kv`) are the callsite's fields, named by their keys: numbers, booleans and text as they are, other values formatted. A key the callsite lacks is counted lost.
 - The filter, the budgets and the boosts apply as to the marks. `log`'s maximum level follows `max_level_boosted` through a replace hook, so a call finer than every selected level is `log`'s own check.
 - A warm call finds its callsite in a cache of its thread by the addresses of its file and target, and allocates nothing. A record made by hand, its file not static, looks in a shared table under a lock.
@@ -273,10 +273,18 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested: `crates/logweaver/tests/it/echo.rs` with the held, refusing and open outputs of `logweaver_testkit::out`.
 
 ### ✅ CAP-29 long-arguments
-- A warn or error mark, other than an async span, holds up to `ARGS_WIDE_MAX` (255) bytes of arguments, the most a record's length holds. Past `ARGS_MAX` (128) they move to a heap buffer of a table of 256, under a lock, on that cold path only. The guard keeps the buffer's slot in place of the arguments, so it does not grow, and gives the slot back as the mark ends. With every buffer taken, a mark keeps 128 bytes. Info and below keep their 128 bytes in place.
+- A warn or error mark, other than an async span, holds up to `ARGS_WIDE_MAX` bytes of arguments (CAP-30). Past `ARGS_MAX` (128) they move to a heap buffer of a table of 256, under a lock, on that cold path only. The guard keeps the buffer's slot in place of the arguments, so it does not grow, and gives the slot back as the mark ends. With every buffer taken, a mark keeps 128 bytes. Info and below keep their 128 bytes in place.
 - At every level, text or bytes past the room left are cut to fit, never dropped whole. Cut text ends with an ellipsis. The mark's `args_lost` flag is set and `Counts::args_lost` counts it. Another argument past the room is still left out.
 - Where: `ArgBuf` in `crates/logweaver_marks/src/args.rs`; `Open::new` in `mark.rs` picks the room by level; the crate's README.
 - Tested: `args::tests` of `logweaver_marks`; `tests/it/marks.rs` (`text_that_does_not_fit_is_cut_and_counted`, `a_warning_keeps_text_past_the_room_of_other_marks`, `warnings_one_after_another_each_keep_their_long_text`). The marks bench: `info!` and `span!` on no slower than before.
+
+### ✅ CAP-30 whole-error-causes
+- A warn or error mark, other than an async span, holds up to `ARGS_WIDE_MAX` (8 KiB) of arguments; CAP-29 had 255 bytes. Text past 255 bytes is saved as the value kind `LongStr`, with a 2-byte length, and reads back as text. A record of long arguments has one more length byte, flagged in its header.
+- `Marker::text` formats a value: on the stack up to `TEXT_MAX`, on the heap past it for those marks. The `tracing` and `log` bridges use it for messages, `Debug` and `Display` values.
+- `Causes` writes an error with every `source()` behind it. The `tracing` bridge records `&dyn Error` values that way.
+- Info and below are as they were: 128 bytes in place, text cut at `TEXT_MAX`.
+- Where: `crates/logweaver_core/src/args.rs`; `args.rs`, `record.rs`, `text.rs` and `mark.rs` of `logweaver_marks`; `values.rs` of `logweaver_tracing` and `logweaver_log`.
+- Tested: `long_text_reads_back_as_text` (core), `text::tests`, `an_error_is_kept_with_its_causes` (tracing), `a_long_error_message_is_whole` (log), `a_long_cause_is_whole_in_the_run_and_the_echo` (writer).
 
 ## RING: application to collector
 

@@ -34,6 +34,24 @@ fn every_kind_reads_back() {
 }
 
 #[test]
+fn long_text_reads_back_as_text() {
+    let long = "a".repeat(300);
+    let mut encoded = vec![tag(2, ValueKind::LongStr)];
+    encoded.extend_from_slice(&300_u16.to_le_bytes());
+    encoded.extend_from_slice(long.as_bytes());
+    encoded.extend_from_slice(&[tag(3, ValueKind::Bool), 1]);
+    let got: Vec<Arg<'_>> = Args::new(&encoded).map(|a| a.unwrap()).collect();
+    let want = [(2, Value::Str(long.as_str())), (3, Value::Bool(true))].map(|(field, value)| Arg { field, value });
+    assert_eq!(got, want, "the text whole, and the argument after it");
+
+    let (cut, _) = encoded.split_at(100);
+    assert!(
+        matches!(Args::new(cut).next(), Some(Err(_))),
+        "a text cut short is an error"
+    );
+}
+
+#[test]
 fn kinds_round_trip_their_codes() {
     let kinds = [
         ValueKind::U64,
@@ -42,11 +60,12 @@ fn kinds_round_trip_their_codes() {
         ValueKind::Bool,
         ValueKind::Str,
         ValueKind::Bytes,
+        ValueKind::LongStr,
     ];
     for kind in kinds {
         assert_eq!(ValueKind::from_code(kind.code()), Some(kind), "{kind:?}");
     }
-    assert_eq!(ValueKind::from_code(6), None, "6 is no kind");
+    assert_eq!(ValueKind::from_code(7), None, "7 is no kind");
     let last = u8::try_from(FIELDS_MAX - 1).unwrap();
     assert_eq!(ValueKind::Bytes.tag(last), Some(0b1111_1101), "the last field");
     assert_eq!(ValueKind::U64.tag(last + 1), None, "past FIELDS_MAX");

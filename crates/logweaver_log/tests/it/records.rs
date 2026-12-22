@@ -167,6 +167,18 @@ fn a_long_message_is_cut_and_counted() {
 }
 
 #[test]
+fn a_long_error_message_is_whole() {
+    install();
+    set_filter(Filter::up_to(Level::Trace));
+    let long = "é".repeat(2000);
+    log::error!("{long}");
+    let sink = drained();
+    let mark = sink.marks.first().unwrap();
+    assert_eq!(arg(mark, "message"), Some(&Owned::Str(long)), "4000 bytes, none cut");
+    assert_eq!(logweaver_log::counts().text_cut.get(), 0, "no cut counted");
+}
+
+#[test]
 fn a_record_nests_in_the_span_of_its_thread() {
     install();
     set_filter(Filter::up_to(Level::Trace));

@@ -49,6 +49,30 @@ fn records_at_or_above_the_level_are_lines_of_text() {
 }
 
 #[test]
+fn a_long_cause_is_whole_in_the_run_and_the_echo() {
+    set_filter(Filter::up_to(Level::Trace));
+    let (out, gate) = Out::open();
+    let mut writer = echoing(Echo::to(Level::Info, out));
+    let cause = "é".repeat(2000);
+    let failed = std::io::Error::other(cause.clone());
+    error!("no answer", cause: str = logweaver_marks::Causes(&failed), turn: u64 = 7);
+    Drain::new().drain(&mut writer);
+    let read = finish(writer);
+
+    assert_eq!(
+        gate.text(),
+        format!("ERROR it::echo: no answer cause={cause} turn=7\n"),
+        "4000 bytes, and the field after them"
+    );
+    let whole = read
+        .lanes()
+        .iter()
+        .flat_map(|lane| &lane.items)
+        .any(|(_, _, mark)| mark.args.windows(cause.len()).any(|held| held == cause.as_bytes()));
+    assert!(whole, "whole in the run");
+}
+
+#[test]
 fn spans_and_syslog_priorities_are_written_when_asked() {
     set_filter(Filter::up_to(Level::Trace));
     let (out, gate) = Out::open();

@@ -47,8 +47,9 @@
 //! # Values
 //!
 //! Numbers, booleans, text and bytes are recorded as they are. Values `tracing` hands over as `Debug` or `Display`,
-//! the message of an event among them, are formatted into a buffer on the stack, at most [`TEXT_MAX`] bytes; a
-//! longer text is cut and counted ([`Counts::text_cut`]).
+//! the message of an event among them, are formatted, at most [`TEXT_MAX`] bytes on the stack and up to
+//! [`logweaver_marks::ARGS_WIDE_MAX`] for a warn or error event; a longer text is cut and counted
+//! ([`Counts::text_cut`]). An error is recorded with every cause behind it ([`logweaver_marks::Causes`]).
 //!
 //! # With other layers
 //!
@@ -139,7 +140,8 @@ pub(crate) fn count_cause_lost() {
 /// What the subscriber lost since the process started, beside what [`logweaver_marks::counts`] counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Counts {
-    /// `Debug` and `Display` values cut at [`TEXT_MAX`] bytes.
+    /// `Debug` and `Display` values cut at [`TEXT_MAX`] bytes, a warn or error event's at
+    /// [`logweaver_marks::ARGS_WIDE_MAX`].
     pub text_cut: Count<units::Item, u64>,
     /// Spans, enters and events not recorded: past [`SPANS_OPEN_MAX`] or [`ENTERED_MAX`], or of a callsite past
     /// [`logweaver_marks::CALLSITES_MAX`].

@@ -1,8 +1,9 @@
 //! Field values of `tracing`: onto a mark directly for an event, kept with the span until it is entered for a span.
 
+use std::error::Error;
 use std::fmt;
 
-use logweaver_marks::{ARGS_MAX, FIELDS_MAX, Marker, Text};
+use logweaver_marks::{ARGS_MAX, Causes, FIELDS_MAX, Marker, Text};
 use tracing_core::field::{Field, Visit};
 
 use crate::count_text_cut;
@@ -15,6 +16,8 @@ pub(crate) trait Put {
     fn bool(&mut self, field: u8, value: bool);
     fn str(&mut self, field: u8, value: &str);
     fn bytes(&mut self, field: u8, value: &[u8]);
+    /// Puts `value` formatted as text; whether it was cut.
+    fn text(&mut self, field: u8, value: fmt::Arguments<'_>) -> bool;
 }
 
 impl Put for Marker {
@@ -40,6 +43,10 @@ impl Put for Marker {
 
     fn bytes(&mut self, field: u8, value: &[u8]) {
         Self::bytes(self, field, value);
+    }
+
+    fn text(&mut self, field: u8, value: fmt::Arguments<'_>) -> bool {
+        Self::text(self, field, value)
     }
 }
 
@@ -77,11 +84,16 @@ impl<P: Put + ?Sized> Visit for Visitor<'_, P> {
     }
 
     fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        let text = Text::format(format_args!("{value:?}"));
-        if text.is_cut() {
+        if self.0.text(mark_field(field), format_args!("{value:?}")) {
             count_text_cut();
         }
-        self.0.str(mark_field(field), text.as_str());
+    }
+
+    /// The error with every cause behind it, not its own text alone.
+    fn record_error(&mut self, field: &Field, value: &(dyn Error + 'static)) {
+        if self.0.text(mark_field(field), format_args!("{}", Causes(value))) {
+            count_text_cut();
+        }
     }
 }
 
@@ -301,5 +313,11 @@ impl Put for Kept {
 
     fn bytes(&mut self, field: u8, value: &[u8]) {
         self.slice(Kind::Bytes, field, value);
+    }
+
+    fn text(&mut self, field: u8, value: fmt::Arguments<'_>) -> bool {
+        let text = Text::format(value);
+        self.str(field, text.as_str());
+        text.is_cut()
     }
 }

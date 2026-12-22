@@ -24,9 +24,8 @@ use crate::{WriteError, tracks};
 
 /// Lanes are named after their threads until the run holds one in this many of [`Settings::lanes_max`].
 const NAMED_PART: u32 = 2;
-/// Bytes a record's item takes at most: its fixed fields and a cause in 64, and its arguments, which
-/// [`logweaver_marks::ARGS_MAX`], a count in a `u8`, keeps under 256.
-const ITEM_MAX: Bytes<u16> = Bytes::new(64 + 256);
+/// Bytes a record's item takes at most: its fixed fields and a cause in 64, and its arguments.
+const ITEM_MAX: Bytes<u16> = Bytes::new(64 + logweaver_marks::ARGS_WIDE_MAX.get());
 
 /// Bytes of a callsite definition's fixed fields and each field's, past their text.
 const DEF_BYTES_FIXED: usize = 64;

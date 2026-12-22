@@ -11,7 +11,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `EndSpan`: `end_span!` ends a thread span as well as an async span (CAP-27).
 - `Setup::echo`, `Echo`: records at a level and above as text lines to stdout, for journald (CAP-28).
 - `Loss::Echo` counts the echo's lost lines in the run; wire revision w1.4 (CAP-28).
-- `ARGS_WIDE_MAX`: warn and error marks hold up to 255 bytes of arguments (CAP-29).
+- `ARGS_WIDE_MAX`: warn and error marks hold up to 8 KiB of arguments (CAP-29, CAP-30).
+- `Marker::text`, `Causes`: a value formatted as text; an error with every cause behind it (CAP-30).
+- Saved data: value kind `LongStr`, text with a 2-byte length; older readers refuse it (CAP-30).
 - `SpanTrace`, `SpanIds`, `TraceParent`, `parse_traceparent`: W3C trace context of spans and its text form (CORE-3, PROP-1).
 - `MarkItem::trace` and `Record::trace` name a span's trace; wire revision w1.5 (CORE-3).
 - `Marker::trace_parent`, `new_trace`, `context`: a span continues or starts a trace and hands on its context (CORE-3).
@@ -39,6 +41,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_query::chrome::write`: a trace as Chrome trace event JSON, opened by Perfetto (QRY-6).
 
 ### Changed
+- `tracing` and `log` warnings and errors keep texts up to 8 KiB; `tracing` errors keep their causes (CAP-30).
 - A second thread of a name in use has lanes named `NAME #2`, no longer its thread number (CAP-4).
 - Builds on eventfull 0.103: run records carry `covers_parts` (eventfull CORE-172).
 - The host clock's key is per host and boot (`host_clock_key`), no longer the fixed `HOST_CLOCK` on Linux (PROP-3).

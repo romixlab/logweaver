@@ -1,7 +1,7 @@
 //! A record's key-values onto its mark, each into the field its key names.
 
 use log::kv::{self, Key, Value, VisitSource, VisitValue};
-use logweaver_marks::{Marker, Text};
+use logweaver_marks::Marker;
 
 use crate::callsites::Made;
 use crate::{count_field_lost, count_text_cut};
@@ -44,13 +44,11 @@ struct Put<'a> {
 }
 
 impl VisitValue<'_> for Put<'_> {
-    /// `value` as text, cut at [`logweaver_marks::TEXT_MAX`] bytes.
+    /// `value` as text, cut as [`Marker::text`] says.
     fn visit_any(&mut self, value: Value<'_>) -> Result<(), kv::Error> {
-        let text = Text::format(format_args!("{value}"));
-        if text.is_cut() {
+        if self.mark.text(self.field, format_args!("{value}")) {
             count_text_cut();
         }
-        self.mark.str(self.field, text.as_str());
         Ok(())
     }
 
