@@ -1,5 +1,6 @@
 # The compiler every build uses; wasm32 and a bare-metal target for logweaver_core's builds without std (`just check`).
+# rust-src: the compile-fail cases' expected errors quote the standard library's source.
 [toolchain]
 channel = "1.100.0"
-components = ["clippy", "rustfmt"]
+components = ["clippy", "rustfmt", "rust-src"]
 targets = ["wasm32-unknown-unknown", "thumbv7em-none-eabihf"]
