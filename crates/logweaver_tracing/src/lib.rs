@@ -68,7 +68,7 @@
 //!
 //! Numbers, booleans, text and bytes are recorded as they are. Values `tracing` hands over as `Debug` or `Display`,
 //! the message of an event among them, are formatted, at most [`TEXT_MAX`] bytes on the stack and up to
-//! [`logweaver_marks::ARGS_WIDE_MAX`] for a warn or error event; a longer text is cut and counted
+//! [`logweaver_marks::ARGS_WIDE_MAX`] for a warn or error event and those of [`MarksLayer::long_events`]; a longer text is cut and counted
 //! ([`Counts::text_cut`]). An error is recorded with every cause behind it ([`logweaver_marks::Causes`]).
 //!
 //! # Who may see a value

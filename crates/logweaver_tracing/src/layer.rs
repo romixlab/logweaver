@@ -3,6 +3,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use logweaver_marks::Level;
 use tracing_core::span::{Attributes, Id, Record};
 use tracing_core::{Event, Interest, LevelFilter, Metadata, Subscriber};
 use tracing_subscriber::Layer;
@@ -72,6 +73,17 @@ impl MarksLayer {
     #[must_use]
     pub const fn traced(mut self) -> Self {
         self.recorder.roots_traced = true;
+        self
+    }
+
+    /// Events at `level` and above hold up to [`logweaver_marks::ARGS_WIDE_MAX`] bytes of fields and message.
+    ///
+    /// Without it only warnings and errors do, and another event keeps [`logweaver_marks::ARGS_MAX`] bytes: the fields
+    /// past them are lost and counted. An event that needs the room takes a lock and the heap, so give it a level of
+    /// which there are few. Spans keep what they kept.
+    #[must_use]
+    pub const fn long_events(mut self, level: Level) -> Self {
+        self.recorder.long_up_to = level;
         self
     }
 

@@ -311,6 +311,19 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver/src/repeats.rs`; `count_line` in `echo.rs`.
 - Tested: `repeats::tests`, `echo::tests`, `crates/logweaver/tests/it/repeats.rs`.
 
+### ✅ CAP-34 privacy-by-target
+- `PrivacyRules::field_in(TARGET, NAME, PRIVACY)` marks a field in the callsites of a target and the modules below it. A program shows its own fixed messages and hides those of its dependencies.
+- The longest target wins, then the rule for all. A secret that holds is never opened. `unmatched_rules` names one as `NAME in TARGET`.
+- Where: `crates/logweaver/src/privacy.rs`.
+- Tested: `privacy::tests`; `a_rule_of_one_target_shows_its_messages_and_hides_those_of_others` in `crates/logweaver_tracing/tests/it/privacy.rs`.
+
+### ✅ CAP-35 long-events
+- `MarksLayer::long_events(LEVEL)` gives `tracing` events at a level and above the room of a warning, `ARGS_WIDE_MAX`. The default is warn. `InstantMark::long_args` does it for one mark.
+- An event past 128 bytes takes the lock and the heap of CAP-29; one within them costs nothing more. The macros' path is as it was.
+- Limit: a span's values keep 128 bytes in its mark.
+- Where: `crates/logweaver_marks/src/mark.rs`; `layer.rs` and `recorder.rs` of `logweaver_tracing`.
+- Tested: `an_info_event_keeps_every_field_when_the_layer_is_told_to` in `crates/logweaver_tracing/tests/it/layer.rs`.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring

@@ -734,6 +734,30 @@ fn close_instant(open: &Open) {
     }
 }
 
+impl InstantMark {
+    /// Gives it the room of a warn or error mark, [`crate::ARGS_WIDE_MAX`] bytes of arguments, whatever its level.
+    ///
+    /// Call it before the first field is set. A mark whose arguments fit into [`crate::ARGS_MAX`] bytes costs nothing
+    /// more; one past them takes a lock and copies them to the heap.
+    ///
+    /// ```
+    /// # use logweaver_marks::{ArgKind, Callsite, Field, Filter, Level};
+    /// # logweaver_marks::set_filter(Filter::up_to(Level::Info));
+    /// static ENDED: Callsite = Callsite::instant("turn.ended").with_fields(&[Field::new("why", ArgKind::Str)]);
+    ///
+    /// let mut ended = logweaver_marks::instant(&ENDED);
+    /// ended.long_args();
+    /// let cut = ended.text(0, format_args!("{:?}", vec![7_u8; 200]));
+    /// assert!(!cut);
+    /// ```
+    pub fn long_args(&mut self) -> &mut Self {
+        if let Some(open) = &mut self.marker.open {
+            open.args.widen();
+        }
+        self
+    }
+}
+
 impl Deref for InstantMark {
     type Target = Marker;
 

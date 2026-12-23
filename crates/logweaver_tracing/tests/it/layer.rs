@@ -17,6 +17,35 @@ use tracing_subscriber::registry::LookupSpan;
 
 use crate::{arg, drained, name, named, text};
 
+/// The value of the last field of `mark`, past the room of 128 bytes.
+#[cfg(test)]
+fn last(sink: &logweaver_marks::fakes::Collect) -> Option<&str> {
+    text(arg(sink.marks.first()?, "reason"))
+}
+
+#[test]
+fn an_info_event_keeps_every_field_when_the_layer_is_told_to() {
+    let stack = tracing_subscriber::registry().with(logweaver_tracing::layer().long_events(Level::Info));
+    tracing::subscriber::set_global_default(stack).unwrap();
+    set_filter(Filter::up_to(Level::Debug));
+    let step = "s".repeat(300);
+    tracing::info!(step, reason = "refused", "the step ended");
+    let sink = drained();
+    assert_eq!(last(&sink), Some("refused"));
+    assert_eq!(text(arg(sink.marks.first().unwrap(), "step")), Some(step.as_str()));
+    tracing::debug!(step, reason = "refused", "the step ended");
+    assert_eq!(last(&drained()), None, "a debug event keeps its 128 bytes");
+}
+
+#[test]
+fn an_info_event_keeps_128_bytes_unless_told_otherwise() {
+    let stack = tracing_subscriber::registry().with(logweaver_tracing::layer());
+    tracing::subscriber::set_global_default(stack).unwrap();
+    set_filter(Filter::up_to(Level::Info));
+    tracing::info!(step = "s".repeat(300), reason = "refused", "the step ended");
+    assert_eq!(last(&drained()), None);
+}
+
 /// What the fmt layer printed.
 #[derive(Clone, Default)]
 pub(crate) struct Printed(Arc<Mutex<Vec<u8>>>);

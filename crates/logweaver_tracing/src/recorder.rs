@@ -80,6 +80,8 @@ pub(crate) struct Recorder {
     spans: Spans,
     /// Whether a span with no parent starts a trace.
     pub(crate) roots_traced: bool,
+    /// The most verbose level whose events hold long arguments; warnings and errors always do.
+    pub(crate) long_up_to: Level,
 }
 
 impl Recorder {
@@ -87,6 +89,7 @@ impl Recorder {
         Self {
             spans: Spans::new(),
             roots_traced: false,
+            long_up_to: Level::Warn,
         }
     }
 
@@ -214,6 +217,9 @@ impl Recorder {
         let mut mark = logweaver_marks::instant(made.callsite);
         if !mark.is_on() {
             return;
+        }
+        if made.callsite.level() <= self.long_up_to {
+            mark.long_args();
         }
         let parent = self.parent(explicit, false);
         mark.caused_by(cause(parent));

@@ -1,5 +1,6 @@
 //! Secrets of `tracing` calls, which carry no mark: rules by field name keep them out of the files and the echo.
 
+use exact_units::Count;
 use logweaver::{Echo, PrivacyRules, Producer, Setup};
 use logweaver_marks::{Filter, Level, Privacy};
 use logweaver_testkit::file::folder_holds;
@@ -67,4 +68,29 @@ fn a_rule_on_message_hides_the_formatted_text() {
     );
     let text = gate.text();
     assert!(!text.contains(SECRET) && text.contains("<secret>"), "{text}");
+}
+
+#[test]
+fn a_rule_of_one_target_shows_its_messages_and_hides_those_of_others() {
+    let root = tempfile::tempdir().unwrap();
+    install();
+    let (out, gate) = Out::open();
+    let logging = Setup::new(root.path().join("app"), Producer::new("app", "app_package", "1.0.0"))
+        .filter(Filter::up_to(Level::Info))
+        .privacy(
+            PrivacyRules::new()
+                .field_in("ours", "message", Privacy::Plain)
+                .field_in("nowhere", "message", Privacy::Plain),
+        )
+        .echo(Echo::to(Level::Info, out))
+        .start()
+        .unwrap();
+    tracing::info!(target: "ours::store", "the store opened");
+    tracing::info!(target: "theirs", "{}", KEPT);
+    gate.wait_lines(Count::new(2));
+    assert_eq!(logging.unmatched_rules(), ["message in nowhere"]);
+    logging.finish().unwrap();
+
+    let text = gate.text();
+    assert!(text.contains("the store opened") && !text.contains(KEPT), "{text}");
 }
