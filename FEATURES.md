@@ -401,8 +401,9 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### ✅ QRY-11 travelling-answers
 - A question and its answer are saved types of wire line w1, so a relay carries them between PCs. The side that answers decides what the asker may see.
 - `merge` puts the answers of several PCs together and names those that were silent.
-- Where: `crates/logweaver_answer`; `crates/logweaver_query/src/merge.rs`.
-- Tested: `crates/logweaver_answer/tests/it` (round trips, evolution), `crates/logweaver_query/tests/it/merge.rs`.
+- `rounds::follow_ups` gives the questions of a second round: the lines of each failure's trace, turn or session on every PC. `merge` takes both rounds and links those lines to the failure.
+- Where: `crates/logweaver_answer`; `crates/logweaver_query/src/merge.rs`, `rounds.rs`.
+- Tested: `crates/logweaver_answer/tests/it` (round trips, evolution), `crates/logweaver_query/tests/it/merge.rs`, `rounds.rs`.
 
 ### ✅ QRY-12 journal-source
 - The systemd journal as a second source of lines, read in place through `journalctl`. Its texts carry no marks, so they count as private; so do unit descriptions and the command name a process gives itself. `Journalctl` reads all of it, the system's part or the user's own.

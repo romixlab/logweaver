@@ -10,6 +10,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `tracing` spans continue the trace of a `traceparent` field, and `traced()` starts one at each root span (PROP-6).
 - `logweaver_words`: the command's questions from arguments and answers as text or JSON lines, as a library (QRY-4).
 - `Journalctl::System` and `Journalctl::User` read one part of the journal, so two readers give no entry twice (QRY-12).
+- `rounds::follow_ups` asks other PCs for a failure's trace, turn and session; `merge` links their lines to it (QRY-11).
 
 ### Changed
 - `Journalctl` is an enum; `Journalctl::All` is the former `Journalctl` (QRY-12).

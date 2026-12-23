@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 
 use exact_units::{Count, Nanos};
 use logweaver_answer::{
-    Answer, Beside, Cause, Change, Failure, Gap, History, Line, Link, Linked, Order, Question, Quiet, RunInfo, Share,
-    Sight, Since, Slow, Utc, Wanted,
+    Answer, Beside, Cause, Change, Failure, FieldIs, Gap, History, Line, Link, Linked, Order, Question, Quiet, RunInfo,
+    Share, Sight, Since, Slow, Utc, Wanted,
 };
 
 use crate::beside::NEAR;
+use crate::rounds::SHARED_FIELDS;
 use crate::why::{self, Spans};
 
 /// What a PC gave to a question.
@@ -32,6 +33,9 @@ pub enum Reply {
 /// Failures of one trace on two PCs join: a failure takes the lines and, when it names none itself, the cause that
 /// another PC's answer holds for its trace. A line is no cause unless it is before the failure whatever the errors of
 /// both clocks, nor when it names another turn, session or request.
+///
+/// The replies of a second round ([`crate::rounds`]) go into the same list. Their lines are linked to the failures by
+/// trace, else by a field of [`SHARED_FIELDS`]; a question for failures gets no lines beside them.
 ///
 /// A request that another PC's listed request called is a part of that one: the caller takes its shares, and it is not
 /// listed. One called from a span inside a request stays listed, since the answers do not hold that span.
@@ -61,6 +65,12 @@ pub fn merge(question: &Question, replies: Vec<Reply>) -> Answer {
         }
     }
     let failures = join(&answers, &mut cuts);
+    if !matches!(question.wanted, Wanted::Lines { .. }) {
+        // They were asked for to be linked
+        for answer in &mut answers {
+            answer.lines.clear();
+        }
+    }
     lists(question, answers, failures, &mut cuts, &mut merged);
     clocks.compare(merged.lines.iter());
     clocks.compare(merged.failures.iter().flat_map(lines_of));
@@ -263,8 +273,9 @@ fn join(answers: &[Answer], cuts: &mut Cuts) -> Vec<Vec<Failure>> {
     answers.iter().enumerate().map(of_answer).collect()
 }
 
-/// `failure` with the lines of its trace that `others` hold, and a cause from them when it has none.
+/// `failure` with the lines of its trace, turn or session that `others` hold, and a cause from them when it has none.
 ///
+/// A line it holds already is not added again, also when it stands among the repeats of another.
 /// What its own PC refused as the cause stays refused: only what the others add is judged, by the same rule
 /// ([`Spans::may_cause`]). The cause is told before the lines are cut, so no cut hides it.
 fn joined(failure: &Failure, others: &[&Answer], cuts: &mut Cuts) -> Failure {
@@ -273,9 +284,15 @@ fn joined(failure: &Failure, others: &[&Answer], cuts: &mut Cuts) -> Failure {
     let known = theirs()
         .flat_map(lines_of)
         .chain(others.iter().flat_map(|other| &other.lines));
-    let of_trace: Vec<&Line> = known.filter(|line| in_trace_of(line, failure)).collect();
+    let named = Spans::of(lines_of(failure)).joins(&failure.line).0;
+    let linked: Vec<Linked> = known
+        .filter_map(|line| {
+            let by = link(line, failure, &named)?;
+            Some(Linked { line: line.clone(), by })
+        })
+        .collect();
     // The lines around a line may name its turn, so all that are known are looked at
-    let spans = Spans::of(lines_of(failure).chain(of_trace.iter().copied()));
+    let spans = Spans::of(lines_of(failure).chain(linked.iter().map(|linked| &linked.line)));
     let by_trace = |line: &Line| Linked {
         line: line.clone(),
         by: Link::Trace,
@@ -296,8 +313,8 @@ fn joined(failure: &Failure, others: &[&Answer], cuts: &mut Cuts) -> Failure {
         }
     }
     let judged = joined.related.len();
-    for line in of_trace {
-        relate(&mut joined, by_trace(line));
+    for linked in linked {
+        relate(&mut joined, linked);
     }
     if !is_known(&joined.cause) {
         let added = joined.related.iter().skip(judged);
@@ -315,6 +332,17 @@ fn joined(failure: &Failure, others: &[&Answer], cuts: &mut Cuts) -> Failure {
     joined
 }
 
+/// What links `line` of another answer to `failure`, whose join fields are `named`.
+fn link(line: &Line, failure: &Failure, named: &[FieldIs]) -> Option<Link> {
+    if in_trace_of(line, failure) {
+        return Some(Link::Trace);
+    }
+    let shared = |join: &&FieldIs| {
+        SHARED_FIELDS.contains(&join.name.as_str()) && line.field(&join.name) == Some(join.value.as_str())
+    };
+    named.iter().find(shared).map(|join| Link::Field(join.name.clone()))
+}
+
 /// Whether `line` belongs to the trace of `failure`.
 fn in_trace_of(line: &Line, failure: &Failure) -> bool {
     line.trace.is_some() && line.trace == failure.line.trace
@@ -327,14 +355,21 @@ const fn is_known(cause: &Cause) -> bool {
 
 /// Adds `linked` to the lines of `failure` unless it holds the line already.
 fn relate(failure: &mut Failure, linked: Linked) {
-    let held = linked.line == failure.line || failure.related.iter().any(|l| l.line == linked.line);
+    let held = lines_of(failure).any(|line| holds(line, &linked.line));
     if !held {
         failure.related.push(linked);
     }
 }
 
+/// Whether `other` is `line` or one of its repeats.
+fn holds(line: &Line, other: &Line) -> bool {
+    let last = line.repeats.as_ref().map_or(line.at, |repeats| repeats.last);
+    line == other
+        || (line.place == other.place && line.kind() == other.kind() && line.at <= other.at && other.at <= last)
+}
+
 /// The lines of `failure`: its own, that of its cause and those linked to it.
-fn lines_of(failure: &Failure) -> impl Iterator<Item = &Line> {
+pub(crate) fn lines_of(failure: &Failure) -> impl Iterator<Item = &Line> {
     let cause = match &failure.cause {
         Cause::Earlier(linked) => Some(&linked.line),
         _ => None,

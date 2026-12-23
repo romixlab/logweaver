@@ -12,7 +12,7 @@
 //!
 //! [`ask`](mod@ask) answers a [`Question`](logweaver_answer::Question) from the [`source`]s of a PC: the programs'
 //! runs ([`runs`]), found by [`find`](mod@find), and the systemd journal ([`journal`]). [`merge`](mod@merge) puts the
-//! answers of several PCs together. The parts of an answer have a module each: [`why`], [`changes`], [`beside`],
+//! answers of several PCs together, and [`rounds`] asks them again for what the first answers led to. The parts of an answer have a module each: [`why`], [`changes`], [`beside`],
 //! [`history`], [`quiet`], [`slow`] and [`ends`].
 
 pub mod align;
@@ -33,6 +33,7 @@ pub mod merge;
 mod opens;
 pub mod overview;
 pub mod quiet;
+pub mod rounds;
 pub mod runs;
 mod scan;
 mod sites;
