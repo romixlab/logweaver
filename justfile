@@ -36,7 +36,7 @@ lint:
 
 # A release step: saves the API snapshot of each crate with one (logweaver_core, logweaver_answer, logweaver_remote_api) at the new
 # version into its api_snapshots/, committed with the release
-api-save:
+release-files:
     WW_API_SAVE=1 cargo nextest run -p logweaver_core -p logweaver_answer -p logweaver_remote_api --no-tests=fail evolution
 
 # Formats the Rust code and the TOML files

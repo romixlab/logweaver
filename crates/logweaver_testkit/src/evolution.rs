@@ -21,7 +21,7 @@ impl fmt::Debug for Failed {
 /// `#[no_unit_hint]`. Once a release saved a snapshot, a crate without one to compare with fails too.
 ///
 /// The crate version is not checked: it is the release's, and sessions never move it. The release's
-/// `just api-save` sets [`SAVE_ENV`], and then the snapshot of the current version is saved first; the save refuses
+/// `just release-files` sets [`SAVE_ENV`], and then the snapshot of the current version is saved first; the save refuses
 /// a version not bumped enough since the previous snapshot.
 pub fn check(dir: &Path) -> Result<String, Failed> {
     check_text(dir).map_err(Failed)

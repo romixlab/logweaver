@@ -1,5 +1,5 @@
 //! The saved types against the newest snapshot in `api_snapshots/`, by the rules of wire line `w1`: a change needs the
-//! wire bump they ask. The crate version is the release's, which `just api-save` checks when it saves the snapshot
+//! wire bump they ask. The crate version is the release's, which `just release-files` checks when it saves the snapshot
 //! (`logweaver_testkit::evolution`).
 
 use std::path::Path;

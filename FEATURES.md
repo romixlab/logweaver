@@ -51,7 +51,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ CORE-1 callsite-definition
 - A call site's definition, saved once per run. It holds the id (from 1, in order of first mark), name, kind, level, target, file, line and message. Up to 32 fields follow as (name, `ArgKind`). Its shape follows `logweaver_marks::Callsite`; the writer (CAP-4) converts one into the other.
-- Where: `CallsiteDef` in `crates/logweaver_core/src/callsite.rs`; wire line w1; each release saves its snapshot in `api_snapshots/` (`just api-save`).
+- Where: `CallsiteDef` in `crates/logweaver_core/src/callsite.rs`; wire line w1; each release saves its snapshot in `api_snapshots/` (`just release-files`).
 - Tested: `crates/logweaver_core/tests/it/wire.rs` (round trips, refused ids and fields), `tests/it/evolution.rs` (the source against the newest released snapshot).
 
 ### ✅ CORE-2 record-shape
