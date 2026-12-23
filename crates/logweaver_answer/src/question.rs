@@ -80,6 +80,9 @@ pub enum Wanted {
     Quiet,
     /// The slowest requests and where their time went.
     Slow,
+    /// The runs that touch the window, each with the lanes it uses ([`crate::RunInfo::lanes`]).
+    #[since = "w1.1"]
+    Lanes,
 }
 
 /// Which lines come first.

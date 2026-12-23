@@ -130,6 +130,21 @@ fn lines_come_as_json_with_their_fields() {
 }
 
 #[test]
+fn the_lanes_of_a_copied_folder_are_listed() {
+    let root = root();
+    let project = root.path().join("backupd").join("log");
+    let shown = text(&project, &["lanes"]);
+    assert!(shown.contains("of 4096 lanes used"), "{shown}");
+    let runs = items(&project, &["lanes"], "runs");
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let run = runs.first().unwrap();
+    assert_eq!(run.pointer("/place/unit").unwrap(), "backupd");
+    assert_eq!(run.pointer("/lanes/max").unwrap(), 4096);
+    let lanes = run.pointer("/lanes/lanes").unwrap().as_array().unwrap();
+    assert_eq!(run.pointer("/lanes/used").unwrap(), lanes.len());
+}
+
+#[test]
 fn a_filter_and_a_limit_hold() {
     let root = root();
     assert_eq!(items(root.path(), &["lines", "--field", "job=42"], "lines").len(), 1);

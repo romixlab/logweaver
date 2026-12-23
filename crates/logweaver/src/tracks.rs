@@ -40,6 +40,8 @@ pub const BOOSTS_IN_FORCE: &str = "logweaver.boosts_in_force";
 pub const OPEN_SPANS: &str = "logweaver.open_spans";
 /// The label of the state track of how the run's spans give their ids: one `SpanIds`, the key of the process.
 pub const SPAN_IDS: &str = "logweaver.span_ids";
+/// The label of the state track of the writer's limits: one `WriterLimits`.
+pub const LIMITS: &str = "logweaver.limits";
 /// The relation of a lane's items to their span ids.
 ///
 /// Its value is the W3C span id of each mark as a big-endian `u64`, 0 for a mark that has none. [`SPAN_IDS`] turns

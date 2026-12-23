@@ -125,6 +125,15 @@ impl Source for RunSource {
         (runs, gaps)
     }
 
+    fn lanes(&self, window: Window, about: &About) -> (Vec<RunInfo>, Vec<Gap>) {
+        let found = self.found(window, &Filter::new(about));
+        let (mut runs, unread) = ends::lanes_of(&self.opens, &self.host, &runs_of(&found));
+        runs.sort_by_key(|run| run.started);
+        let mut gaps = found.gaps;
+        gaps.extend(unread);
+        (runs, gaps)
+    }
+
     fn begins(&self) -> Vec<Begin> {
         find::begins(&self.opens, &self.roots, &self.host)
     }

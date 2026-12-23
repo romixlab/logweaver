@@ -407,6 +407,7 @@ fn every_other_list_is_in_its_own_order() {
         last: None,
         last_lines: Vec::new(),
         threads: Vec::new(),
+        lanes: None,
     };
     let change = |host: &str, at| Change {
         line: on(host, at, "changed"),

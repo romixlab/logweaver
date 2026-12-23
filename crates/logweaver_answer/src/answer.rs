@@ -236,6 +236,36 @@ pub struct RunInfoOwned {
     pub last_lines: Vec<LineOwned>,
     /// Its threads and what they logged.
     pub threads: Vec<ThreadUseOwned>,
+    /// The lanes it uses; `None` where they were not asked for ([`crate::Wanted::Lanes`]).
+    #[since = "w1.1"]
+    #[default = None]
+    pub lanes: Option<LanesUseOwned>,
+}
+
+/// The lanes a run uses, of those it may have. A thread takes one for each depth of its spans.
+#[derive_shrink_wrap(owned, derive(Clone, Debug, PartialEq, Eq, serde::Serialize))]
+pub struct LanesUseOwned {
+    /// How many it uses. Those a limit of the answer leaves out count too.
+    pub used: Count<units::Item, u64>,
+    /// How many it may use: a record that needs one more is lost. `None` when the run does not say.
+    pub max: Option<Count<units::Item, u32>>,
+    /// Its lanes, in the order of their first marks; one without a mark comes last.
+    pub lanes: Vec<LaneUseOwned>,
+}
+
+/// A lane of a run: the marks of a thread at one depth, or async spans.
+#[derive_shrink_wrap(owned, derive(Clone, Debug, PartialEq, Eq, serde::Serialize))]
+pub struct LaneUseOwned {
+    /// The name of its thread; `shared` and `shared #2` on for threads without one, `async` for async spans.
+    pub thread: String,
+    /// How many spans of the thread were open around its marks; the number of a lane of async spans.
+    pub depth: u16,
+    /// Its marks.
+    pub records: Count<units::Record, u64>,
+    /// When its first mark began; `None` when it has none.
+    pub first: Option<Utc>,
+    /// When its last mark ended; `None` when it has none.
+    pub last: Option<Utc>,
 }
 
 /// How a run ended.

@@ -58,7 +58,7 @@ pub struct AboutArgs {
 #[derive(Args, Clone, Debug, Default, PartialEq, Eq)]
 #[command(next_help_heading = "From")]
 pub struct FromArgs {
-    /// Read the logs under this folder in place of the standard places; may repeat
+    /// Read the logs under this folder, or the piece files in it, in place of the standard places; may repeat
     #[arg(long, value_name = "DIR")]
     pub root: Vec<std::path::PathBuf>,
     /// Leave the systemd journal out
@@ -199,6 +199,18 @@ pub struct Quiet {
     after_help = "Examples:\n  logweaver slow --since 1h\n  logweaver slow backupd --since today --max 5"
 )]
 pub struct Slow {
+    #[command(flatten)]
+    pub ask: AskArgs,
+}
+
+/// The lanes of each run in the window: how many of the most it may have, each with its thread and its first and last mark
+#[derive(Parser, Clone, Debug, PartialEq, Eq)]
+#[command(
+    name = "lanes",
+    display_order = 10,
+    after_help = "Examples:\n  logweaver lanes backupd --since 1d\n  logweaver lanes --root copied/backupd --since 30d --all"
+)]
+pub struct Lanes {
     #[command(flatten)]
     pub ask: AskArgs,
 }

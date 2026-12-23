@@ -344,6 +344,7 @@ fn a_unit_and_a_run_that_died_without_an_error_are_failures() {
         last: Some(Utc(at(last))),
         last_lines: Vec::new(),
         threads: Vec::new(),
+        lanes: None,
     };
     source.runs = vec![
         run(RunEnd::Killed, 9),

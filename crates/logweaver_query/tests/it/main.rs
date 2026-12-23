@@ -26,6 +26,8 @@ mod merge;
 mod overview;
 mod rounds;
 #[cfg(test)]
+mod run_lanes;
+#[cfg(test)]
 mod slow;
 #[cfg(test)]
 mod trace;

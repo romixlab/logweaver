@@ -83,6 +83,7 @@ fn run(unit: &str, id: &str, started: i64, last: i64, end: RunEnd) -> RunInfo {
         last: Some(Utc(last)),
         last_lines: Vec::new(),
         threads: Vec::new(),
+        lanes: None,
     }
 }
 

@@ -240,6 +240,7 @@ impl Told {
             last: None,
             last_lines: Vec::new(),
             threads: Vec::new(),
+            lanes: None,
         });
     }
 

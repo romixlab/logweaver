@@ -102,6 +102,7 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 ///   [`tracks::FILTER_IN_FORCE`];
 /// - the state track [`tracks::SPAN_IDS`] on the marks' clock: the `SpanIds` of the process, put once. The lanes
 ///   carry the relations [`tracks::TRACE_SPAN`] and [`tracks::TRACE_PARENT`]: each mark's span id and its remote parent's;
+/// - the state track [`tracks::LIMITS`] on the marks' clock: the `WriterLimits` it keeps to, put once;
 /// - a map track from the host clock to each peer's that round trips were handed for ([`crate::peers`]);
 /// - the track [`tracks::BOOSTS`] on the marks' clock: a `BoostChange` at each start and end of a level boost
 ///   ([`logweaver_marks::boost`]), the first the boosts in force when the writer's first drain ran; each start put on
@@ -172,17 +173,19 @@ struct Own {
     boosts_in_force: EventsWriter,
     open_spans: EventsWriter,
     span_ids: EventsWriter,
+    limits: EventsWriter,
     wall: EventsWriter,
 }
 
 impl Own {
     /// The tracks added to `run`, whose host and marks' clocks are numbered `host` and `marks`; the map to UTC gets
-    /// its first segment from `epoch`'s host tick on.
-    fn new(run: &mut RunFile, (host, marks): (u32, u32), epoch: Epoch) -> Result<Self, WriteError> {
-        let number = run.next_track_number()?;
-        let def = eventfull_store::map_track_def(number, host, clock::host_clock_key(), clock::UTC_CLOCK);
-        let mut wall = run.add_events_track(&def)?;
-        push_segment(&mut wall, &Wall::read()?.segment(epoch.host)?)?;
+    /// its first segment from `epoch`'s host tick on. The limits saved are those of `settings`.
+    fn new(
+        run: &mut RunFile,
+        (host, marks): (u32, u32),
+        (epoch, settings): (Epoch, Settings),
+    ) -> Result<Self, WriteError> {
+        let wall = wall(run, host, epoch)?;
         let mut add = |label, repeat, path| instants(run, marks, (label, repeat), path);
         Ok(Self {
             callsites: add(tracks::CALLSITES, TrackRepeat::KEYED, "CallsiteDef")?,
@@ -193,6 +196,7 @@ impl Own {
             boosts_in_force: add(tracks::BOOSTS_IN_FORCE, TrackRepeat::KEYED, "BoostChange")?,
             open_spans: add(tracks::OPEN_SPANS, TrackRepeat::KEYED, "OpenSpanItem")?,
             span_ids: span_ids(add(tracks::SPAN_IDS, TrackRepeat::STATE, "SpanIds")?)?,
+            limits: limits(add(tracks::LIMITS, TrackRepeat::STATE, "WriterLimits")?, settings)?,
             wall,
         })
     }
@@ -208,6 +212,7 @@ impl Own {
             &mut self.boosts_in_force,
             &mut self.open_spans,
             &mut self.span_ids,
+            &mut self.limits,
             &mut self.wall,
         ] {
             track.seal()?;
@@ -223,7 +228,7 @@ impl Writer {
         let epoch = Epoch::read()?;
         let marks = clock_number(&mut run, &clock::marks_clock()?)?;
         run.add_map(&epoch.map()?)?;
-        let own = Own::new(&mut run, (host, marks), epoch)?;
+        let own = Own::new(&mut run, (host, marks), (epoch, settings))?;
         Ok(Self {
             run,
             settings,
@@ -721,6 +726,26 @@ pub(crate) fn span_relations(id: MarkId, trace: Option<SpanTrace>) -> [u64; 2] {
 fn span_ids(mut track: EventsWriter) -> Result<EventsWriter, WriteError> {
     let at = Epoch::marks_now()?;
     track.push(at, at, 0, &logweaver_marks::trace::span_ids().to_ww_bytes_owned()?)?;
+    Ok(track)
+}
+
+/// The track of the map from the host clock, numbered `host`, to UTC, added to `run`: its first segment begins at the host
+/// tick of `epoch`.
+fn wall(run: &mut RunFile, host: u32, epoch: Epoch) -> Result<EventsWriter, WriteError> {
+    let number = run.next_track_number()?;
+    let def = eventfull_store::map_track_def(number, host, clock::host_clock_key(), clock::UTC_CLOCK);
+    let mut track = run.add_events_track(&def)?;
+    push_segment(&mut track, &Wall::read()?.segment(epoch.host)?)?;
+    Ok(track)
+}
+
+/// `track`, the state track [`tracks::LIMITS`], with the limits of `settings` put on it.
+fn limits(mut track: EventsWriter, settings: Settings) -> Result<EventsWriter, WriteError> {
+    let at = Epoch::marks_now()?;
+    let limits = logweaver_core::WriterLimits {
+        lanes_max: Count::new(settings.lanes_max),
+    };
+    track.push(at, at, 0, &limits.to_ww_bytes_owned()?)?;
     Ok(track)
 }
 

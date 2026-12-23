@@ -379,7 +379,7 @@ pub(crate) fn lines_of(failure: &Failure) -> impl Iterator<Item = &Line> {
 }
 
 /// The names of the lists that [`Limits::given_max`](logweaver_answer::Limits) cuts, as [`Gap::Cut`] tells them.
-pub const LISTS: [&str; 8] = [
+pub const LISTS: [&str; 9] = [
     "lines",
     "failures",
     "runs",
@@ -388,6 +388,7 @@ pub const LISTS: [&str; 8] = [
     "histories",
     "silent lines",
     "slow requests",
+    "lanes",
 ];
 
 /// What limits cut: in the PCs' answers and in the merged one.

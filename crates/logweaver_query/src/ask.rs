@@ -45,6 +45,14 @@ pub fn ask(desk: Desk<'_>, question: &Question) -> Answer {
             }
             answer.runs.sort_by_key(|run| run.started);
         }
+        Wanted::Lanes => {
+            for source in desk.sources {
+                let (runs, gaps) = source.lanes(question.window, &question.about);
+                answer.runs.extend(runs);
+                answer.gaps.extend(gaps);
+            }
+            answer.runs.sort_by_key(|run| run.started);
+        }
         Wanted::Changes => changes::changes(desk, question, &mut answer),
         Wanted::History => {
             let errors = why::Errors::read(desk, question, &mut answer);
@@ -106,6 +114,7 @@ fn finish(question: &Question, answer: &mut Answer) {
     answer.history.truncate(max);
     answer.quiet.truncate(max);
     answer.slow.truncate(max);
+    cuts.extend(cut_lanes(answer, max));
     shorten(answer, question.limits.text_max);
     let mut gaps: Vec<Gap> = Vec::new();
     for gap in answer.gaps.drain(..).chain(cuts) {
@@ -114,6 +123,21 @@ fn finish(question: &Question, answer: &mut Answer) {
         }
     }
     answer.gaps = gaps;
+}
+
+/// Cuts the lanes of each run to `max`; the cut, if any, over all runs.
+fn cut_lanes(answer: &mut Answer, max: usize) -> Option<Gap> {
+    let (mut given, mut of) = (0_usize, 0_usize);
+    for lanes in answer.runs.iter_mut().filter_map(|run| run.lanes.as_mut()) {
+        of = of.saturating_add(lanes.lanes.len());
+        lanes.lanes.truncate(max);
+        given = given.saturating_add(lanes.lanes.len());
+    }
+    (given < of).then(|| Gap::Cut {
+        what: "lanes".to_owned(),
+        given: Count::new(u64::try_from(given).unwrap_or(u64::MAX)),
+        of: Some(Count::new(u64::try_from(of).unwrap_or(u64::MAX))),
+    })
 }
 
 /// Cuts the texts of the answer that hold more than `max` bytes; each one cut ends in `…`.

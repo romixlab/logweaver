@@ -373,7 +373,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested: `crates/logweaver_query/tests/it/overview.rs` (a run before and after: an instant renamed, one step more; both runs read together add up).
 
 ### ✅ QRY-4 agent-tools
-- The `logweaver` command: `why`, `lines`, `errors`, `trace`, `runs`, `changes`, `history`, `quiet` and `slow`, as text or JSON lines. It reads this PC's logs. Private values show as their shape without `--private`.
+- The `logweaver` command: `why`, `lines`, `errors`, `trace`, `runs`, `changes`, `history`, `quiet`, `slow` and `lanes`, as text or JSON lines. It reads this PC's logs. Private values show as their shape without `--private`.
 - On a terminal a slow question counts its seconds; an answer with a hidden cause says that `--private` shows it.
 - Not planned now: an MCP server. Agents use the command.
 - Where: `crates/logweaver_cli` (`waiting.rs` counts the seconds), `crates/logweaver_cli_args`, `crates/logweaver_words` (questions from arguments, answers as text or JSON lines).
@@ -389,7 +389,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested: `chrome::tests` (escaping, microsecond formatting, pseudo-thread ids), `crates/logweaver_query/tests/it/chrome.rs` (the trace of QRY-1's fixture, parsed back: nesting, flow pairs, the cap, a root's remote parent).
 
 ### ✅ QRY-7 find-runs
-- The logs under the standard places with a run that touches a window, those being written included. Only the pieces the window touches open. A folder that cannot be read is part of the answer.
+- The logs under the standard places with a run that touches a window, those being written included. Only the pieces the window touches open. A folder that cannot be read is part of the answer. A root that holds piece files itself is read as one program's log, as a copied folder is.
 - A source opens each run and piece once and keeps it for its next question; files are read side by side. A question about a month of ten programs takes about 2 s.
 - Where: `crates/logweaver_query/src/find.rs`, `opens.rs`.
 - Tested: `crates/logweaver_query/tests/it/find.rs`, `opens::tests`.
@@ -437,6 +437,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - The slowest requests of a window and where their time went, the way between processes apart. A source without spans is not read.
 - Where: `crates/logweaver_query/src/slow.rs`.
 - Tested: `crates/logweaver_query/tests/it/slow.rs`.
+
+### ✅ QRY-16 run-lanes
+- The lanes each run uses against the most its writer allows, each with its thread, depth, marks and first and last mark. A run whose lanes are used up says so: a record that needs one more is lost. The run saves the limit; an older one says it is not known.
+- Where: `ends::lanes` in `crates/logweaver_query/src/ends.rs`, `WriterLimits` in `crates/logweaver_core/src/limits.rs`, `crates/logweaver_words/src/text/lanes.rs`; the command `logweaver lanes`.
+- Tested: `crates/logweaver_query/tests/it/run_lanes.rs`, `crates/logweaver_words/src/text/tests.rs`, `crates/logweaver_cli/tests/it/ask.rs`.
 
 ## PROP: across processes and hosts
 

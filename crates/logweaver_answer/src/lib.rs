@@ -25,9 +25,10 @@ mod time;
 // The wire derive asks that a type with text or lists is named `...Owned`; there is no borrowed form to tell it from
 pub use answer::{
     AnswerOwned as Answer, BesideOwned as Beside, Burst, CauseOwned as Cause, ChangeOwned as Change,
-    FailureOwned as Failure, GapOwned as Gap, HistoryOwned as History, LinkOwned as Link, LinkedOwned as Linked,
-    LostByOwned as LostBy, PaceOwned as Pace, QuietOwned as Quiet, RunEnd, RunInfoOwned as RunInfo,
-    ShareOwned as Share, Since, SlowOwned as Slow, ThreadUseOwned as ThreadUse,
+    FailureOwned as Failure, GapOwned as Gap, HistoryOwned as History, LaneUseOwned as LaneUse,
+    LanesUseOwned as LanesUse, LinkOwned as Link, LinkedOwned as Linked, LostByOwned as LostBy, PaceOwned as Pace,
+    QuietOwned as Quiet, RunEnd, RunInfoOwned as RunInfo, ShareOwned as Share, Since, SlowOwned as Slow,
+    ThreadUseOwned as ThreadUse,
 };
 pub use kind::KindOwned as Kind;
 pub use line::{FieldOwned as Field, LineOwned as Line, PlaceOwned as Place, Repeats, ShownOwned as Shown, SourceKind};

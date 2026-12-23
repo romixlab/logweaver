@@ -435,6 +435,7 @@ fn a_run_that_was_killed_is_told_and_a_lost_source_is_a_gap() {
         last: Some(last.at),
         last_lines: vec![last],
         threads: Vec::new(),
+        lanes: None,
     }];
     hub.gaps = vec![Gap::NoRight {
         what: "the system journal".to_owned(),

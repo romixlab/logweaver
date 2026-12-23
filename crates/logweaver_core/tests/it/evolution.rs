@@ -15,8 +15,8 @@ fn source_bundle_describes_the_saved_types() {
     let wire = logweaver_core::SOURCE_WIRE.unwrap();
     assert_eq!(
         (wire.line.0, wire.revision.0),
-        (1, 6),
-        "wire line w1.6, as Cargo.toml declares"
+        (1, 7),
+        "wire line w1.7, as Cargo.toml declares"
     );
     let text = String::from_utf8_lossy(logweaver_core::SOURCE_BUNDLE);
     for name in [
@@ -36,6 +36,7 @@ fn source_bundle_describes_the_saved_types() {
         "Privacy",
         "SpanTrace",
         "SpanIds",
+        "WriterLimits",
     ] {
         assert!(text.contains(name), "{name} is in the bundle");
     }

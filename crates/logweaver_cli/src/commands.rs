@@ -2,7 +2,7 @@
 
 use clap::Parser;
 use logweaver_answer::{Order, Wanted};
-use logweaver_cli_args::{AskArgs, Changes, Errors, History, Lines, Quiet, Runs, Slow, Trace, Why};
+use logweaver_cli_args::{AskArgs, Changes, Errors, History, Lanes, Lines, Quiet, Runs, Slow, Trace, Why};
 
 use crate::registry::Registered;
 
@@ -81,6 +81,18 @@ inventory::submit! { Registered::of::<Runs>() }
 impl Asks for Runs {
     fn wanted(&self) -> Wanted {
         Wanted::Runs
+    }
+
+    fn ask(&self) -> &AskArgs {
+        &self.ask
+    }
+}
+
+inventory::submit! { Registered::of::<Lanes>() }
+
+impl Asks for Lanes {
+    fn wanted(&self) -> Wanted {
+        Wanted::Lanes
     }
 
     fn ask(&self) -> &AskArgs {

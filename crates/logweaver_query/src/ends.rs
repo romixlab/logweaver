@@ -11,13 +11,15 @@ use eventfull_store::StoreError;
 use eventfull_time::{At, ClockKey, Tick};
 use exact_units::{Count, units};
 use logweaver::tracks;
-use logweaver_answer::{About, Gap, Line, LostBy, Order, Place, RunInfo, Sight, SourceKind, ThreadUse, Utc, Window};
-use logweaver_core::LossOwned;
+use logweaver_answer::{
+    About, Gap, LaneUse, LanesUse, Line, LostBy, Order, Place, RunInfo, Sight, SourceKind, ThreadUse, Utc, Window,
+};
+use logweaver_core::{LossOwned, WriterLimits};
 use shrink_wrap::prelude::*;
 
 use crate::align::Clocks;
 use crate::find::{Log, RunAt};
-use crate::opens::{OpenRun, Opens, side_by_side, unread};
+use crate::opens::{OpenError, OpenRun, Opens, side_by_side, unread};
 use crate::runs::{run_lines, run_text};
 use crate::source::Scan;
 
@@ -75,8 +77,99 @@ fn end_of(opens: &Opens, host: &str, log: &Log, run: &RunAt, sight: Sight) -> (R
         last: run.last,
         last_lines,
         threads,
+        lanes: None,
     };
     (info, gaps)
+}
+
+/// What `log`'s runs are and the lanes each uses, of how many it may ([`RunInfo::lanes`]); and the records its writer
+/// counted as lost, a record without a lane among them ([`LostBy::Writer`]).
+///
+/// The last lines and the threads are left out: [`ends`] gives them. A run whose first pieces are gone counts the lanes
+/// its other pieces describe.
+pub fn lanes(host: &str, log: &Log) -> (Vec<RunInfo>, Vec<Gap>) {
+    let runs: Vec<_> = log.runs.iter().map(|run| (log, run)).collect();
+    lanes_of(&Opens::default(), host, &runs)
+}
+
+/// [`lanes`] of `runs`, each with its log, in their order: read side by side and taken from `opens`.
+pub(crate) fn lanes_of(opens: &Opens, host: &str, runs: &[(&Log, &RunAt)]) -> (Vec<RunInfo>, Vec<Gap>) {
+    let used = side_by_side(runs, |(log, run)| lanes_in(opens, host, log, run));
+    let (infos, gaps): (Vec<_>, Vec<_>) = used.into_iter().unzip();
+    (infos, gaps.into_iter().flatten().collect())
+}
+
+fn lanes_in(opens: &Opens, host: &str, log: &Log, run: &RunAt) -> (RunInfo, Vec<Gap>) {
+    let place = place(host, log, run);
+    let (lanes, gaps) = match opens.run(run.id, &run.pieces) {
+        Ok(open) => {
+            let mut gaps = open.gaps.clone();
+            gaps.extend(lost_in(&open, &place, log, run, WHOLE));
+            let lanes = lanes_use(&open, run);
+            let lanes = lanes.map_err(|e| gaps.push(unread(&log.path, &*e))).ok();
+            (lanes, gaps)
+        }
+        // Trimmed since it was listed
+        Err(OpenError::Gone) => (None, Vec::new()),
+        Err(e) => (None, vec![unread(&log.path, &e)]),
+    };
+    let info = RunInfo {
+        place,
+        version: run.version.clone(),
+        started: run.started,
+        end: run.end,
+        last: run.last,
+        last_lines: Vec::new(),
+        threads: Vec::new(),
+        lanes,
+    };
+    (info, gaps)
+}
+
+/// The lanes of `run`, opened as `open`, and the limit its writer kept to.
+fn lanes_use(open: &OpenRun, run: &RunAt) -> Result<LanesUse, Box<dyn Error>> {
+    let mut lanes = Vec::new();
+    for (lane, thread) in open.run.lanes.iter().zip(open.names.iter()) {
+        let reads = open.run.chain.event_reads(lane.track)?;
+        // Out of the maps' reach: as near as the run itself is known
+        let first = reads.extent();
+        let first = first.map(|(first, _)| on_utc(&open.clocks, lane.clock, first).unwrap_or(run.started));
+        let last = reads.latest_end();
+        let last = last.map(|last| {
+            on_utc(&open.clocks, lane.clock, last)
+                .or(run.last)
+                .unwrap_or(run.started)
+        });
+        lanes.push(LaneUse {
+            thread: thread.clone(),
+            depth: lane.depth,
+            records: Count::new(reads.len()),
+            first,
+            last,
+        });
+    }
+    lanes.sort_by_key(|lane| (lane.first.is_none(), lane.first));
+    Ok(LanesUse {
+        used: count(lanes.len()),
+        max: limits_of(open)?.map(|limits| limits.lanes_max),
+        lanes,
+    })
+}
+
+/// The limits the writer of a run kept to; `None` for a run written before they were saved.
+fn limits_of(open: &OpenRun) -> Result<Option<WriterLimits>, Box<dyn Error>> {
+    let chain = &open.run.chain;
+    let described = chain.described();
+    let Some(def) = described.tracks.values().find(|def| def.label == tracks::LIMITS) else {
+        return Ok(None);
+    };
+    let mut newest = None;
+    for (_, value) in chain.state_records(def.number.get())? {
+        let limits = WriterLimits::from_ww_bytes(&value)
+            .map_err(|e| format!("the limits of its writer do not decode: {e:?}"))?;
+        newest = Some(limits);
+    }
+    Ok(newest)
 }
 
 /// All of time.

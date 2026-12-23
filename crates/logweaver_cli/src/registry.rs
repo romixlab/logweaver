@@ -67,7 +67,7 @@ mod tests {
         assert_eq!(
             names,
             [
-                "why", "lines", "errors", "trace", "runs", "changes", "history", "quiet", "slow"
+                "why", "lines", "errors", "trace", "runs", "changes", "history", "quiet", "slow", "lanes"
             ]
         );
     }

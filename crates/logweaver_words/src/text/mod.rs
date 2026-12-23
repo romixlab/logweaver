@@ -9,6 +9,7 @@ pub use vc_ui::Paint;
 use page::Page;
 
 mod gaps;
+mod lanes;
 mod lists;
 mod page;
 #[cfg(test)]
@@ -44,6 +45,7 @@ pub fn write(out: &mut dyn Write, question: &Question, answer: &Answer, style: &
         Wanted::History => why::history(&mut page, answer),
         Wanted::Quiet => lists::quiet(&mut page, answer),
         Wanted::Slow => lists::slow(&mut page, answer),
+        Wanted::Lanes => lanes::lanes(&mut page, answer),
         // Its gap says so
         Wanted::Unknown(_) => Ok(()),
     }?;

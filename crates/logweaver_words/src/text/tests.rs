@@ -3,8 +3,8 @@
 use exact_units::{Count, Nanos};
 use jiff::Timestamp;
 use logweaver_answer::{
-    About, Beside, Burst, Cause, Change, Failure, Field, Gap, History, Limits, Line, Link, Linked, LostBy, Order, Pace,
-    Quiet, Repeats, RunEnd, RunInfo, Share, Shown, Sight, Since, Slow, Utc, Window,
+    About, Beside, Burst, Cause, Change, Failure, Field, Gap, History, LaneUse, LanesUse, Limits, Line, Link, Linked,
+    LostBy, Order, Pace, Quiet, Repeats, RunEnd, RunInfo, Share, Shown, Sight, Since, Slow, Utc, Window,
 };
 use logweaver_core::Level;
 use logweaver_query::fakes::{as_span, line, with_field};
@@ -430,6 +430,7 @@ fn a_run_says_how_it_ended() {
                 last,
                 last_lines: vec![line],
                 threads: Vec::new(),
+                lanes: None,
             }];
         })
     };
@@ -445,6 +446,63 @@ fn a_run_says_how_it_ended() {
     );
     assert!(run(RunEnd::Finished, None).contains("finished, no record"), "finished");
     assert!(run(RunEnd::Running, None).contains("still running"), "running");
+}
+
+/// The answer about a run with `used` lanes of at most `max`, one of them given.
+fn lanes_of(used: u64, max: Option<u32>) -> String {
+    written(Wanted::Lanes, |answer| {
+        answer.runs = vec![RunInfo {
+            place: error("19:33:05", "backupd", "x").place,
+            version: "1.4.0".to_owned(),
+            started: at("19:30:00"),
+            end: RunEnd::Running,
+            last: None,
+            last_lines: Vec::new(),
+            threads: Vec::new(),
+            lanes: Some(LanesUse {
+                used: Count::new(used),
+                max: max.map(Count::new),
+                lanes: vec![LaneUse {
+                    thread: "wor\u{1b}[2Jker".to_owned(),
+                    depth: 3,
+                    records: Count::new(12),
+                    first: Some(at("19:31:00")),
+                    last: Some(at("19:32:00")),
+                }],
+            }),
+        }];
+    })
+}
+
+#[test]
+fn lanes_come_with_their_thread_and_first_and_last_mark() {
+    let text = lanes_of(3, Some(4096));
+    in_order(
+        &text,
+        &[
+            "1 run",
+            "backupd",
+            "3 of 4096 lanes used",
+            "depth 3",
+            "19:31:00.000",
+            "19:32:00.000",
+            "12 marks",
+        ],
+    );
+    assert!(!text.contains('\u{1b}'), "a thread's name is untrusted: {text:?}");
+}
+
+#[test]
+fn a_run_with_its_lanes_used_up_warns() {
+    let text = lanes_of(4096, Some(4096));
+    in_order(&text, &["all 4096 lanes used", "a record that needs one more is lost"]);
+    assert!(!lanes_of(4095, Some(4096)).contains("is lost"));
+}
+
+#[test]
+fn a_run_without_a_saved_limit_says_so() {
+    let text = lanes_of(1, None);
+    in_order(&text, &["1 lane used", "the run does not say how many it may have"]);
 }
 
 #[test]

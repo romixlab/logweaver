@@ -51,6 +51,12 @@ pub trait Source {
         (Vec::new(), Vec::new())
     }
 
+    /// The runs [`Self::runs`] gives, each with the lanes it uses ([`RunInfo::lanes`]) in place of its last lines and
+    /// threads; none for a source without runs.
+    fn lanes(&self, _window: Window, _about: &About) -> (Vec<RunInfo>, Vec<Gap>) {
+        (Vec::new(), Vec::new())
+    }
+
     /// Whether its lines may carry a trace or a join field ([`crate::why::JOIN_FIELDS`]).
     ///
     /// False means that no line of it carries either, so nobody scans it for the lines linked to a failure. It has no spans

@@ -29,6 +29,7 @@ mod callsite;
 mod instance;
 mod item;
 mod level;
+mod limits;
 mod message;
 mod privacy;
 mod record;
@@ -48,6 +49,7 @@ pub use item::{BoostChange, BoostEnd, FilterChange, FilterOrigin, Loss, MarkItem
 #[cfg(feature = "std")]
 pub use item::{BoostChangeOwned, FilterChangeOwned, LossOwned, MarkItemOwned};
 pub use level::Level;
+pub use limits::WriterLimits;
 pub use message::{Piece, Pieces, pieces};
 pub use privacy::{Privacy, SECRET_SHOWN, Shape};
 #[cfg(feature = "std")]

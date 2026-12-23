@@ -6,6 +6,12 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+- `logweaver lanes` lists each run's lanes against the most it may have, with thread, first and last mark (QRY-16).
+- `--root` also reads a folder that holds the piece files of one program, copied from another PC (QRY-7).
+- A run saves its writer's `lanes_max`: `WriterLimits`, track `logweaver.limits`; wire revision w1.7 (QRY-16).
+- `Wanted::Lanes` and `RunInfo::lanes`; wire revision w1.1 of `logweaver_answer` (QRY-16).
+
 ### Changed
 - **Breaking:** `Trace::sums` takes a `Policy`, which hides private values in the keys of its groups (QRY-1).
 

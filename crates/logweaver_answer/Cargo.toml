@@ -13,7 +13,7 @@ license.workspace = true
 # Wire version of the questions and answers: w1, off the design line, because PCs with different versions ask each
 # other. tests/it/evolution.rs checks the source against api_snapshots/
 [package.metadata.wire_weaver]
-wire = "w1.0"
+wire = "w1.1"
 
 [dependencies]
 # Counts and durations with their units, in their wire form and as plain numbers in JSON

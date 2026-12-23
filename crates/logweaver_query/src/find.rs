@@ -92,6 +92,8 @@ pub struct Found {
 /// Finds the logs under `roots` ([`logweaver::places::Env::roots`]) with runs that touch `window`, of the units
 /// `filter` lets through.
 ///
+/// A root that holds piece files itself is the project of one unit, as a folder copied from another PC is.
+///
 /// It opens the pieces the window touches only, told by their names and times, and reads a project that a process
 /// writes as it is now. A root that does not exist holds no log and is no gap. A folder that cannot be listed or a
 /// damaged file is a gap ([`Gap::Unreadable`], [`Gap::NoRight`]), and the others are still found. A file removed while
@@ -241,6 +243,9 @@ pub(crate) fn begins(opens: &Opens, roots: &[PathBuf], host: &str) -> Vec<Begin>
 fn listed(roots: &[PathBuf], filter: &Filter, gaps: &mut Vec<Gap>) -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     for root in roots {
+        let copied = found_or_gap(root, copied_project(root), gaps);
+        let copied = copied.filter(|unit| filter.unit(unit));
+        found.extend(copied.map(|unit| (unit, root.clone())));
         let units = folders(root, gaps);
         let units = found_or_gap(root, units, gaps);
         for (unit, folder) in units.into_iter().filter(|(unit, _)| filter.unit(unit)) {
@@ -262,7 +267,28 @@ fn found_or_gap<T: Default>(what: &Path, found: io::Result<T>, gaps: &mut Vec<Ga
     })
 }
 
-/// The project folders under `root`, each with its unit's name, by unit and path.
+/// The unit's name of the project whose pieces lie in `root` itself, as in a folder copied from another PC; `None` when
+/// none do.
+///
+/// A folder `UNIT/log` keeps its unit's name, any other gives its own.
+fn copied_project(root: &Path) -> io::Result<Option<String>> {
+    if piece_files(root)?.is_empty() {
+        return Ok(None);
+    }
+    // A name for `.` and `..` too
+    let path = fs::canonicalize(root)?;
+    let name = |path: &Path| Some(path.file_name()?.to_string_lossy().into_owned());
+    let own = name(&path).unwrap_or_else(|| PROJECT.to_owned());
+    let unit = if is_project(&own) {
+        path.parent().and_then(name)
+    } else {
+        None
+    };
+    Ok(Some(unit.unwrap_or(own)))
+}
+
+/// The project folders under `root`, each with its unit's name, by unit and path; `root` itself when it holds the pieces
+/// of a project.
 ///
 /// A folder in it that cannot be looked at, such as a link that leads to itself, is left out; [`find`] names it.
 ///
@@ -271,7 +297,10 @@ fn found_or_gap<T: Default>(what: &Path, found: io::Result<T>, gaps: &mut Vec<Ga
 /// When a folder cannot be listed.
 pub fn projects(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     let mut left_out = Vec::new();
-    let mut found = Vec::new();
+    let mut found: Vec<_> = copied_project(root)?
+        .map(|unit| (unit, root.to_owned()))
+        .into_iter()
+        .collect();
     for (unit, folder) in folders(root, &mut left_out)? {
         let paths = unit_projects(&folder, &mut left_out)?;
         found.extend(paths.into_iter().map(|path| (unit.clone(), path)));
@@ -301,12 +330,14 @@ fn folders(folder: &Path, gaps: &mut Vec<Gap>) -> io::Result<Vec<(String, PathBu
     Ok(found)
 }
 
+/// Whether a folder `name` in a unit's folder is a project.
+fn is_project(name: &str) -> bool {
+    name.strip_prefix(PROJECT)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['_', '-']))
+}
+
 /// The project folders in a unit's `folder`, by path: `log`, `log_1` and on, and `log-ID` of an instance.
 fn unit_projects(folder: &Path, gaps: &mut Vec<Gap>) -> io::Result<Vec<PathBuf>> {
-    let is_project = |name: &str| {
-        name.strip_prefix(PROJECT)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['_', '-']))
-    };
     let found = folders(folder, gaps)?.into_iter().filter(|(name, _)| is_project(name));
     Ok(found.map(|(_, path)| path).collect())
 }
