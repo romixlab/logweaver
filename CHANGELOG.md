@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-23
+
 ### Fixed
 - Lines of `tracing` events show their text as the message, not the event's file and line (CAP-8, QRY-8).
 
