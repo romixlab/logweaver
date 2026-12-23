@@ -37,10 +37,10 @@ const SCOPES: [&str; 3] = [SESSION, "turn", "request"];
 pub const RELATED_MAX: usize = 100;
 
 /// How far before a failure its lines are looked for: 1 hour. An older beginning of its trace is not found.
-const LINK_BEFORE: Nanos<i64> = Nanos::new(3_600 * 1_000_000_000);
+pub(crate) const LINK_BEFORE: Nanos<i64> = Nanos::new(3_600 * 1_000_000_000);
 
 /// How far after a failure its lines are looked for: 10 minutes. A caller may give up later than what it called.
-const LINK_AFTER: Nanos<i64> = Nanos::new(600 * 1_000_000_000);
+pub(crate) const LINK_AFTER: Nanos<i64> = Nanos::new(600 * 1_000_000_000);
 
 /// How far before a failure that nothing links its program's lines are shown: 1 minute.
 const NEARBY_BEFORE: Nanos<i64> = Nanos::new(60 * 1_000_000_000);
@@ -911,7 +911,7 @@ impl Spans {
     /// more than [`DEPTH_MAX`] spans.
     ///
     /// A program often gives the id of a request to its span only. The innermost value of a field counts.
-    fn joins(&self, line: &Line) -> (Vec<FieldIs>, bool) {
+    pub(crate) fn joins(&self, line: &Line) -> (Vec<FieldIs>, bool) {
         let (names, deep) = self.names(line);
         let mut found: Vec<FieldIs> = Vec::new();
         for name in names {

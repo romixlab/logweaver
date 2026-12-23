@@ -38,13 +38,7 @@ fn a_run_whose_first_pieces_are_gone_names_its_marks_and_knows_its_filter() {
     set_filter(Filter::up_to(Level::Trace));
     let lasting = Millis::new(10 * 60 * 1000);
     let boosted = boost(Boost::everywhere("store=trace".parse().unwrap(), lasting)).unwrap();
-    let run = logweaver_testkit::run::memory_run(
-        MemoryBound {
-            bytes_max: MEMORY_BYTES_MIN,
-        },
-        options(),
-    )
-    .unwrap();
+    let run = logweaver_testkit::run::memory_run(MemoryBound::dropping(MEMORY_BYTES_MIN), options()).unwrap();
     let mut writer = Writer::new(run, Settings::default()).unwrap();
     let mut drain = Drain::new();
     event!("early");

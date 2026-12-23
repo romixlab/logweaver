@@ -125,6 +125,7 @@ The setup does not install the bridges itself. An application that already has a
 | [`logweaver_query`](crates/logweaver_query) | query | Queries over logged runs for people and agents: spans by duration, errors by kind, runs compared |
 | [`logweaver_cli`](crates/logweaver_cli) | cli | The logweaver command: why something failed, the lines, errors, runs and changes around it, from this PC's logs |
 | [`logweaver_cli_args`](crates/logweaver_cli_args) | cli | The arguments of the logweaver command as clap types: each command's window, filter and limits |
+| [`logweaver_words`](crates/logweaver_words) | cli | Questions about logs read from command arguments, and their answers written as text or JSON lines |
 | [`logweaver_decoder`](crates/logweaver_decoder) | view | A run's spans, messages and fields named in eventfull's timeline, from the callsite definitions the run holds |
 | [`logweaver_compile_fail`](crates/logweaver_compile_fail) | tests | Compile-fail cases of logweaver's logging macros: the calls they refuse, with the errors they give |
 | [`logweaver_testkit`](crates/logweaver_testkit) | tests | Tests only: a fixed clock, fake sinks and run builders for logweaver's tests |

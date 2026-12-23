@@ -17,6 +17,9 @@ use crate::WriteError;
 /// unmarked field of exactly its name, in every callsite of the process. A mark at a callsite wins over a rule, except
 /// that a rule [`Privacy::Secret`] always wins. The definitions in the run carry the outcome, and the echo follows it.
 ///
+/// [`Self::field_in`] makes a rule for the callsites of one target alone. It wins over the rule of the name for all: a
+/// program shows its own messages, say, and hides those of its dependencies.
+///
 /// Names match exactly: a rule on `password` does not find `Password` or `user.password`. A rule that finds no field
 /// hides nothing: [`Logging::unmatched_rules`](crate::Logging::unmatched_rules) names those.
 ///
@@ -35,6 +38,8 @@ use crate::WriteError;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PrivacyRules {
     by_name: BTreeMap<String, Privacy>,
+    /// By the field's name, then the target.
+    within: BTreeMap<String, BTreeMap<String, Privacy>>,
 }
 
 impl PrivacyRules {
@@ -42,27 +47,80 @@ impl PrivacyRules {
     pub const fn new() -> Self {
         Self {
             by_name: BTreeMap::new(),
+            within: BTreeMap::new(),
         }
     }
 
     /// Marks the fields named `name` as `privacy`; it replaces an earlier rule of that name, but a rule
     /// [`Privacy::Secret`] stays.
     pub fn field(mut self, name: impl Into<String>, privacy: Privacy) -> Self {
-        let rule = self.by_name.entry(name.into()).or_insert(privacy);
-        if !rule.is_secret() {
-            *rule = privacy;
-        }
+        put(&mut self.by_name, name.into(), privacy);
         self
     }
 
-    /// What holds for `field`: its mark and the rule of its name together.
-    fn resolve(&self, field: &Field) -> Privacy {
-        match (self.by_name.get(field.name), field.privacy) {
+    /// Marks the fields named `name` as `privacy` in the callsites of `target` and of the modules below it.
+    ///
+    /// `app` holds for `app` and `app::store`, not for `apple`. Of two targets that both hold, the longer one's rule
+    /// counts. It replaces an earlier rule of that target and name, but a rule [`Privacy::Secret`] stays, and one that
+    /// holds for a callsite wins over any other.
+    ///
+    /// ```
+    /// use logweaver::PrivacyRules;
+    /// use logweaver_marks::Privacy;
+    ///
+    /// // the app's messages are fixed texts; a dependency's may quote anything
+    /// let rules = PrivacyRules::new().field_in("app", "message", Privacy::Plain);
+    /// # let _ = rules;
+    /// ```
+    pub fn field_in(mut self, target: impl Into<String>, name: impl Into<String>, privacy: Privacy) -> Self {
+        put(self.within.entry(name.into()).or_default(), target.into(), privacy);
+        self
+    }
+
+    /// What holds for `field` of a callsite of `target`: its mark and the rules that find it together.
+    fn resolve(&self, target: &str, field: &Field) -> Privacy {
+        let mut rule = self.by_name.get(field.name).copied();
+        if let Some(targets) = self.within.get(field.name) {
+            // Two targets that both hold are one the start of the other, so the longer one comes later
+            for (_, &within) in targets.iter().filter(|(rule_of, _)| covers(rule_of, target)) {
+                if !rule.is_some_and(is_secret) {
+                    rule = Some(within);
+                }
+            }
+        }
+        match (rule, field.privacy) {
             (Some(rule), _) if rule.is_secret() => Privacy::Secret,
-            (Some(&rule), Privacy::Unmarked) => rule,
+            (Some(rule), Privacy::Unmarked) => rule,
             (_, marked) => marked,
         }
     }
+
+    /// The rules by the names [`Unmatched`] gives.
+    fn names(&self) -> impl Iterator<Item = String> {
+        let within = self.within.iter();
+        let within = within.flat_map(|(name, targets)| targets.keys().map(move |target| name_in(target, name)));
+        self.by_name.keys().cloned().chain(within)
+    }
+}
+
+/// Puts `privacy` at `key`, unless a rule [`Privacy::Secret`] is there.
+fn put(rules: &mut BTreeMap<String, Privacy>, key: String, privacy: Privacy) {
+    let rule = rules.entry(key).or_insert(privacy);
+    if !rule.is_secret() {
+        *rule = privacy;
+    }
+}
+
+/// Whether a rule of target `rule` holds for `target`: the same one, or a module below it.
+fn covers(rule: &str, target: &str) -> bool {
+    target
+        .strip_prefix(rule)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+}
+
+/// How a rule of one target is named among those that matched nothing.
+fn name_in(target: &str, name: &str) -> String {
+    format!("{name} in {target}")
 }
 
 /// The names of the rules that matched no field yet: the writer takes them off, the guard of its logging reads them.
@@ -72,14 +130,18 @@ pub(crate) struct Unmatched(Arc<Mutex<BTreeSet<String>>>);
 impl Unmatched {
     /// Every name of `rules`.
     fn new(rules: &PrivacyRules) -> Self {
-        Self(Arc::new(Mutex::new(rules.by_name.keys().cloned().collect())))
+        Self(Arc::new(Mutex::new(rules.names().collect())))
     }
 
-    /// Takes off the names of `fields`.
-    fn found(&self, fields: &[Field]) {
+    /// Takes off the rules of `rules` that hold for a field of `callsite`.
+    fn found(&self, callsite: &Callsite, rules: &PrivacyRules) {
         let mut names = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        for field in fields {
+        for field in callsite.fields() {
             names.remove(field.name);
+            let targets = rules.within.get(field.name).into_iter().flat_map(BTreeMap::keys);
+            for target in targets.filter(|target| covers(target, callsite.target())) {
+                names.remove(&name_in(target, field.name));
+            }
         }
     }
 
@@ -107,7 +169,7 @@ impl SitePrivacy {
     fn new(callsite: &Callsite, rules: &PrivacyRules) -> Self {
         let mut fields = [Privacy::Unmarked; FIELDS_MAX];
         for (to, field) in fields.iter_mut().zip(callsite.fields()) {
-            *to = rules.resolve(field);
+            *to = rules.resolve(callsite.target(), field);
         }
         Self {
             any_secret: fields.iter().any(|&privacy| is_secret(privacy)),
@@ -150,7 +212,7 @@ impl Privacies {
         if !matches!(self.sites.get(index), Some(Some(_))) {
             // A callsite the registry knows, so its number is at most `CALLSITES_MAX`: that bounds the list
             let callsite = logweaver_marks::callsite(id)?;
-            self.unmatched.found(callsite.fields());
+            self.unmatched.found(callsite, &self.rules);
             let site = SitePrivacy::new(callsite, &self.rules);
             if self.sites.len() <= index {
                 self.sites.resize(index.saturating_add(1), None);
@@ -254,5 +316,45 @@ impl std::fmt::Display for Echoed<'_> {
             Self::Shape(shape) => shape.fmt(f),
             Self::Secret => f.write_str(SECRET_SHOWN),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use logweaver_marks::ArgKind;
+
+    use super::*;
+
+    fn held(rules: &PrivacyRules, target: &str, name: &'static str) -> Privacy {
+        rules.resolve(target, &Field::new(name, ArgKind::Str))
+    }
+
+    #[test]
+    fn a_rule_of_a_target_holds_there_and_below_it_alone() {
+        let rules = PrivacyRules::new().field_in("app", "message", Privacy::Plain);
+        assert_eq!(held(&rules, "app", "message"), Privacy::Plain);
+        assert_eq!(held(&rules, "app::store", "message"), Privacy::Plain);
+        for elsewhere in ["apple", "ap", "lib::app"] {
+            assert_eq!(held(&rules, elsewhere, "message"), Privacy::Unmarked, "{elsewhere}");
+        }
+        assert_eq!(held(&rules, "app", "path"), Privacy::Unmarked);
+    }
+
+    #[test]
+    fn the_nearest_target_counts_and_a_secret_is_never_opened() {
+        let rules = PrivacyRules::new()
+            .field("path", Privacy::Private)
+            .field("password", Privacy::Secret)
+            .field_in("app::store", "path", Privacy::Private)
+            .field_in("app", "path", Privacy::Plain)
+            .field_in("app", "password", Privacy::Plain)
+            .field_in("app", "code", Privacy::Secret)
+            .field_in("app::store", "code", Privacy::Plain);
+        assert_eq!(held(&rules, "lib", "path"), Privacy::Private);
+        assert_eq!(held(&rules, "app", "path"), Privacy::Plain);
+        assert_eq!(held(&rules, "app::store::disk", "path"), Privacy::Private);
+        assert_eq!(held(&rules, "app", "password"), Privacy::Secret);
+        assert_eq!(held(&rules, "app::store", "code"), Privacy::Secret);
+        assert_eq!(held(&rules, "lib", "code"), Privacy::Unmarked);
     }
 }

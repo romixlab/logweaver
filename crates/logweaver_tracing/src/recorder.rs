@@ -3,13 +3,14 @@
 use std::num::NonZeroU64;
 use std::sync::Once;
 
-use logweaver_marks::{Level, MarkId};
+use logweaver_marks::{Level, MarkId, trace};
 use tracing_core::span::{Attributes, Record};
 use tracing_core::{Event, Interest, LevelFilter, Metadata};
 
 use crate::callsites::Made;
 use crate::ids::{self, UNTRACKED};
 use crate::spans::{Spans, State};
+use crate::traces::{self, Trace};
 use crate::values::{Kept, Visitor};
 use crate::{callsites, count_cause_lost, count_span_lost, entered, slots};
 
@@ -77,11 +78,19 @@ fn cause(parent: Option<MarkId>) -> Option<MarkId> {
 /// is not open.
 pub(crate) struct Recorder {
     spans: Spans,
+    /// Whether a span with no parent starts a trace.
+    pub(crate) roots_traced: bool,
+    /// The most verbose level whose events hold long arguments; warnings and errors always do.
+    pub(crate) long_up_to: Level,
 }
 
 impl Recorder {
     pub(crate) fn new() -> Self {
-        Self { spans: Spans::new() }
+        Self {
+            spans: Spans::new(),
+            roots_traced: false,
+            long_up_to: Level::Warn,
+        }
     }
 
     /// The latest mark of span `id`, for a child that names it as its parent.
@@ -101,16 +110,42 @@ impl Recorder {
         }
     }
 
+    /// The trace of a new span of `made`: the one its field [`traces::FIELD`] names, else its parent's, else that of a
+    /// root.
+    fn trace(&self, made: Made, span: &Attributes<'_>, explicit: Option<NonZeroU64>, parent: Option<MarkId>) -> Trace {
+        if made.remote.is_some() {
+            let mut remote = traces::Remote::default();
+            span.record(&mut remote);
+            if let Some(context) = remote.0 {
+                return Trace::In(context);
+            }
+        }
+        let around = match explicit {
+            Some(id) if slots::holds(id) => slots::get(id).and_then(|s| s.trace.context()),
+            Some(id) => self.spans.with(id, |s| s.trace.context()).flatten(),
+            None if span.is_contextual() => trace::current(),
+            None => None,
+        };
+        match around {
+            Some(context) => Trace::In(traces::below(context, parent)),
+            None if self.roots_traced => traces::root(),
+            None => Trace::Without,
+        }
+    }
+
     /// Keeps a new span's state in the locked spans, when the calling thread's slab is full or it has none.
     #[cold]
-    fn made_aside(&self, made: Made, cause: Option<MarkId>, values: &Kept) -> Option<NonZeroU64> {
+    fn made_aside(&self, made: Made, cause: Option<MarkId>, trace: Trace, values: &Kept) -> Option<NonZeroU64> {
         let id = ids::next()?;
+        let cell = traces::Cell::default();
+        cell.set(trace);
         let state = State {
             meta: made.meta,
             callsite: made.callsite,
             refs: 1,
             cause,
             last: None,
+            trace: cell,
             values: *values,
         };
         self.spans.insert(id, state).then_some(id)
@@ -132,11 +167,23 @@ impl Recorder {
         } else {
             let mut recorded = Kept::new();
             span.record(&mut Visitor(&mut recorded));
-            kept = recorded;
+            // The mark names the trace: its text would only take the room of other values.
+            kept = made.remote.map_or(recorded, |field| recorded.without(field));
             &kept
         };
         let cause = self.parent(explicit, span.is_contextual());
-        let id = slots::insert(made.index, packed(cause), values).or_else(|| self.made_aside(made, cause, values));
+        let trace = self.trace(made, span, explicit, cause);
+        let id = match slots::insert(made.index, packed(cause), values) {
+            Some(id) => {
+                if trace != Trace::Without
+                    && let Some(slot) = slots::get(id)
+                {
+                    slot.trace.set(trace);
+                }
+                Some(id)
+            }
+            None => self.made_aside(made, cause, trace, values),
+        };
         if id.is_none() {
             count_span_lost();
         }
@@ -171,6 +218,9 @@ impl Recorder {
         if !mark.is_on() {
             return;
         }
+        if made.callsite.level() <= self.long_up_to {
+            mark.long_args();
+        }
         let parent = self.parent(explicit, false);
         mark.caused_by(cause(parent));
         event.record(&mut Visitor(&mut *mark));
@@ -188,6 +238,7 @@ impl Recorder {
             entered::push(id, made.meta, made.callsite, |mark, enclosing| {
                 slot.replay(mark);
                 mark.caused_by(MarkId::from_bits(slot.cause()).filter(|c| Some(*c) != enclosing));
+                slot.trace.enter(mark);
                 if let Some(this) = mark.id() {
                     slot.set_last(packed(Some(this)));
                 }
@@ -198,6 +249,7 @@ impl Recorder {
                     entered::push(id, s.meta, s.callsite, |mark, enclosing| {
                         s.values.replay(mark);
                         mark.caused_by(s.cause.filter(|c| Some(*c) != enclosing));
+                        s.trace.enter(mark);
                         if let Some(this) = mark.id() {
                             s.last = Some(this);
                         }

@@ -4,11 +4,13 @@ use std::io::{self, Write};
 
 use logweaver_answer::Answer;
 
-/// Writes `answer` as JSON lines: first an object with `"list": "answer"`, the PCs, the window and the sight; then one
-/// object for each item of each list, in the answer's order, its fields beside `"list"`, the name of its list.
+/// Writes `answer` as JSON lines, one object a line.
+///
+/// First an object with `"list": "answer"`, the PCs, the window and the sight. Then one object for each item of each
+/// list, in the answer's order, its fields beside `"list"`, the name of its list.
 ///
 /// Control and direction characters of the logs are written as `\u` escapes, so the output is safe on a terminal.
-pub(crate) fn write(out: &mut dyn Write, answer: &Answer) -> io::Result<()> {
+pub fn write(out: &mut dyn Write, answer: &Answer) -> io::Result<()> {
     let hosts = serde_json::to_string(&answer.hosts)?;
     let window = serde_json::to_string(&answer.window)?;
     let sight = serde_json::to_string(&answer.sight)?;

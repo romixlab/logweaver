@@ -3,6 +3,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use logweaver_marks::Level;
 use tracing_core::span::{Attributes, Id, Record};
 use tracing_core::{Event, Interest, LevelFilter, Metadata, Subscriber};
 use tracing_subscriber::Layer;
@@ -64,6 +65,37 @@ impl MarksLayer {
             spans: Tracked::new(),
         }
     }
+
+    /// Starts a trace at every span with no parent, or continues the one `TRACEPARENT` handed this process.
+    ///
+    /// The marks of one piece of work then share a trace id, whichever threads run it. Each trace costs its root
+    /// span a random id, and each of its marks that is not nested in another one its context in the record.
+    #[must_use]
+    pub const fn traced(mut self) -> Self {
+        self.recorder.roots_traced = true;
+        self
+    }
+
+    /// Events at `level` and above hold up to [`logweaver_marks::ARGS_WIDE_MAX`] bytes of fields and message.
+    ///
+    /// Without it only warnings and errors do, and another event keeps [`logweaver_marks::ARGS_MAX`] bytes: the fields
+    /// past them are lost and counted. An event that needs the room takes a lock and the heap, so give it a level of
+    /// which there are few. Spans keep what they kept.
+    #[must_use]
+    pub const fn long_events(mut self, level: Level) -> Self {
+        self.recorder.long_up_to = level;
+        self
+    }
+
+    /// The layer behind a filter of its own, as [`layer_own_filter`] gives it.
+    pub fn own_filter<S>(self) -> OwnFiltered<S>
+    where
+        S: Subscriber + for<'a> LookupSpan<'a>,
+    {
+        self.with_filter(MarksFilter {
+            _made_by_layer: PhantomData,
+        })
+    }
 }
 
 /// The layer of the marks, whose filter is the stack's global filter: the fastest form over a Registry.
@@ -98,9 +130,7 @@ pub fn layer_own_filter<S>() -> OwnFiltered<S>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
-    MarksLayer::new().with_filter(MarksFilter {
-        _made_by_layer: PhantomData,
-    })
+    MarksLayer::new().own_filter()
 }
 
 impl fmt::Debug for MarksLayer {

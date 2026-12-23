@@ -8,7 +8,7 @@ use logweaver_core::{Level, TraceId};
 
 /// A part of the filter that was not understood.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum AboutError {
+pub enum AboutError {
     /// The text is no level.
     Level(String),
     /// The text is no `NAME=VALUE`.

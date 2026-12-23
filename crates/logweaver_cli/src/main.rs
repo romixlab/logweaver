@@ -6,14 +6,11 @@ use clap::{CommandFactory, FromArgMatches, Parser};
 use clap_complete::engine::ArgValueCandidates;
 use vc_ui::Exit;
 
-mod about;
 mod commands;
 mod complete;
 mod registry;
-mod render;
 mod run;
 mod waiting;
-mod when;
 
 use run::Failed;
 

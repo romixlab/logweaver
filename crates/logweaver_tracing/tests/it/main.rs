@@ -15,6 +15,7 @@ mod privacy;
 mod setup;
 mod spans;
 mod threads;
+mod traces;
 mod warm;
 
 #[global_allocator]

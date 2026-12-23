@@ -32,6 +32,16 @@ impl MarksSubscriber {
             recorder: Recorder::new(),
         }
     }
+
+    /// Starts a trace at every span with no parent, or continues the one `TRACEPARENT` handed this process.
+    ///
+    /// The marks of one piece of work then share a trace id, whichever threads run it. Each trace costs its root
+    /// span a random id, and each of its marks that is not nested in another one its context in the record.
+    #[must_use]
+    pub const fn traced(mut self) -> Self {
+        self.recorder.roots_traced = true;
+        self
+    }
 }
 
 impl Default for MarksSubscriber {

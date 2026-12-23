@@ -42,7 +42,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 | `logweaver_answer` | Questions about logs and their answers, as types that travel between PCs. |
 | `logweaver_redact` | Private values replaced for a reader or an export: dropped, hashed or shown as a shape. |
 | `logweaver_query` | Queries over runs for people and agents. |
-| `logweaver_cli_args`, `logweaver_cli` | The `logweaver` command and its arguments. |
+| `logweaver_cli_args`, `logweaver_words`, `logweaver_cli` | The `logweaver` command, its arguments, and the words of its questions and answers. |
 | `logweaver_compile_fail` | Tests only: the calls the logging macros refuse, with their errors. |
 | `logweaver_testkit` | Tests only: an allocator that counts each thread's allocations; later a fixed clock and run builders. |
 | `logweaver_benchmarks` | Per-call latency, measured as Quill's logger benchmarks do. |
@@ -311,6 +311,19 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver/src/repeats.rs`; `count_line` in `echo.rs`.
 - Tested: `repeats::tests`, `echo::tests`, `crates/logweaver/tests/it/repeats.rs`.
 
+### ✅ CAP-34 privacy-by-target
+- `PrivacyRules::field_in(TARGET, NAME, PRIVACY)` marks a field in the callsites of a target and the modules below it. A program shows its own fixed messages and hides those of its dependencies.
+- The longest target wins, then the rule for all. A secret that holds is never opened. `unmatched_rules` names one as `NAME in TARGET`.
+- Where: `crates/logweaver/src/privacy.rs`.
+- Tested: `privacy::tests`; `a_rule_of_one_target_shows_its_messages_and_hides_those_of_others` in `crates/logweaver_tracing/tests/it/privacy.rs`.
+
+### ✅ CAP-35 long-events
+- `MarksLayer::long_events(LEVEL)` gives `tracing` events at a level and above the room of a warning, `ARGS_WIDE_MAX`. The default is warn. `InstantMark::long_args` does it for one mark.
+- An event past 128 bytes takes the lock and the heap of CAP-29; one within them costs nothing more. The macros' path is as it was.
+- Limit: a span's values keep 128 bytes in its mark.
+- Where: `crates/logweaver_marks/src/mark.rs`; `layer.rs` and `recorder.rs` of `logweaver_tracing`.
+- Tested: `an_info_event_keeps_every_field_when_the_layer_is_told_to` in `crates/logweaver_tracing/tests/it/layer.rs`.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring
@@ -363,7 +376,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - The `logweaver` command: `why`, `lines`, `errors`, `trace`, `runs`, `changes`, `history`, `quiet` and `slow`, as text or JSON lines. It reads this PC's logs. Private values show as their shape without `--private`.
 - On a terminal a slow question counts its seconds; an answer with a hidden cause says that `--private` shows it.
 - Not planned now: an MCP server. Agents use the command.
-- Where: `crates/logweaver_cli` (`waiting.rs` counts the seconds), `crates/logweaver_cli_args`.
+- Where: `crates/logweaver_cli` (`waiting.rs` counts the seconds), `crates/logweaver_cli_args`, `crates/logweaver_words` (questions from arguments, answers as text or JSON lines).
 - Tested: `crates/logweaver_cli/tests/it/start.rs`, `ask.rs`, `crates/logweaver_query/tests/it/slow.rs`, unit tests.
 
 ### 💡 QRY-5 text-search
@@ -401,11 +414,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### ✅ QRY-11 travelling-answers
 - A question and its answer are saved types of wire line w1, so a relay carries them between PCs. The side that answers decides what the asker may see.
 - `merge` puts the answers of several PCs together and names those that were silent.
-- Where: `crates/logweaver_answer`; `crates/logweaver_query/src/merge.rs`.
-- Tested: `crates/logweaver_answer/tests/it` (round trips, evolution), `crates/logweaver_query/tests/it/merge.rs`.
+- `rounds::follow_ups` gives the questions of a second round: the lines of each failure's trace, turn or session on every PC. `merge` takes both rounds and links those lines to the failure.
+- Where: `crates/logweaver_answer`; `crates/logweaver_query/src/merge.rs`, `rounds.rs`.
+- Tested: `crates/logweaver_answer/tests/it` (round trips, evolution), `crates/logweaver_query/tests/it/merge.rs`, `rounds.rs`.
 
 ### ✅ QRY-12 journal-source
-- The systemd journal as a second source of lines, read in place through `journalctl`. Its texts carry no marks, so they count as private; so do unit descriptions and the command name a process gives itself.
+- The systemd journal as a second source of lines, read in place through `journalctl`. Its texts carry no marks, so they count as private; so do unit descriptions and the command name a process gives itself. `Journalctl` reads all of it, the system's part or the user's own.
 - Where: `crates/logweaver_query/src/journal.rs`.
 - Tested: `crates/logweaver_query/tests/it/journal.rs`, unit tests.
 
@@ -444,6 +458,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver/src/peers.rs`, `crates/logweaver/src/clock.rs`; docs in `docs/spans.md`.
 - Tested: `peers::tests` (two simulated hosts, a drifting peer within the bound); `crates/logweaver/tests/it/peers.rs` (the map read back and checked against the simulated peer, a lost trip counted).
 - Open: off Linux the boot is not named yet and runs keep `HOST_CLOCK`.
+
+### ✅ PROP-6 tracing-traces
+- `logweaver_tracing` keeps each span's trace from its creation. A span's field `traceparent` continues the context it names and is not saved as a value. A child belongs to its parent's trace on whatever thread it is entered. A mark nested in its trace on its thread records nothing more.
+- `MarksLayer::traced` and `MarksSubscriber::traced` start a trace at every root span, or continue the one of `TRACEPARENT`. The later marks of a span entered many times name its first as their parent.
+- Where: `crates/logweaver_tracing/src/traces.rs`, `recorder.rs`; docs in the crate's *Traces* section.
+- Tested: `crates/logweaver_tracing/tests/it/traces.rs`; the cost of a span in BENCH-1. `--bench tracing_layer` beside 0.10.1 on one PC, load 9 of 24 cores, 4 runs each on 4 fast cores, spans without a trace, net medians: 1 thread 121 ns (0.10.1: 117 ns), 4 threads 163 ns (180 ns). Both versions miss the limits there; runs differ by 10 ns.
 
 ### 📋 PROP-5 span-id-index
 - Lookups by span id through ww_tape's postings index of relation values, not chunk scans: lifts the cap of `RELATION_SCAN_CHUNKS_MAX` chunks a lane.

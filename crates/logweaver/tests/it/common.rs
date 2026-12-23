@@ -26,7 +26,7 @@ pub fn memory_writer(settings: Settings) -> Writer {
 /// Finishes `writer` and reads its run in memory.
 pub fn finish(writer: Writer) -> Read {
     let run = writer.finish().unwrap();
-    let r = ChainReader::open_as(run.memory_chain().unwrap(), ReadMode::Prefix, run.owner()).unwrap();
+    let r = ChainReader::open_as(run.memory_chain().unwrap().unwrap(), ReadMode::Prefix, run.owner()).unwrap();
     run.close(eventfull_store::CloseAs::Closed).unwrap();
     Read { r }
 }

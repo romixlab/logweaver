@@ -63,6 +63,7 @@ logweaver_collector = { layer = "collect" }
 logweaver_query = { layer = "query" }
 logweaver_cli = { layer = "cli" }
 logweaver_cli_args = { layer = "cli" }
+logweaver_words = { layer = "cli" }
 logweaver_decoder = { layer = "view" }
 logweaver_testkit = { layer = "tests", unsafe = true }
 logweaver_compile_fail = { layer = "tests" }

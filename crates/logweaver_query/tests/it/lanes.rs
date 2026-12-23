@@ -39,7 +39,7 @@ fn marks_of_threads_on_one_set_of_lanes_never_nest_in_each_other() {
         drain.drain(&mut writer);
     }
     let run = writer.finish().unwrap();
-    let chain = ChainReader::open_as(run.memory_chain().unwrap(), ReadMode::Prefix, run.owner()).unwrap();
+    let chain = ChainReader::open_as(run.memory_chain().unwrap().unwrap(), ReadMode::Prefix, run.owner()).unwrap();
     run.close(CloseAs::Closed).unwrap();
     let runs = Runs::new([chain]).unwrap();
 

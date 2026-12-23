@@ -19,23 +19,21 @@ path = "src/main.rs"
 clap = { workspace = true, features = ["color", "derive", "error-context", "help", "std", "suggestions", "usage"] }
 # Completion with live values: unit names, targets
 clap_complete = { workspace = true, features = ["unstable-dynamic"] }
-# Durations and counts shown
-exact_units = { workspace = true, features = ["time", "counting", "information", "dimensionless"] }
 # The commands register themselves
 inventory = { workspace = true }
+# Seconds counted while an answer is waited for
+exact_units = { workspace = true, features = ["time"] }
 # Times read and shown in the local zone
 jiff = { workspace = true, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 # The standard places of logs
 logweaver = { workspace = true }
 logweaver_answer = { workspace = true }
 logweaver_cli_args = { workspace = true }
-# Levels and trace ids of a filter
-logweaver_core = { workspace = true, features = ["std"] }
 logweaver_query = { workspace = true }
+# Questions from arguments, answers as text or JSON lines
+logweaver_words = { workspace = true }
 # The PC's name
 rustix = { workspace = true, features = ["std", "system", "termios"] }
-# Answers as JSON lines
-serde_json = { workspace = true }
 # The version line, colour, error line and completion scripts of a command line tool
 vc_build = { workspace = true }
 vc_complete = { workspace = true }
@@ -45,6 +43,8 @@ vc_ui = { workspace = true }
 vc_build = { workspace = true }
 
 [dev-dependencies]
+# The JSON lines the command wrote, read back
+serde_json = { workspace = true }
 # Lines made in one call
 logweaver_query = { workspace = true, features = ["fakes"] }
 # Runs written by a child process, read by the command

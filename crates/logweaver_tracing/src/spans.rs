@@ -10,6 +10,7 @@ use tracing_core::Metadata;
 use crate::SPANS_OPEN_MAX;
 use crate::callsites::{Spread, lock};
 use crate::ids::{SHARDS, shard};
+use crate::traces;
 use crate::values::Kept;
 
 /// An open span: from its creation until its last handle is dropped.
@@ -22,6 +23,8 @@ pub(crate) struct State {
     pub(crate) cause: Option<MarkId>,
     /// Its own latest mark, the cause of the children made while it is not entered on their thread.
     pub(crate) last: Option<MarkId>,
+    /// The trace it belongs to.
+    pub(crate) trace: traces::Cell,
     pub(crate) values: Kept,
 }
 

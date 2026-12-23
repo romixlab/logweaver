@@ -47,7 +47,8 @@ const SPILLS_MAX: u16 = 256;
 
 /// Flag: an argument was cut, did not fit or named a field past [`crate::FIELDS_MAX`].
 const LOST: u8 = 1;
-/// Flag: the mark may spill into [`ARGS_WIDE_MAX`] bytes: a warn or error mark's, other than an async span's.
+/// Flag: the mark may spill into [`ARGS_WIDE_MAX`] bytes: a warn or error mark's, other than an async span's, and one
+/// that asked for it ([`crate::InstantMark::long_args`]).
 const WIDE: u8 = 2;
 /// Flag: the arguments are in a buffer of [`SPILLS`], whose slot the first two bytes in place hold.
 const SPILLED: u8 = 4;
@@ -122,6 +123,11 @@ impl ArgBuf {
             flags: if wide { WIDE } else { 0 },
             encoded: [0; ARGS_LEN],
         }
+    }
+
+    /// Lets the arguments spill, whatever the mark's level.
+    pub(crate) const fn widen(&mut self) {
+        self.flags |= WIDE;
     }
 
     /// The encoded arguments, unless they spilled.

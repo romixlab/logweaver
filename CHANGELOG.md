@@ -6,6 +6,18 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+- `tracing` spans continue the trace of a `traceparent` field, and `traced()` starts one at each root span (PROP-6).
+- `logweaver_words`: the command's questions from arguments and answers as text or JSON lines, as a library (QRY-4).
+- `Journalctl::System` and `Journalctl::User` read one part of the journal, so two readers give no entry twice (QRY-12).
+- `rounds::follow_ups` asks other PCs for a failure's trace, turn and session; `merge` links their lines to it (QRY-11).
+- `PrivacyRules::field_in` marks a field in the callsites of one target alone (CAP-34).
+- `MarksLayer::long_events` lets `tracing` events of a chosen level keep up to 8 KiB of fields (CAP-35).
+
+### Changed
+- Built on eventfull 0.129: the command and the readers open runs written by programs on it (QRY-7).
+- `Journalctl` is an enum; `Journalctl::All` is the former `Journalctl` (QRY-12).
+
 ## [0.10.1] - 2026-12-23
 
 ### Fixed

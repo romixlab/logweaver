@@ -24,6 +24,7 @@ mod lines;
 mod merge;
 #[cfg(test)]
 mod overview;
+mod rounds;
 #[cfg(test)]
 mod slow;
 #[cfg(test)]

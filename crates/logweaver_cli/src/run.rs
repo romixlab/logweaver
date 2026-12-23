@@ -5,19 +5,16 @@ use std::io::{IsTerminal, Write};
 
 use jiff::ZonedDateTime;
 use logweaver::places::Env;
-use logweaver_answer::{Limits, Question, Sight, Utc};
-use logweaver_cli_args::GiveArgs;
+use logweaver_answer::{Sight, Utc};
 use logweaver_query::ask::{Desk, ask};
 use logweaver_query::journal::{JournalSource, Journalctl};
 use logweaver_query::runs::RunSource;
 use logweaver_query::source::Source;
+use logweaver_words::{Asked, NoQuestion, json, question, text};
 use vc_ui::{Exit, Paint};
 
-use crate::about::{self, AboutError};
 use crate::commands::Asks;
-use crate::render::{json, text};
 use crate::waiting;
-use crate::when::{self, WhenError};
 
 /// Why a command gave no answer.
 #[derive(Debug)]
@@ -26,10 +23,8 @@ pub(crate) enum Failed {
     NoCommand,
     /// The arguments do not parse.
     Args(clap::Error),
-    /// The times do not parse, or give no window.
-    When(WhenError),
-    /// The filter does not parse.
-    About(AboutError),
+    /// The arguments make no question.
+    Question(NoQuestion),
     /// The answer could not be written.
     Out(std::io::Error),
 }
@@ -39,8 +34,7 @@ impl fmt::Display for Failed {
         match self {
             Self::NoCommand => f.write_str("no such command; `logweaver --help` lists them"),
             Self::Args(e) => e.fmt(f),
-            Self::When(_) => f.write_str("the times give no window"),
-            Self::About(_) => f.write_str("the filter was not understood"),
+            Self::Question(e) => e.fmt(f),
             Self::Out(_) => f.write_str("the answer could not be written"),
         }
     }
@@ -50,8 +44,7 @@ impl std::error::Error for Failed {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::NoCommand | Self::Args(_) => None,
-            Self::When(e) => Some(e),
-            Self::About(e) => Some(e),
+            Self::Question(e) => e.source(),
             Self::Out(e) => Some(e),
         }
     }
@@ -61,14 +54,14 @@ impl std::error::Error for Failed {
 pub(crate) fn run_asked<C: Asks>(command: &C) -> Result<Exit, Failed> {
     let args = command.ask();
     let now = ZonedDateTime::now();
-    let when = when::window(&args.when, &now).map_err(Failed::When)?;
-    let question = Question {
-        window: when.window,
-        at: when.at,
-        about: about::about(&args.units, &args.about, command.trace()).map_err(Failed::About)?,
-        wanted: command.wanted(),
-        limits: limits(&args.give),
+    let asked = Asked {
+        units: &args.units,
+        when: &args.when,
+        about: &args.about,
+        give: &args.give,
+        trace: command.trace(),
     };
+    let question = question(&asked, command.wanted(), &now).map_err(Failed::Question)?;
     let host = host();
     let roots = if args.from.root.is_empty() {
         Env::from_process().roots()
@@ -76,7 +69,7 @@ pub(crate) fn run_asked<C: Asks>(command: &C) -> Result<Exit, Failed> {
         args.from.root.clone()
     };
     let runs = RunSource::new(&host, roots);
-    let journal = JournalSource::new(&host, Journalctl).with_runs(&runs);
+    let journal = JournalSource::new(&host, Journalctl::All).with_runs(&runs);
     let mut sources: Vec<&dyn Source> = vec![&runs];
     if !args.from.no_journal {
         sources.push(&journal);
@@ -109,16 +102,6 @@ pub(crate) fn run_asked<C: Asks>(command: &C) -> Result<Exit, Failed> {
     };
     written.and_then(|()| out.flush()).map_err(Failed::Out)?;
     Ok(Exit::SUCCESS)
-}
-
-fn limits(give: &GiveArgs) -> Limits {
-    let default = Limits::default();
-    let given_max = if give.all {
-        exact_units::Count::new(u32::MAX)
-    } else {
-        give.max.map_or(default.given_max, exact_units::Count::new)
-    };
-    Limits { given_max, ..default }
 }
 
 /// This PC's name.
