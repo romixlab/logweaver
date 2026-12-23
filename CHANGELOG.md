@@ -16,7 +16,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Changed
 - Built on eventfull 0.129: the command and the readers open runs written by programs on it (QRY-7).
-- `Journalctl` is an enum; `Journalctl::All` is the former `Journalctl` (QRY-12).
+- **Breaking:** `Journalctl` is an enum; `Journalctl::All` is the former `Journalctl` (QRY-12).
 
 ## [0.10.1] - 2026-12-23
 
