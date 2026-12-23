@@ -100,6 +100,8 @@ log = { version = "0.4.33", default-features = false }
 rustc-hash = { version = "2.1", default-features = false }
 # logweaver_marks' future that carries an async span
 pin-project-lite = { version = "0.2.19", default-features = false }
+# logweaver_marks in a browser page: std has no clock there
+web-time = { version = "1.1", default-features = false }
 
 [workspace.lints.rust]
 # Unsafe code only in the crates spirit_level.toml's map marks unsafe; each sets unsafe_code = "deny" in its own [lints]

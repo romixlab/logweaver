@@ -1114,6 +1114,7 @@ dependencies = [
  "logweaver_testkit",
  "pin-project-lite",
  "tokio",
+ "web-time",
 ]
 
 [[package]]

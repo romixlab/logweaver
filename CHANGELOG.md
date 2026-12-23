@@ -6,6 +6,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Fixed
+
+- A mark in a browser page reads the page's clock instead of panicking (CAP-9).
+
 ## [0.12.0] - 2026-12-24
 
 ### Added

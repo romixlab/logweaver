@@ -139,6 +139,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ CAP-9 marks-crate
 - `logweaver_marks`: callsite statics registered at their first mark, span guards, instants and buffers per thread (CAP-2). Also gauges, `cause` links across threads, a `suppress` guard and a host monotonic clock in ns. Std only: never ww_tape or eventfull.
+- In a browser page (`wasm32-unknown-unknown`) the marks read the page's clock, as std has none there; `just check` builds it.
 - Where: `crates/logweaver_marks` (`mark.rs`, `callsite.rs`, `record.rs` for the record layout, `args.rs` for the arguments' encoding).
 - Tested: `crates/logweaver_marks/tests/it/marks.rs`, `tests/it/drain.rs`, `tests/it/warm.rs`; its cost limits in BENCH-1.
 
