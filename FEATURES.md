@@ -235,10 +235,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ CAP-20 log-facade
 - `logweaver_log`: a `log::Log` that records the `log` calls of libraries as marks; `init()` installs it. The marks macros stay the fast path for the application's own code.
-- Each `log` site (target, file, line, level) becomes a marks callsite at its first record. A static message is the callsite's message and name; a formatted one goes into a `message` field, cut as `Marker::text` says and counted.
+- Each `log` site (target, file, line, level, and the message when static) becomes a marks callsite at its first record. A static message is the callsite's message and name; a formatted one goes into a `message` field, cut as `Marker::text` says and counted.
 - Key-values (log's `kv`) are the callsite's fields, named by their keys: numbers, booleans and text as they are, other values formatted. A key the callsite lacks is counted lost.
 - The filter, the budgets and the boosts apply as to the marks. `log`'s maximum level follows `max_level_boosted` through a replace hook, so a call finer than every selected level is `log`'s own check.
-- A warm call finds its callsite in a cache of its thread by the addresses of its file and target, and allocates nothing. A record made by hand, its file not static, looks in a shared table under a lock.
+- A warm call finds its callsite in a cache of its thread by the addresses of its file, target and static message, and allocates nothing. A record made by hand, its file not static, looks in a shared table under a lock.
 - Beside `tracing`: one `log` logger per process, so `log` records go through `logweaver_log` or through `tracing_log::LogTracer` into `logweaver_tracing`, never both. `tracing`'s `log-always` would record each event twice; the crate docs and README say so.
 - Where: `crates/logweaver_log` (`lib.rs` the logger, `callsites.rs`, `values.rs`); `max_level_boosted` in `crates/logweaver_marks/src/selection.rs`; `Text` in `crates/logweaver_marks/src/text.rs`, shared with `logweaver_tracing`.
 - Tested: `crates/logweaver_log/tests/it/run.rs` (a dependency's `log::info!` in a run read back), `records.rs`, `filter.rs` (filter, boost, budget, maximum level), `tracing_route.rs`, `warm.rs`; `--bench log` (BENCH-1).

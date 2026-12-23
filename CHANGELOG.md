@@ -63,6 +63,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - Updates to eventfull 0.102.0, wire_weaver commit 75ad8803 and exact_units a0ffe7d9; ww_tape stays 0.30.0.
 
 ### Fixed
+- `log` calls of a macro that share a line keep each its own message (CAP-20).
 - ww_tape 0.30.1: a recording cut off while it had many blocks reads whole.
 - Threads that ended give their lanes to later ones: long runs no longer lose the newest records (CAP-4).
 - `Runs::span`, `enclosing`, `links`: marks of threads that shared lanes are never taken for each other's (PROP-2).

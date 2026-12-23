@@ -9,7 +9,7 @@ logweaver_log::init()?;
 logweaver_marks::set_filter(logweaver_marks::Filter::from_env()?);
 ```
 
-- Each `log` call site becomes a callsite at its first record: its target, file, line and level. A message without arguments is the callsite's message; a formatted one goes into the record's `message` field, at most `TEXT_MAX` bytes.
+- Each `log` call site becomes a callsite at its first record: its target, file, line, level and static message. A message without arguments is the callsite's message; a formatted one goes into the record's `message` field, at most `TEXT_MAX` bytes.
 - Key-values (`log::info!(bytes = 4096; "read")`) are the callsite's fields: numbers, booleans and text as they are, other values formatted.
 - The marks' filter (`LOGWEAVER_LOG`, `set_filter`), the byte budgets per target and the level boosts decide what is recorded. `log`'s maximum level follows them, so a call finer than every selected level costs what `log` makes it cost: a load and a comparison.
 - A warm call allocates nothing.
