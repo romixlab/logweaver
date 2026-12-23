@@ -59,9 +59,9 @@ fn a_failed_start_gives_the_claim_back() {
     let root = tempfile::tempdir().unwrap();
     let bad = Setup::new(root.path().join("bad.wwt"), Producer::new("app", "app", "1.x"));
     assert!(matches!(bad.start(), Err(StartError::Version(v)) if v == "1.x"));
-    let exists = root.path().join("exists.wwt");
-    std::fs::write(&exists, b"").unwrap();
-    assert!(matches!(app(&exists).start(), Err(StartError::Store(_))));
+    let file = root.path().join("file");
+    std::fs::write(&file, b"").unwrap();
+    assert!(matches!(app(&file.join("app")).start(), Err(StartError::Store(_))));
     app(&root.path().join("app.wwt")).start().unwrap().finish().unwrap();
 }
 

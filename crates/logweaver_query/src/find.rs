@@ -34,7 +34,7 @@ use std::time::UNIX_EPOCH;
 use eventfull_core::{RunId, RunState};
 use eventfull_store::StoreError;
 use exact_units::{Bytes, Count, Nanos};
-use logweaver::places::PROJECT;
+use logweaver::places::{PROJECT, is_project};
 use logweaver_answer::{About, Gap, Place, RunEnd, SourceKind, Utc, Window};
 
 use crate::filter::Filter;
@@ -53,7 +53,7 @@ const WRITTEN_SLACK: Nanos<i64> = Nanos::new(3_600 * 1_000_000_000);
 pub struct Log {
     /// The program's unit name: the folder under the standard place.
     pub unit: String,
-    /// The project folder: `ROOT/UNIT/log`, `ROOT/UNIT/log_1` and on.
+    /// The project folder: `ROOT/UNIT/log`, `ROOT/UNIT/log_1` of a second process, `ROOT/UNIT/log+1` begun after `log`.
     pub path: PathBuf,
     /// Its runs that touch the window, by start.
     pub runs: Vec<RunAt>,
@@ -330,13 +330,7 @@ fn folders(folder: &Path, gaps: &mut Vec<Gap>) -> io::Result<Vec<(String, PathBu
     Ok(found)
 }
 
-/// Whether a folder `name` in a unit's folder is a project.
-fn is_project(name: &str) -> bool {
-    name.strip_prefix(PROJECT)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['_', '-']))
-}
-
-/// The project folders in a unit's `folder`, by path: `log`, `log_1` and on, and `log-ID` of an instance.
+/// The project folders in a unit's `folder`, by path: `log`, `log_1` and on, `log-ID` of an instance, `log+1` and on.
 fn unit_projects(folder: &Path, gaps: &mut Vec<Gap>) -> io::Result<Vec<PathBuf>> {
     let found = folders(folder, gaps)?.into_iter().filter(|(name, _)| is_project(name));
     Ok(found.map(|(_, path)| path).collect())
