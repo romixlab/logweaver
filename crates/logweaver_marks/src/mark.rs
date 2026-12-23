@@ -164,10 +164,8 @@ impl Open {
         asynchronous: Option<EndedAsync>,
         trace: Option<&SpanTrace>,
     ) {
-        let asynchronous = if ASYNC { asynchronous } else { None };
-        let trace = if TRACED { trace } else { None };
         match self.args.in_place() {
-            Some(args) => self.push(end, (asynchronous, trace), args),
+            Some(args) => self.push::<ASYNC, TRACED>(end, (asynchronous, trace), args),
             None => self.record_spilled(end, asynchronous, trace),
         }
     }
@@ -177,12 +175,23 @@ impl Open {
     #[cold]
     #[inline(never)]
     fn record_spilled(&self, end: Nanos<u64>, asynchronous: Option<EndedAsync>, trace: Option<&SpanTrace>) {
-        self.push(end, (asynchronous, trace), &self.args.spilled());
+        self.push::<true, true>(end, (asynchronous, trace), &self.args.spilled());
     }
 
     /// Appends the mark with `args` to the calling thread's buffer.
+    ///
+    /// Generic over the parts, not only over their values: the closure it hands on is then a type of its own for each
+    /// caller. With one closure type for all, the compiler shares one copy of the append, out of line and with every
+    /// part's code.
     #[inline(always)]
-    fn push(&self, end: Nanos<u64>, (asynchronous, trace): (Option<EndedAsync>, Option<&SpanTrace>), args: &[u8]) {
+    fn push<const ASYNC: bool, const TRACED: bool>(
+        &self,
+        end: Nanos<u64>,
+        (asynchronous, trace): (Option<EndedAsync>, Option<&SpanTrace>),
+        args: &[u8],
+    ) {
+        let asynchronous = if ASYNC { asynchronous } else { None };
+        let trace = if TRACED { trace } else { None };
         let (id, target) = self.registration();
         let header = Header {
             start: self.start,
