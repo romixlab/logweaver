@@ -359,10 +359,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_query/src/overview/diff.rs`; docs in `docs/queries.md`.
 - Tested: `crates/logweaver_query/tests/it/overview.rs` (a run before and after: an instant renamed, one step more; both runs read together add up).
 
-### 📋 QRY-4 agent-tools
+### ✅ QRY-4 agent-tools
 - The `logweaver` command: `why`, `lines`, `errors`, `trace`, `runs`, `changes`, `history`, `quiet` and `slow`, as text or JSON lines. It reads this PC's logs. Private values show as their shape without `--private`.
+- On a terminal a slow question counts its seconds; an answer with a hidden cause says that `--private` shows it.
 - Not planned now: an MCP server. Agents use the command.
-- Where: `crates/logweaver_cli`, `crates/logweaver_cli_args`.
+- Where: `crates/logweaver_cli` (`waiting.rs` counts the seconds), `crates/logweaver_cli_args`.
+- Tested: `crates/logweaver_cli/tests/it/start.rs`, `ask.rs`, `crates/logweaver_query/tests/it/slow.rs`, unit tests.
 
 ### 💡 QRY-5 text-search
 - Search over dynamic strings (error messages, paths): an index or a summary per chunk.

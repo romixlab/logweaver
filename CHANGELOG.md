@@ -10,6 +10,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `Setup::unit` logs into a program's standard folder and keeps 30 days or 512 MiB (CAP-31).
 - `Echo::repeats` writes a callsite's first lines in each period, then a count of the rest (CAP-32).
 - `logweaver_answer`: questions about logs and their answers as saved types on wire line w1 (QRY-11).
+- The `logweaver` command says why something failed and lists lines, errors, runs, changes and slow requests (QRY-4, QRY-15).
+- The command counts the seconds of a slow question on a terminal and says when a cause is private (QRY-4).
 - Find the runs a window touches, tell how each ended, merge several PCs' answers (QRY-7, QRY-10, QRY-11).
 - Read several programs' runs as lines in time order, filtered, repeats folded, private values hidden (QRY-8).
 - Failures of a window with their cause, linked lines, changes before them and what else failed (QRY-9, QRY-13).

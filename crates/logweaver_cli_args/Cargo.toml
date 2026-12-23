@@ -1,0 +1,18 @@
+[package]
+name = "logweaver_cli_args"
+description = "The arguments of the logweaver command as clap types: each command's window, filter and limits"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+# The arguments and their help
+clap = { workspace = true, features = ["derive", "std"] }
+
+[lints]
+workspace = true

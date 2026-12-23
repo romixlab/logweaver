@@ -27,6 +27,8 @@ The queries group marks by their callsite's name, so runs of several processes, 
 
 `overview::Problem::read` groups the marks at `Level::Error` and `Level::Warn` by level and callsite. Each group has its count, the times of its first and last mark and the message of the first, put together with its arguments. Errors come first, then the most frequent.
 
+A `logweaver_redact::Policy` decides what a message shows of private values. `Policy::Shape` shows their kind and length, `Policy::Keep` the values. A secret value is hidden under every policy. `chrome::write` takes a policy in the same way.
+
 The times are put on the clock the caller names. `logweaver::UTC_CLOCK` dates them; a host's clock places them among that host's marks. Each time keeps its error bound, as [Clocks of two hosts](spans.md#clocks-of-two-hosts) explains.
 
 The spans of today's run that took 50 ms or more, and its errors and warnings:
@@ -36,10 +38,11 @@ use exact_units::Nanos;
 use logweaver::UTC_CLOCK;
 use logweaver_query::join::Runs;
 use logweaver_query::overview::{Over, Problem};
+use logweaver_redact::Policy;
 
 let runs = Runs::new([today])?;
 let slow = Over::read(&runs, Nanos::new(50_000_000))?;
-let problems = Problem::read(&runs, UTC_CLOCK)?;
+let problems = Problem::read(&runs, UTC_CLOCK, &Policy::Shape)?;
 ```
 
 ## What changed between two runs

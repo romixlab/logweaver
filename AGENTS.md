@@ -34,6 +34,7 @@ Cargo workspace (`crates/*`), edition 2024, one shared version. The layers and w
 | bridges | `logweaver_tracing` | Other logging APIs (`tracing`) recorded as logweaver records. |
 | collect | `logweaver_collector` | Rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
 | query | `logweaver_query` | Queries over runs for people and agents. |
+| cli | `logweaver_cli`, `logweaver_cli_args` | The `logweaver` command: questions about this PC's logs, answers as text or JSON lines. |
 | view | `logweaver_decoder` | Runs in eventfull's timeline: decoders made per run that name its marks. No egui. |
 | tests | `logweaver_testkit`, `logweaver_compile_fail` | Test-only: a fixed clock, fake sinks, run builders, compile-fail cases. |
 | benches | `logweaver_benchmarks` | Per-call latency, measured as Quill's logger benchmarks do. |
@@ -60,7 +61,7 @@ just test --changed  # only the crates changed against main and their dependents
 just lint        # fmt --check, typos, clippy -D warnings, rustdoc, spl check; checks only, never edits
 just fmt         # cargo fmt and taplo fmt
 just api-save    # a release step: saves the API snapshots of its version
-just install     # no binary yet: a build check in the deploy profile
+just install     # puts the logweaver command on PATH, in the deploy profile
 just deploy      # refuses on local changes, git pull --ff-only, build, test
 ```
 

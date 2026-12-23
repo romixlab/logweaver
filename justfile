@@ -44,9 +44,9 @@ fmt:
     cargo fmt --all
     taplo fmt
 
-# No binary yet, so nothing is put on PATH: install is a build check in the deploy profile
+# Puts the logweaver command on PATH
 install:
-    cargo build --workspace --profile deploy --locked
+    cargo install --path crates/logweaver_cli --profile deploy --locked
 
 # Bring this checkout up to main: refuses on local changes, then pull, build, test
 deploy:

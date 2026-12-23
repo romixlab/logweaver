@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/logweaver", "crates/logweaver_answer", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_decoder", "crates/logweaver_log", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_redact", "crates/logweaver_remote", "crates/logweaver_remote_api", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
+members = ["crates/logweaver", "crates/logweaver_answer", "crates/logweaver_benchmarks", "crates/logweaver_cli", "crates/logweaver_cli_args", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_decoder", "crates/logweaver_log", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_redact", "crates/logweaver_remote", "crates/logweaver_remote_api", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
 
 [workspace.package]
 version = "0.9.3"
@@ -13,6 +13,7 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 logweaver = { path = "crates/logweaver" }
 logweaver_answer = { path = "crates/logweaver_answer" }
+logweaver_cli_args = { path = "crates/logweaver_cli_args" }
 logweaver_core = { path = "crates/logweaver_core" }
 logweaver_redact = { path = "crates/logweaver_redact" }
 logweaver_log = { path = "crates/logweaver_log" }
@@ -80,8 +81,17 @@ jiff = { version = "1.1", default-features = false }
 
 # Answers written as JSON (logweaver_answer)
 serde = { version = "1.0.228", default-features = false }
-# The journal's export; the chrome export's test parses the JSON back to check its nesting
+# JSON lines of the command, the journal's export; the chrome export's test parses the JSON back to check its nesting
 serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
+
+# The logweaver command: its arguments, completion with live values, and commands that register themselves
+clap = { version = "4.5", default-features = false }
+clap_complete = { version = "4.6", default-features = false }
+inventory = { version = "0.3", default-features = false }
+# The version line, colour, error line and completion every command line tool needs, by git and unpinned as above
+vc_build = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }
+vc_complete = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }
+vc_ui = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }
 
 # The log facade: logweaver_log's Log, its records and their key-values
 log = { version = "0.4.33", default-features = false }
