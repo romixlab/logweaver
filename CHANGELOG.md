@@ -57,6 +57,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_query::chrome::write`: a trace as Chrome trace event JSON, opened by Perfetto (QRY-6).
 
 ### Changed
+- An async span's end copies the span once instead of twice, about 4 ns faster (CAP-25).
 - Breaking: `chrome::write` and `Problem::read` take a policy and hide private values unless it keeps them (QRY-2, QRY-6, CAP-7).
 - The echo writes private values and unmarked text or bytes as their shape, messages of `tracing` and `log` included (CAP-7).
 - The value of a field marked `secret` is never written; the echo and the timeline show `<secret>` (CAP-7).
@@ -96,7 +97,6 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Fixed
 - Trims asked for one after another no longer hold up a cut that is due (CAP-22).
-- An async span's end copies the span once instead of twice, about 4 ns faster (CAP-25).
 
 ## [0.9.1] - 2026-12-13
 
