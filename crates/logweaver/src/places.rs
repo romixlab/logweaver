@@ -6,7 +6,15 @@
 //! | a user unit with `LogsDirectory=` | `$XDG_STATE_HOME/log/logweaver/UNIT`, or `~/.local/state/log/logweaver/UNIT`, named in `$LOGS_DIRECTORY` too |
 //! | any other | `$XDG_STATE_HOME/logweaver/UNIT`, or `~/.local/state/logweaver/UNIT` |
 //!
-//! The project in it is `log`; another process of the same unit takes `log_1` and on ([`crate::Setup::instance`]).
+//! The project in it is `log`. A name says why there is another:
+//!
+//! | Name | The project |
+//! |---|---|
+//! | `log_1`, `log_2` | of a process that ran while others wrote the ones before ([`crate::Setup::instances_max`]) |
+//! | `log-ID` | of the instance `ID` ([`crate::Setup::instance`]) |
+//! | `log+1`, `log_1+1`, `log-ID+1` | begun after the one before was full ([`crate::Setup::runs_max`]) |
+//!
+//! So `log` and `log_1` may hold runs of one moment, and `log+1` only runs later than those of `log`.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -23,6 +31,12 @@ const USER_UNITS: &str = "log";
 
 /// The project's name in a unit's folder.
 pub const PROJECT: &str = "log";
+
+/// Whether the folder `name` in a unit's folder is one of its projects.
+pub fn is_project(name: &str) -> bool {
+    name.strip_prefix(PROJECT)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['_', '-', '+']))
+}
 
 /// Bytes a unit's name holds at most.
 pub const UNIT_BYTES_MAX: usize = 64;

@@ -212,6 +212,16 @@ pub fn bytes_per_record(what: String, held: Bytes<u64>, records: Count<units::Re
     }
 }
 
+/// A line of the bytes a run adds to its project, kept when they are within `limit`.
+pub fn added(what: String, bytes: Bytes<u64>, limit: Bytes<u64>) -> Line {
+    Line {
+        what,
+        measured: format!("{} bytes", bytes.get()),
+        limit: format!("{} bytes", limit.get()),
+        kept: bytes <= limit,
+    }
+}
+
 /// A line of a measurement that gave nothing: missed.
 pub fn missing(what: String) -> Line {
     Line {

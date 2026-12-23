@@ -378,6 +378,8 @@ fn a_second_process_and_an_instance_have_logs_of_their_own() {
     writing(root.path(), "mailer", "log").finish();
     first.finish();
     writing(root.path(), "mailer", "log-east").finish();
+    // Begun once `log` was full
+    writing(root.path(), "mailer", "log+1").finish();
     writing(root.path(), "backupd", "log").finish();
     // Not projects: another folder, a folder without pieces, a file
     std::fs::create_dir_all(root.path().join("mailer/logs")).unwrap();
@@ -386,7 +388,14 @@ fn a_second_process_and_an_instance_have_logs_of_their_own() {
 
     let all = found(root.path(), EVER);
     let paths: Vec<_> = all.logs.iter().map(|log| log.path.clone()).collect();
-    let mut expected = ["backupd/log", "mailer/log", "mailer/log-east", "mailer/log_1"].map(|p| root.path().join(p));
+    let mut expected = [
+        "backupd/log",
+        "mailer/log",
+        "mailer/log+1",
+        "mailer/log-east",
+        "mailer/log_1",
+    ]
+    .map(|p| root.path().join(p));
     expected.sort();
     assert_eq!(paths, expected);
     assert_eq!(failures(&all), Vec::<&Gap>::new(), "an empty folder is no gap");
@@ -396,7 +405,7 @@ fn a_second_process_and_an_instance_have_logs_of_their_own() {
         .into_iter()
         .map(|(_, path)| path)
         .collect();
-    assert_eq!(listed.len(), 5, "the folder without pieces is listed too: {listed:?}");
+    assert_eq!(listed.len(), 6, "the folder without pieces is listed too: {listed:?}");
 }
 
 #[test]

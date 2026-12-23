@@ -10,6 +10,7 @@ use exact_units::{Bytes, Count, Seq, units};
 use jiff::Timestamp;
 
 use crate::WriteError;
+use crate::others::{Other, others};
 /// A piece's number in its project: its place in the chain of pieces.
 type PieceSeq = Seq<units::Segment, u64>;
 
@@ -26,6 +27,10 @@ pub struct Cutting {
     keep: Box<dyn KeepRule>,
     /// The time decided by and stamped on the project's entries; `None` for the system's.
     now: Option<Arc<dyn NowSource>>,
+    /// The project of a unit being written, whose trims count and remove the unit's other projects too.
+    unit: Option<PathBuf>,
+    /// Whether to trim once before the first cut.
+    trims_first: bool,
 }
 
 impl std::fmt::Debug for Cutting {
@@ -47,7 +52,21 @@ impl Cutting {
             cut: Box::new(cut),
             keep: Box::new(keep),
             now: None,
+            unit: None,
+            trims_first: false,
         }
+    }
+
+    /// Counts the other projects of the unit that `project` is one of in each trim, a whole one as one piece.
+    pub(crate) fn unit(mut self, project: PathBuf) -> Self {
+        self.unit = Some(project);
+        self
+    }
+
+    /// Trims once as the writer begins: for a project just begun, whose first cut may be a day away.
+    pub(crate) fn trim_first(mut self) -> Self {
+        self.trims_first = true;
+        self
     }
 
     /// Cuts as `cut` says.
@@ -193,7 +212,7 @@ impl Trimmer {
         Count::new(self.trims.failures.load(Ordering::Relaxed))
     }
 
-    /// Takes the first error of the writer's own trims, at its start and after its cuts, if any not taken yet. A trim
+    /// Takes the first error of the writer's own trims, after its cuts and as it begins a project, if any not taken yet. A trim
     /// asked for ([`Self::trim`]) returns its error instead.
     pub fn take_failure(&self) -> Option<StoreError> {
         self.trims.first.lock().unwrap_or_else(PoisonError::into_inner).take()
@@ -223,11 +242,11 @@ pub(crate) struct Cuts {
 }
 
 impl Cuts {
-    /// The cuts of `project` by `rules`, the piece being written read from its list.
+    /// The cuts of `project` by `rules`, the piece being written read, none before it.
     pub(crate) fn new(rules: Cutting, project: &ProjectFile) -> Result<Self, WriteError> {
         let now = rules.read_now();
-        let listed = project.pieces()?;
-        let current = current(&listed, &BTreeMap::new(), &now)?;
+        let current = current(project, &now)?;
+        let trims_first = rules.trims_first;
         let (asked, asks) = mpsc::channel();
         let mut cuts = Self {
             rules,
@@ -238,9 +257,9 @@ impl Cuts {
             asks,
             asked,
         };
-        // Listing reads every piece, so the first trim goes by the same list
-        let trimmed = cuts.trim_listed(project, &listed, &now);
-        cuts.note(trimmed);
+        if trims_first {
+            cuts.trim(project, &now);
+        }
         Ok(cuts)
     }
 
@@ -277,8 +296,7 @@ impl Cuts {
         }
         let closed = self.hosts.entry(self.current.seq.get()).or_default();
         closed.1 = Some(now.host);
-        let listed = project.pieces()?;
-        let mut current = current(&listed, &self.hosts, now)?;
+        let mut current = current(project, now)?;
         current.piece.wall_first = now.wall;
         current.piece.host_began = Some(now.host);
         self.hosts.entry(current.seq.get()).or_default().0 = Some(now.host);
@@ -327,13 +345,22 @@ impl Cuts {
     /// Trims the pieces the keep rule takes, and the files an earlier trim left: how many pieces went off the project.
     fn trim_once(&mut self, project: &ProjectFile, now: &Now) -> Result<usize, TrimError> {
         let listed = project.pieces().map_err(TrimError::Store)?;
-        self.trim_listed(project, &listed, now)
+        let pieces = facts(&listed, &self.hosts, now);
+        let beside = self.rules.unit.as_deref().map_or(Ok(Vec::new()), others);
+        let beside = beside.map_err(TrimError::Store)?;
+        let (all, own) = merged(&pieces, &beside);
+        let all_gone = pieces_to_trim(&*self.rules.keep, &all, now);
+        let gone = own.iter().take(all_gone).filter(|own| **own).count();
+        let mut removed = 0_usize;
+        for other in beside.iter().take(all_gone.saturating_sub(gone)) {
+            removed = removed.saturating_add(other.remove().map_err(TrimError::Store)?);
+        }
+        let trimmed = self.trim_own(project, &listed, gone)?;
+        Ok(trimmed.saturating_add(removed))
     }
 
-    /// [`Self::trim_once`] of a project whose pieces are `listed`.
-    fn trim_listed(&mut self, project: &ProjectFile, listed: &[PieceListed], now: &Now) -> Result<usize, TrimError> {
-        let pieces = facts(listed, &self.hosts, now);
-        let gone = pieces_to_trim(&*self.rules.keep, &pieces, now);
+    /// Takes the `gone` oldest of the pieces `listed` off `project`, and deletes the files an earlier trim left.
+    fn trim_own(&mut self, project: &ProjectFile, listed: &[PieceListed], gone: usize) -> Result<usize, TrimError> {
         let kept = listed.get(gone).filter(|_| gone > 0).map(|p| p.seq);
         let past = match (kept, self.left_past) {
             (Some(kept), Some(left)) => kept.max(left),
@@ -355,17 +382,39 @@ impl Cuts {
     }
 }
 
-/// The piece being written: the last of `listed`.
-fn current(listed: &[PieceListed], hosts: &Hosts, now: &Now) -> Result<Current, WriteError> {
-    let pieces = facts(listed, hosts, now);
-    match (listed.last(), pieces.last()) {
-        (Some(last), Some(piece)) => Ok(Current {
-            seq: PieceSeq::new(last.seq),
-            path: last.path.clone(),
-            piece: *piece,
-        }),
-        _ => Err(WriteError::NoPiece),
+/// The piece of `project` being written; those before it are not read.
+fn current(project: &ProjectFile, now: &Now) -> Result<Current, WriteError> {
+    let written = project.piece_written()?.ok_or(WriteError::NoPiece)?;
+    Ok(Current {
+        seq: PieceSeq::new(written.seq),
+        path: written.path,
+        piece: Piece {
+            bytes: Bytes::new(written.bytes),
+            wall_first: written.first_wall.map_or(now.wall, timestamp),
+            wall_last: now.wall,
+            host_began: None,
+            host_closed: None,
+        },
+    })
+}
+
+/// The project's own `pieces` and the projects `beside` it as one list, the longest unwritten first, and whether each is
+/// an own piece. The own ones keep their order, and the last of them, the one being written, stays last.
+fn merged(pieces: &[Piece], beside: &[Other]) -> (Vec<Piece>, Vec<bool>) {
+    let (written, closed) = pieces
+        .split_last()
+        .map_or((None, pieces), |(last, before)| (Some(last), before));
+    let mut beside = beside.iter().map(|o| o.piece).peekable();
+    let mut all = Vec::new();
+    for piece in closed {
+        while let Some(other) = beside.next_if(|o| o.wall_last < piece.wall_last) {
+            all.push((other, false));
+        }
+        all.push((*piece, true));
     }
+    all.extend(beside.map(|other| (other, false)));
+    all.extend(written.map(|piece| (*piece, true)));
+    all.into_iter().unzip()
 }
 
 /// What the cut and keep rules know of `listed`, oldest first: a piece's last wall time is the next one's first, the
@@ -414,7 +463,7 @@ mod tests {
 
     impl KeepRule for AsksAgain {
         fn expired(&self, _pieces: &[Piece], _now: &Now) -> usize {
-            // The trim at the start, before there is a writer to ask
+            // Before there is a writer to ask
             let Some(asks) = self.asks.get() else {
                 return 0;
             };
