@@ -46,7 +46,8 @@ fmt:
 
 # Puts the logweaver command on PATH
 install:
-    cargo install --path crates/logweaver_cli --profile deploy --locked
+    cargo build --profile deploy --locked -p logweaver_cli
+    if command -v binkeep >/dev/null; then binkeep list put logweaver "$PWD/deploy/binkeep.toml" && binkeep install logweaver "$PWD/target/deploy"; else cargo install --path crates/logweaver_cli --profile deploy --locked; fi
 
 # Bring this checkout up to main: refuses on local changes, then pull, build, test
 deploy:

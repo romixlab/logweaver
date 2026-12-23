@@ -6,6 +6,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Changed
+- `just install` installs the `logweaver` command as a binkeep set where binkeep is, with a rollback (BUILD-4).
+
 ## [0.11.0] - 2026-12-23
 
 ### Added
