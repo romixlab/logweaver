@@ -83,6 +83,9 @@ static MADE: Mutex<Map> = Mutex::new(HashMap::with_hasher(Spread(0)));
 /// Callsites in one page of [`TABLE`].
 const PAGE_LEN: usize = 1 << 10;
 
+/// The field `tracing` puts an event's formatted text into.
+const MESSAGE: &str = "message";
+
 /// Pages of [`TABLE`].
 #[expect(clippy::integer_division, reason = "CALLSITES_MAX is a multiple of PAGE_LEN")]
 const PAGES: usize = CALLSITES_MAX / PAGE_LEN;
@@ -169,6 +172,8 @@ fn callsite(meta: &'static Metadata<'static>) -> Callsite {
         .collect();
     let base = if meta.is_span() {
         Callsite::span(meta.name())
+    } else if meta.fields().field(MESSAGE).is_some() {
+        Callsite::instant(meta.name()).with_message("{message}")
     } else {
         Callsite::instant(meta.name())
     };

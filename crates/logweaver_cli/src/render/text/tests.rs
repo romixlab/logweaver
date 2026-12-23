@@ -305,6 +305,22 @@ fn a_hidden_value_reads_as_its_shape_with_one_hint_at_the_end() {
 }
 
 #[test]
+fn a_field_that_is_the_whole_message_is_not_shown_twice() {
+    let text = written(LINES, |answer| {
+        let mut line = error("19:33:05", "backupd", "upload failed");
+        line.kind = "event src/upload.rs:12".to_owned();
+        line.fields = [("message", "upload failed"), ("try", "3")]
+            .map(|(name, value)| Field {
+                name: name.to_owned(),
+                value: Shown::Value(value.to_owned()),
+            })
+            .to_vec();
+        answer.lines = vec![line];
+    });
+    assert!(text.contains("backupd: upload failed try=3\n"), "{text}");
+}
+
+#[test]
 fn a_hidden_cause_is_named_once_beside_what_shows_it() {
     let failures = |sight: Sight, cause: &str| {
         written(Wanted::Errors, |answer| {
