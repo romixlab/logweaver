@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-23
+
 ### Added
 - `Setup::unit` logs into a program's standard folder and keeps 30 days or 512 MiB (CAP-31).
 - `Echo::repeats` writes a callsite's first lines in each period, then a count of the rest (CAP-32).
