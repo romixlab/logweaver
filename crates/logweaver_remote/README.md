@@ -11,7 +11,7 @@ server.serve(logweaver_remote::link_config(), listener, logweaver_remote::Filter
 
 ## Who may call it
 
-The resource opens no socket itself: the listener the application serves it on decides who reaches it. Anyone who reaches it can raise every target to `trace`, by a replace or a boost. The run then holds more data, field values included, until redaction (CAP-7) lands. Target budgets (CAP-16) cap its volume per target.
+The resource opens no socket itself: the listener the application serves it on decides who reaches it. Anyone who reaches it can raise every target to `trace`, by a replace or a boost. The run then holds more data, field values included, except those of fields marked secret. Target budgets (CAP-16) cap its volume per target.
 
 Serve it only on a link the application already trusts, such as a local socket or an authenticated connection.
 

@@ -24,7 +24,7 @@ use ww_tape::CutPolicy;
 use crate::files::{Cut, CutRule, Keep, KeepRule, NowSource};
 use crate::places::{Env, PlaceError};
 use crate::sample::Probe;
-use crate::{Cutting, Echo, Settings, Writer};
+use crate::{Cutting, Echo, PrivacyRules, Settings, Writer};
 
 pub use error::{FinishError, StartError};
 pub use instance::{INSTANCE_ID_BYTES_MAX, INSTANCES_MAX_DEFAULT};
@@ -140,6 +140,7 @@ enum FilterFrom {
 /// | writer | [`Settings::default`], no probe sampled |
 /// | cut | [`Cut::default`]: at the machine's midnight and at 64 MiB |
 /// | keep | [`Keep::default`]: every piece |
+/// | privacy | what each callsite marks, no rule by field name: [`Self::privacy`] |
 /// | echo | none: [`Self::echo`] writes records as text lines to stdout |
 /// | instances | none named, [`INSTANCES_MAX_DEFAULT`] projects tried |
 /// | project | piece files, actor 0, the machine's host name, wall times as read |
@@ -158,6 +159,7 @@ pub struct Setup {
     project: ProjectOptions,
     run: RunOptions,
     probe: Option<Box<dyn Probe>>,
+    privacy: PrivacyRules,
     echo: Option<Echo>,
 }
 
@@ -172,6 +174,7 @@ impl std::fmt::Debug for Setup {
             .field("instance", &self.instance)
             .field("instances_max", &self.instances_max)
             .field("sampled", &self.probe.is_some())
+            .field("privacy", &self.privacy)
             .field("echo", &self.echo)
             .finish_non_exhaustive()
     }
@@ -206,6 +209,7 @@ impl Setup {
             project,
             run,
             probe: None,
+            privacy: PrivacyRules::new(),
             echo: None,
         }
     }
@@ -318,6 +322,13 @@ impl Setup {
         self
     }
 
+    /// Marks the fields `rules` name, in the callsites that carry no mark of their own, such as those of `tracing` and
+    /// `log`: a secret one is never written, and the echo follows the marks.
+    pub fn privacy(mut self, rules: PrivacyRules) -> Self {
+        self.privacy = rules;
+        self
+    }
+
     /// Echoes the records `echo` selects as text lines into its output, stdout for a journal ([`Echo::stdout`]).
     pub fn echo(mut self, echo: Echo) -> Self {
         self.echo = Some(echo);
@@ -372,7 +383,9 @@ impl Setup {
             });
         };
         let path = run.path().map(PathBuf::from);
-        let mut writer = Writer::new(run, self.settings)?.cutting(self.cutting)?;
+        let mut writer = Writer::new(run, self.settings)?
+            .privacy(self.privacy)
+            .cutting(self.cutting)?;
         if let Some(probe) = self.probe {
             writer = writer.sample(probe)?;
         }
@@ -380,10 +393,11 @@ impl Setup {
             writer = writer.echo(echo)?;
         }
         let trimmer = writer.trimmer();
+        let unmatched = writer.unmatched();
         let before = logweaver_marks::filter();
         logweaver_marks::set_filter(filter);
         match Draining::start(writer, self.drain_every) {
-            Ok(draining) => Ok(Logging::new(draining, (path, trimmer), claim)),
+            Ok(draining) => Ok(Logging::new(draining, (path, trimmer, unmatched), claim)),
             Err(e) => {
                 logweaver_marks::set_filter(before);
                 Err(StartError::Drain(e))

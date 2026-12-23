@@ -1,6 +1,7 @@
 //! A macro call as written: the crate's path, the level, the name, the message and the fields.
 
 use proc_macro2::{Ident, Span, TokenTree};
+use syn::ext::IdentExt as _;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{Expr, LitStr, Path, Token};
@@ -65,21 +66,65 @@ impl Kind {
     }
 }
 
-/// A field of a call: `name`, `name = value`, `name: kind` or `name: kind = value`; the value `_` is set at the
+/// Who may see a field's values, as `logweaver_marks::Privacy` names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    /// `plain`.
+    Plain,
+    /// `private`.
+    Private,
+    /// `secret`.
+    Secret,
+}
+
+impl Mark {
+    /// The mark named `name` after a field's kind: `plain`, `private` or `secret`.
+    fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "plain" => Self::Plain,
+            "private" => Self::Private,
+            "secret" => Self::Secret,
+            _ => return None,
+        })
+    }
+
+    /// Its variant of `Privacy`.
+    pub(crate) const fn variant(self) -> &'static str {
+        match self {
+            Self::Plain => "Plain",
+            Self::Private => "Private",
+            Self::Secret => "Secret",
+        }
+    }
+}
+
+/// A field of a call: `name [= value]` or `name: kind [plain|private|secret] [= value]`; the value `_` is set at the
 /// span's end.
 pub(crate) struct FieldArg {
     /// Its name.
     pub name: Ident,
     /// Its declared kind; `None` leaves it to the value.
     pub kind: Option<Kind>,
+    /// The mark after its kind, and the word as written; `None` when the call does not say.
+    pub privacy: Option<(Mark, Ident)>,
     /// Its value; the variable of its name when the call gives none.
     pub value: Expr,
 }
 
 impl FieldArg {
+    /// The name its callsite declares: a raw identifier's without its `r#`, as `tracing` names a field.
+    pub(crate) fn declared_name(&self) -> String {
+        self.name.unraw().to_string()
+    }
+
     /// Whether its value is `_`.
     pub(crate) fn is_unset(&self) -> bool {
         matches!(self.value, Expr::Infer(_))
+    }
+
+    /// Whether it is marked `secret`: its value never goes into the mark.
+    pub(crate) const fn is_secret(&self) -> bool {
+        matches!(self.privacy, Some((Mark::Secret, _)))
     }
 
     /// A field `name` whose value is the variable of that name.
@@ -92,6 +137,7 @@ impl FieldArg {
         Self {
             name,
             kind: None,
+            privacy: None,
             value,
         }
     }
@@ -100,31 +146,52 @@ impl FieldArg {
 impl Parse for FieldArg {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let name: Ident = input.parse()?;
-        let kind = if input.parse::<Option<Token![:]>>()?.is_some() {
-            let kind: Ident = input.parse()?;
-            let named = Kind::named(&kind.to_string()).ok_or_else(|| {
-                syn::Error::new(
-                    kind.span(),
-                    format!("`{kind}` is not a field's kind: u64, i64, f64, bool, str or bytes"),
-                )
-            })?;
-            Some(named)
+        let (kind, privacy) = if input.parse::<Option<Token![:]>>()?.is_some() {
+            (Some(declared_kind(input, &name)?), declared_privacy(input)?)
         } else {
-            None
+            (None, None)
         };
-        let field = if input.parse::<Option<Token![=]>>()?.is_some() {
-            Self {
-                name,
-                kind,
-                value: input.parse()?,
-            }
+        let captured = Self {
+            kind,
+            privacy,
+            ..Self::captured(name)
+        };
+        if input.parse::<Option<Token![=]>>()?.is_none() {
+            return Ok(captured);
+        }
+        Ok(Self {
+            value: input.parse()?,
+            ..captured
+        })
+    }
+}
+
+/// The kind after the colon of field `name`.
+fn declared_kind(input: ParseStream<'_>, name: &Ident) -> syn::Result<Kind> {
+    let word: Ident = input.parse()?;
+    let written = word.to_string();
+    Kind::named(&written).ok_or_else(|| {
+        let refused = if Mark::named(&written).is_some() {
+            format!("`{word}` comes after the field's kind: `{name}: str {word}`")
         } else {
-            Self {
-                kind,
-                ..Self::captured(name)
-            }
+            format!("`{word}` is not a field's kind: u64, i64, f64, bool, str or bytes")
         };
-        Ok(field)
+        syn::Error::new(word.span(), refused)
+    })
+}
+
+/// The mark after a field's kind, if there is one.
+fn declared_privacy(input: ParseStream<'_>) -> syn::Result<Option<(Mark, Ident)>> {
+    if !input.peek(Ident::peek_any) {
+        return Ok(None);
+    }
+    let word = Ident::parse_any(input)?;
+    match Mark::named(&word.to_string()) {
+        Some(mark) => Ok(Some((mark, word))),
+        None => Err(syn::Error::new(
+            word.span(),
+            format!("`{word}` does not say who may see the field's values: plain, private or secret"),
+        )),
     }
 }
 
@@ -187,6 +254,7 @@ impl Parse for End {
         let span: Expr = input.parse()?;
         let fields = fields(input)?;
         refuse_unset(&fields)?;
+        refuse_marked(&fields)?;
         Ok(Self { krate, span, fields })
     }
 }
@@ -211,6 +279,17 @@ fn refuse_unset(fields: &[FieldArg]) -> syn::Result<()> {
                 "the field `{}` needs a value: only `span!` and `async_span!` take `_`, for a field set at the span's end",
                 field.name
             ),
+        )),
+    }
+}
+
+/// Refuses a field with a mark at a span's end: the span's declaration, written before, says who may see it.
+fn refuse_marked(fields: &[FieldArg]) -> syn::Result<()> {
+    match fields.iter().find_map(|field| field.privacy.as_ref()) {
+        None => Ok(()),
+        Some((_, word)) => Err(syn::Error::new(
+            word.span(),
+            format!("`{word}` belongs where `span!` or `async_span!` declares the field, not at the span's end"),
         )),
     }
 }

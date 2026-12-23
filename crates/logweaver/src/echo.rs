@@ -13,6 +13,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use crate::privacy::{Echoed, Privacies, SitePrivacy, is_secret};
 use crate::repeats::{Folded, Folding, Repeats};
 use exact_units::{Bytes, Count, Millis, Nanos, units};
 use logweaver_core::{FIELDS_MAX, Piece, pieces};
@@ -30,6 +31,18 @@ pub const ECHO_END_WAIT_DEFAULT: Millis<u64> = Millis::new(1000);
 /// the fields put in, or its name when it has no message, then the fields the message does not name. A text value
 /// with a space, a quote or an equals sign is quoted; a control character is escaped, so each record is one line.
 ///
+/// An output such as a journal is read by more people than the run, so the echo hides what the run keeps:
+///
+/// | Field | The echo writes |
+/// |---|---|
+/// | `plain`, or an unmarked number or bool | the value |
+/// | `private`, or unmarked text or bytes | its [`Shape`](logweaver_core::Shape): `<text, 6 bytes>` |
+/// | `secret` | `<secret>` |
+///
+/// The formatted message of a `tracing` or `log` record is unmarked text, so its line shows `<text, 40 bytes>` in its
+/// place. [`Self::show_unmarked`] shows such values, for a program whose output nobody else reads; the rule
+/// `message` = plain ([`PrivacyRules`](crate::PrivacyRules)) shows the messages alone.
+///
 /// The echo sees only the records the filter selects: its level narrows them further.
 ///
 /// ```
@@ -43,6 +56,7 @@ pub struct Echo {
     level: Level,
     spans: bool,
     priority: bool,
+    show_unmarked: bool,
     queue_max: Bytes<u32>,
     end_wait: Millis<u64>,
     repeats: Option<Repeats>,
@@ -55,6 +69,7 @@ impl fmt::Debug for Echo {
             .field("level", &self.level)
             .field("spans", &self.spans)
             .field("priority", &self.priority)
+            .field("show_unmarked", &self.show_unmarked)
             .field("queue_max", &self.queue_max)
             .field("end_wait", &self.end_wait)
             .field("repeats", &self.repeats)
@@ -74,6 +89,7 @@ impl Echo {
             level,
             spans: false,
             priority: false,
+            show_unmarked: false,
             queue_max: ECHO_QUEUE_MAX_DEFAULT,
             end_wait: ECHO_END_WAIT_DEFAULT,
             repeats: None,
@@ -95,6 +111,15 @@ impl Echo {
     /// selects by level.
     pub fn priority(mut self, on: bool) -> Self {
         self.priority = on;
+        self
+    }
+
+    /// Writes the values of unmarked fields as they are, the messages of `tracing` and `log` among them.
+    ///
+    /// Off by default: a field nobody marked may hold a name or a path, and a journal has readers the run has not. A
+    /// private value is written as its shape and a secret one as `<secret>` either way.
+    pub fn show_unmarked(mut self, on: bool) -> Self {
+        self.show_unmarked = on;
         self
     }
 
@@ -171,6 +196,7 @@ struct Style {
     level: Level,
     spans: bool,
     priority: bool,
+    show_unmarked: bool,
 }
 
 /// An echo running: the drain's side, which formats and queues, and the thread that writes the queue out.
@@ -220,6 +246,7 @@ impl Echoing {
                 level: echo.level,
                 spans: echo.spans,
                 priority: echo.priority,
+                show_unmarked: echo.show_unmarked,
             },
             end_wait: echo.end_wait,
             shared,
@@ -261,7 +288,9 @@ impl Echoing {
     }
 
     /// Queues a line for each of `records` that the echo selects; a line past the queue is counted lost.
-    pub(crate) fn records(&mut self, records: Records<'_>) {
+    ///
+    /// `privacy` says which values a line shows; the record of a callsite it does not know is counted lost.
+    pub(crate) fn records(&mut self, records: Records<'_>, privacy: &mut Privacies) {
         let shared = Arc::clone(&self.shared);
         let mut queue = None;
         let (mut queued, mut lost) = (0_u64, 0_u64);
@@ -278,7 +307,10 @@ impl Echoing {
                 continue;
             }
             self.line.clear();
-            if format_line(&mut self.line, callsite, &mark, self.style.priority).is_err() {
+            let written = privacy
+                .of(mark.callsite)
+                .is_some_and(|privacy| format_line(&mut self.line, (callsite, privacy), &mark, self.style).is_ok());
+            if !written {
                 lost = lost.saturating_add(1);
                 continue;
             }
@@ -394,13 +426,23 @@ fn write_out(shared: &Shared, mut out: Box<dyn Write + Send>, finished: &SyncSen
     let _told = finished.try_send(());
 }
 
-/// Writes the line of `mark`, of `callsite`, into `line`, with its level's syslog priority first when `priority`.
-fn format_line(line: &mut String, callsite: &Callsite, mark: &Mark<'_>, priority: bool) -> fmt::Result {
-    head(line, callsite, priority)?;
-    let mut values: [Option<Value<'_>>; FIELDS_MAX] = [None; FIELDS_MAX];
+/// Writes the line of `mark`, of `callsite`, into `line` in `style`, each value as `privacy` lets it show.
+fn format_line(
+    line: &mut String,
+    (callsite, privacy): (&Callsite, &SitePrivacy),
+    mark: &Mark<'_>,
+    style: Style,
+) -> fmt::Result {
+    head(line, callsite, style.priority)?;
+    let mut values: [Option<Echoed<'_>>; FIELDS_MAX] = [None; FIELDS_MAX];
+    for (index, value) in values.iter_mut().enumerate() {
+        // Named whether or not the record holds a value: the macros leave it out
+        *value = is_secret(privacy.field(index)).then_some(Echoed::Secret);
+    }
     for arg in mark.args.clone() {
-        if let Some(value) = values.get_mut(usize::from(arg.field)) {
-            *value = Some(arg.value);
+        let index = usize::from(arg.field);
+        if let Some(value) = values.get_mut(index) {
+            *value = Some(Echoed::of(privacy.field(index), arg.value, style.show_unmarked));
         }
     }
     let placed = message(line, callsite, &values)?;
@@ -448,7 +490,7 @@ fn head(line: &mut String, callsite: &Callsite, priority: bool) -> fmt::Result {
 fn message(
     line: &mut String,
     callsite: &Callsite,
-    values: &[Option<Value<'_>>; FIELDS_MAX],
+    values: &[Option<Echoed<'_>>; FIELDS_MAX],
 ) -> Result<[bool; FIELDS_MAX], fmt::Error> {
     let mut placed = [false; FIELDS_MAX];
     if callsite.message().is_empty() {
@@ -500,16 +542,20 @@ fn escaped(line: &mut String, text: &str) -> fmt::Result {
 }
 
 /// Writes `value` as the message puts it in: text as it is, its control characters escaped.
-fn plain(line: &mut String, value: Value<'_>) -> fmt::Result {
+fn plain(line: &mut String, value: Echoed<'_>) -> fmt::Result {
     match value {
-        Value::Str(text) => escaped(line, text),
+        Echoed::Value(Value::Str(text)) => escaped(line, text),
         other => quoted(line, other),
     }
 }
 
 /// Writes `value` as a field's value after its name: text quoted when it holds a space, a quote, an equals sign or a
-/// control character, or is empty; bytes in hex.
-fn quoted(line: &mut String, value: Value<'_>) -> fmt::Result {
+/// control character, or is empty; bytes in hex; a shape or `<secret>` as it is.
+fn quoted(line: &mut String, value: Echoed<'_>) -> fmt::Result {
+    let value = match value {
+        Echoed::Value(value) => value,
+        hidden @ (Echoed::Shape(_) | Echoed::Secret) => return write!(line, "{hidden}"),
+    };
     match value {
         Value::U64(n) => write!(line, "{n}"),
         Value::I64(n) => write!(line, "{n}"),
@@ -543,7 +589,7 @@ mod tests {
     use super::*;
 
     /// An echo as the sink of a drain, its counts asked for by the test.
-    struct Alone(Echoing);
+    struct Alone(Echoing, Privacies);
 
     impl Sink for Alone {
         fn callsite(&mut self, id: CallsiteId, callsite: &'static Callsite) {
@@ -551,7 +597,7 @@ mod tests {
         }
 
         fn records(&mut self, _thread: ThreadInfo<'_>, records: Records<'_>) {
-            self.0.records(records);
+            self.0.records(records, &mut self.1);
         }
 
         fn gauge(&mut self, _at: Nanos<u64>, _name: &'static str, _value: i64) {}
@@ -564,7 +610,8 @@ mod tests {
             first: Count::new(1),
             every: Secs::new(u32::MAX),
         };
-        Alone(Echoing::start(Echo::to(Level::Info, out).repeats(repeats)).unwrap())
+        let echo = Echoing::start(Echo::to(Level::Info, out).repeats(repeats)).unwrap();
+        Alone(echo, Privacies::default())
     }
 
     #[test]

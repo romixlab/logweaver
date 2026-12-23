@@ -860,6 +860,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "logweaver_redact"
+version = "0.9.3"
+dependencies = [
+ "blake3",
+ "logweaver_core",
+ "shrink_wrap",
+]
+
+[[package]]
 name = "logweaver_remote"
 version = "0.9.3"
 dependencies = [

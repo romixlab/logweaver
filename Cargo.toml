@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_decoder", "crates/logweaver_log", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_remote", "crates/logweaver_remote_api", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
+members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_decoder", "crates/logweaver_log", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_redact", "crates/logweaver_remote", "crates/logweaver_remote_api", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
 
 [workspace.package]
 version = "0.9.3"
@@ -20,6 +20,10 @@ logweaver_remote = { path = "crates/logweaver_remote" }
 logweaver_remote_api = { path = "crates/logweaver_remote_api" }
 logweaver_testkit = { path = "crates/logweaver_testkit" }
 logweaver_tracing = { path = "crates/logweaver_tracing" }
+
+# The keyed hash of a private value in an export (CAP-7), the version eventfull_store and ww_tape bring; `pure` compiles
+# no C
+blake3 = { version = "1.8.9", default-features = false, features = ["pure"] }
 
 # The proc macros: their input parsed, their output written
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["proc-macro"] }

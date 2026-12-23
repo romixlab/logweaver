@@ -40,6 +40,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 | `logweaver_remote` | The marks' filter served over WireWeaver: read and replaced from outside the process. |
 | `logweaver_collector` | The collector: rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
 | `logweaver_answer` | Questions about logs and their answers, as types that travel between PCs. |
+| `logweaver_redact` | Private values replaced for a reader or an export: dropped, hashed or shown as a shape. |
 | `logweaver_query` | Queries over runs for people and agents. |
 | `logweaver_cli_args`, `logweaver_cli` | The `logweaver` command and its arguments. |
 | `logweaver_compile_fail` | Tests only: the calls the logging macros refuse, with their errors. |
@@ -116,13 +117,18 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 📋 CAP-6 metrics-tracks
 - Series tracks of the process's own metrics: CPU time, resident memory, allocator counters, queue depths, frame times.
 
-### 🚧 CAP-7 redaction
+### ✅ CAP-7 redaction
 - A field declares who may see its values, `Privacy`: plain, private or secret. Its callsite's definition in the run carries the mark (wire w1.6). Without a mark a number or bool is plain, text and bytes are private.
-- `Shape` stands in a hidden value's place: `<text, 48 bytes>`.
-- Where: `crates/logweaver_core/src/privacy.rs`; `Field::with_privacy` in `logweaver_marks`; the writer's definitions.
-- Missing in the macros and bridges: the mark, and rules by field name for `tracing` and `log`.
-- Missing in the outputs: secrets kept out of every one, private values out of the echo.
-- Missing for readers: the policies of an export.
+- The macros take the mark after the kind: `label: str private = path`. A secret value is evaluated and never copied into the mark, by `end_span!` and `Marker::field` too. A raw identifier declares its name without `r#`.
+- The writer leaves the argument of a secret field out of every record and of the listed open spans, whoever set it. A callsite without a secret field costs its writer one check a record, the thread that logs nothing.
+- `PrivacyRules` (`Setup::privacy`, `Writer::privacy`) marks unmarked fields by exact name, for `tracing` and `log`. A callsite's mark wins, except over a rule `secret`, which no later rule replaces either. The definitions carry the outcome. `Logging::unmatched_rules` and `Writer::unmatched_rules` name the rules that found no field.
+- The echo writes a private value, and unmarked text or bytes, as its `Shape`: `<text, 48 bytes>`; a secret as `<secret>`. The formatted messages of `tracing` and `log` are unmarked text. `Echo::show_unmarked` shows unmarked values.
+- `logweaver_redact` holds the policies of a reader or an export: keep, shape, hash under a key made per export, drop. The timeline shows a secret field as `<secret>`.
+- Not covered: a secret formatted into a message, unless a rule hides `message`.
+- A secret set by a field's index stays in the process's memory, and so in a core dump, until the buffer is reused. `Debug` of marks and buffers prints lengths, no values.
+- Where: `crates/logweaver_core/src/privacy.rs`; `crates/logweaver_redact`; `crates/logweaver/src/privacy.rs`; `crates/logweaver_macros/src/input.rs`; `crates/logweaver_decoder/src/decoder.rs`.
+- Tested by searching the files and the echo for the secret: `crates/logweaver/tests/it/privacy.rs`, `crash.rs` (after SIGKILL), `tests/it/privacy.rs` of both bridges.
+- Tested: `crates/logweaver_marks/tests/it/privacy.rs` (the marks and their `Debug`), `crates/logweaver_redact/tests/it/policies.rs`.
 
 ### ✅ CAP-8 tracing-subscriber
 - `logweaver_tracing`: a `tracing` subscriber on the marks crate. Each callsite becomes one marks callsite, its fields arguments of any kind. Each enter to exit of a span is a span mark, each event an instant.

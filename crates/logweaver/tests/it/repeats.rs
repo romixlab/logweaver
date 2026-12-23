@@ -35,7 +35,7 @@ fn repeats_are_counted_at_the_end_and_the_run_keeps_every_record() {
 
     assert_eq!(
         gate.text(),
-        "<4>WARN it::repeats: disk 1 full volume=north\n\
+        "<4>WARN it::repeats: disk 1 full volume=<text, 5 bytes>\n\
          <6>INFO it::repeats: started\n\
          <4>WARN it::repeats: disk {free_pct} full repeated=2\n",
         "the count names no value of the lines it counts, and a line alone has none"

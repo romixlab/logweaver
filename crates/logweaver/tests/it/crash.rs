@@ -12,10 +12,12 @@ use exact_units::Millis;
 use logweaver::{Settings, Writer};
 use logweaver_marks::{AsyncSpan, Drain, Filter, Level, async_span, end_span, event, set_filter};
 
+use logweaver_testkit::file::folder_holds;
 use logweaver_testkit::run::record;
 
 use crate::async_spans::open_items;
 use crate::common::{dimension, options};
+use crate::privacy::{KEPT, SECRET, password_rule, set_secrets_by_hand};
 
 const ROLE: &str = "LOGWEAVER_TEST_CRASH_PROJECT";
 
@@ -41,7 +43,7 @@ fn writer_child() {
         seal_every: Millis::new(3_600_000),
         ..Settings::default()
     };
-    let mut writer = Writer::new(run, settings).unwrap();
+    let mut writer = Writer::new(run, settings).unwrap().privacy(password_rule());
     writer.seal().unwrap();
     let mut drain = Drain::new();
     let mut waiting: Vec<AsyncSpan> = Vec::new();
@@ -56,6 +58,7 @@ fn writer_child() {
                 }
             }
             Command::Open => waiting.push(async_span!("crash.call", outcome: str = _)),
+            Command::Secrets => waiting.push(set_secrets_by_hand()),
             Command::End => end_span!(waiting.remove(0), outcome = "done"),
             Command::Drain => drain.drain(&mut writer),
             Command::Seal => writer.seal().unwrap(),
@@ -74,6 +77,8 @@ enum Command {
     Mark(std::ops::Range<u64>),
     /// Opens an async span and keeps it.
     Open,
+    /// Sets secret fields by hand and keeps the async span that holds one.
+    Secrets,
     /// Ends the first async span kept.
     End,
     Drain,
@@ -87,6 +92,7 @@ fn command(line: &str) -> Option<Command> {
     match words[..] {
         ["mark", from, to] => Some(Command::Mark(from.parse().ok()?..to.parse().ok()?)),
         ["open"] => Some(Command::Open),
+        ["secrets"] => Some(Command::Secrets),
         ["end"] => Some(Command::End),
         ["drain"] => Some(Command::Drain),
         ["seal"] => Some(Command::Seal),
@@ -202,4 +208,29 @@ fn a_killed_process_leaves_its_open_spans_listed() {
     assert_eq!(seqs, [2], "the second call, which had not ended");
     let ended = run.with_dimension(logweaver::tracks::THREAD).count();
     assert_eq!(ended, 1, "the first is on its lane");
+}
+
+/// Records on sealed chunks and in the live log, and the spans open at the last seal: none holds a secret field's value.
+#[test]
+fn a_killed_process_leaves_no_secret_in_its_files() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("crash.eventfull");
+    let (mut child, mut stdin, mut lines) = spawn_child(&path);
+    for line in ["secrets", "drain", "seal", "secrets", "drain", "later", "drain"] {
+        send(&mut stdin, &mut lines, line);
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    let run = logweaver_testkit::file::read_file(&path).unwrap().unwrap();
+    let open = open_items(run.keyed(logweaver::tracks::OPEN_SPANS));
+    assert_eq!(open.len(), 1, "the span open at the seal is listed");
+    assert!(
+        folder_holds(root.path(), KEPT.as_bytes()).unwrap(),
+        "the search finds what is kept"
+    );
+    assert!(
+        !folder_holds(root.path(), SECRET.as_bytes()).unwrap(),
+        "no file holds it"
+    );
 }

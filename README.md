@@ -111,6 +111,7 @@ The setup does not install the bridges itself. An application that already has a
 | Crate | Layer | Description |
 |---|---|---|
 | [`logweaver_core`](crates/logweaver_core) | contract | The contract of logweaver: callsite definitions, levels, records and trace ids as saved data, with no I/O |
+| [`logweaver_redact`](crates/logweaver_redact) | contract | Private values of log records replaced for a reader or an export: dropped, hashed or shown as a shape |
 | [`logweaver_remote_api`](crates/logweaver_remote_api) | contract | The WireWeaver API of logweaver's remote filter: what tools and agents link to read and replace a process's filter |
 | [`logweaver_ring`](crates/logweaver_ring) | ring | The shared-memory ring between an application and its collector, which keeps what the application wrote when it crashes |
 | [`logweaver`](crates/logweaver) | capture | Typed, crash-safe logging for Rust applications: records from macros, buffers per thread, written in process or to a collector |

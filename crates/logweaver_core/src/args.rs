@@ -158,9 +158,16 @@ impl core::error::Error for ArgsError {
 /// The arguments of a record, in the order they were set.
 ///
 /// An argument that does not read back yields its error and ends the iteration.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Args<'a> {
     rest: &'a [u8],
+}
+
+/// Shows how many bytes are left, not the bytes: they may hold a secret value.
+impl core::fmt::Debug for Args<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Args").field("rest", &self.rest.len()).finish()
+    }
 }
 
 impl<'a> Args<'a> {

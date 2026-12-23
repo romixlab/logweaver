@@ -83,3 +83,28 @@ pub fn read_file(path: &Path) -> Result<Option<FileRun>, StoreError> {
         keyed,
     }))
 }
+
+/// Whether a file under `folder` holds the bytes `wanted`, as they are.
+///
+/// A test that expects false checks with a value it knows to be kept that the search finds one.
+///
+/// # Errors
+///
+/// When the folder or a file does not read.
+pub fn folder_holds(folder: &Path, wanted: &[u8]) -> std::io::Result<bool> {
+    let mut folders = vec![folder.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                folders.push(entry.path());
+            } else if std::fs::read(entry.path())?
+                .windows(wanted.len())
+                .any(|held| held == wanted)
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}

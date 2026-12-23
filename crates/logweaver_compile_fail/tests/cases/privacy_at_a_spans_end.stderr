@@ -1,0 +1,5 @@
+error: `secret` belongs where `span!` or `async_span!` declares the field, not at the span's end
+ --> tests/cases/privacy_at_a_spans_end.rs:5:49
+  |
+5 |     logweaver_marks::end_span!(call, token: str secret = "a");
+  |                                                 ^^^^^^

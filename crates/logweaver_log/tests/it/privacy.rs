@@ -1,0 +1,67 @@
+//! Secrets of `log` calls, which carry no mark: rules by field name keep them out of the files and the echo.
+
+use logweaver::{Echo, PrivacyRules, Producer, Setup};
+use logweaver_marks::{Filter, Level, Privacy};
+use logweaver_testkit::file::folder_holds;
+use logweaver_testkit::out::Out;
+
+use crate::install;
+
+const SECRET: &str = "kestrel-4417-token";
+const KEPT: &str = "wren-2093-label";
+
+#[test]
+fn a_rule_keeps_a_field_out_of_the_files_and_the_echo() {
+    let root = tempfile::tempdir().unwrap();
+    install();
+    let (out, gate) = Out::open();
+    let logging = Setup::new(root.path().join("app"), Producer::new("app", "app_package", "1.0.0"))
+        .filter(Filter::up_to(Level::Info))
+        .privacy(
+            PrivacyRules::new()
+                .field("password", Privacy::Secret)
+                .field("state", Privacy::Plain),
+        )
+        .echo(Echo::to(Level::Info, out).spans(true))
+        .start()
+        .unwrap();
+    log::info!(password = SECRET, state = "ready"; "opened{}", format_args!("{KEPT}"));
+    logging.finish().unwrap();
+
+    assert!(
+        folder_holds(root.path(), KEPT.as_bytes()).unwrap(),
+        "the search finds what is kept"
+    );
+    assert!(
+        !folder_holds(root.path(), SECRET.as_bytes()).unwrap(),
+        "no file holds it"
+    );
+    let text = gate.text();
+    assert!(!text.contains(SECRET) && !text.contains(KEPT), "{text}");
+    for shown in ["<text, 21 bytes>", "password=<secret>", "state=ready"] {
+        assert!(text.contains(shown), "{shown} in {text}");
+    }
+}
+
+#[test]
+fn a_rule_on_message_hides_the_formatted_text() {
+    let root = tempfile::tempdir().unwrap();
+    install();
+    let (out, gate) = Out::open();
+    let logging = Setup::new(root.path().join("app"), Producer::new("app", "app_package", "1.0.0"))
+        .filter(Filter::up_to(Level::Info))
+        .privacy(PrivacyRules::new().field("message", Privacy::Secret))
+        .echo(Echo::to(Level::Info, out).show_unmarked(true))
+        .start()
+        .unwrap();
+    log::info!("token {SECRET}, {}", 7);
+    log::info!("{}", String::from(KEPT).to_uppercase());
+    logging.finish().unwrap();
+
+    assert!(
+        !folder_holds(root.path(), SECRET.as_bytes()).unwrap(),
+        "no file holds it"
+    );
+    let text = gate.text();
+    assert!(!text.contains(SECRET) && text.contains("<secret>"), "{text}");
+}

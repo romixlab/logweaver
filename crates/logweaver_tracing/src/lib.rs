@@ -51,6 +51,14 @@
 //! [`logweaver_marks::ARGS_WIDE_MAX`] for a warn or error event; a longer text is cut and counted
 //! ([`Counts::text_cut`]). An error is recorded with every cause behind it ([`logweaver_marks::Causes`]).
 //!
+//! # Who may see a value
+//!
+//! `tracing` has no word for it, so every field is unmarked: its numbers and bools show in every output, its text and
+//! bytes only in the run. The message of an event is such text, so an echo to a journal writes its shape,
+//! `<text, 40 bytes>`, unless `logweaver::Echo::show_unmarked` is set. `logweaver::PrivacyRules` marks fields by name:
+//! a rule `password` = secret keeps that field out of every output. A secret formatted into a message is part of the
+//! message: only a rule on `message` hides it.
+//!
 //! # With other layers
 //!
 //! [`MarksSubscriber`] owns its span ids, so it does not stack with other subscribers: a process uses it alone, or

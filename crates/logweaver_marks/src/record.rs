@@ -176,11 +176,22 @@ pub struct Mark<'a> {
 ///
 /// A record that does not read back ends the iteration; [`Records::broken`] then says so. That means a broken
 /// invariant: only marks write the buffers.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Records<'a> {
     rest: &'a [u8],
     thread: ThreadId,
     broken: bool,
+}
+
+/// Shows how many bytes are left, not the bytes: they may hold a secret value.
+impl std::fmt::Debug for Records<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Records")
+            .field("rest", &self.rest.len())
+            .field("thread", &self.thread)
+            .field("broken", &self.broken)
+            .finish()
+    }
 }
 
 impl<'a> Records<'a> {

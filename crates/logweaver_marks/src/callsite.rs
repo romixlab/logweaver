@@ -59,7 +59,7 @@ pub enum ArgKind {
 /// A field of a callsite: the name of one argument and the kind of its value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Field {
-    /// Its name, a Rust identifier as the code writes it.
+    /// Its name, a Rust identifier; a raw one, `r#type`, without its `r#`.
     pub name: &'static str,
     /// The kind of its values.
     pub kind: ArgKind,

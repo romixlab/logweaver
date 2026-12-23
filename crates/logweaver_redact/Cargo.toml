@@ -1,0 +1,24 @@
+[package]
+name = "logweaver_redact"
+description = "Private values of log records replaced for a reader or an export: dropped, hashed or shown as a shape"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+# The keyed hash that stands for a private value in one export
+blake3 = { workspace = true }
+# A record's arguments, the marks of their fields and the shapes
+logweaver_core = { workspace = true }
+
+[dev-dependencies]
+# tests/it: a mark of a later version, read from its wire form
+shrink_wrap = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true

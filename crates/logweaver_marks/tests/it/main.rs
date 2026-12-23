@@ -12,6 +12,7 @@ mod drain;
 mod filter;
 mod macros;
 mod marks;
+mod privacy;
 mod span_end;
 mod trace;
 mod warm;

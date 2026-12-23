@@ -38,7 +38,7 @@ fn end_call(end: End) -> syn::Result<TokenStream> {
     let krate = end.krate.into_token_stream();
     let span = Ident::new("__logweaver_span", Span::mixed_site());
     let setters = end.fields.iter().map(|field| {
-        let name = field.name.to_string();
+        let name = field.declared_name();
         let kind = kind(field);
         let value = value(field);
         quote_spanned! {field.value.span()=>
@@ -59,7 +59,12 @@ fn end_call(end: End) -> syn::Result<TokenStream> {
 /// Refuses a field name given twice.
 fn refuse_twice(fields: &[FieldArg]) -> syn::Result<()> {
     for (index, field) in fields.iter().enumerate() {
-        if fields.iter().take(index).any(|before| before.name == field.name) {
+        let declared = field.declared_name();
+        if fields
+            .iter()
+            .take(index)
+            .any(|before| before.declared_name() == declared)
+        {
             let name = &field.name;
             return Err(syn::Error::new(
                 name.span(),
@@ -78,7 +83,7 @@ fn all_fields(mut fields: Vec<FieldArg>, message: Option<&LitStr>) -> syn::Resul
         let placed = message::placeholders(&message.value())
             .map_err(|refused| syn::Error::new(message.span(), refused.describe()))?;
         for name in placed {
-            if !fields.iter().any(|field| field.name == name) {
+            if !fields.iter().any(|field| field.declared_name() == name) {
                 fields.push(FieldArg::captured(Ident::new(&name, message.span())));
             }
         }
@@ -102,11 +107,16 @@ fn kind(field: &FieldArg) -> Ident {
 }
 
 /// The setter of field number `number`: its value written by the field's kind, the error of a value that does not
-/// fit at the value.
+/// fit at the value. A secret one is evaluated and checked against its kind, and never written.
 fn setter(krate: &TokenStream, mark: &Ident, number: u8, field: &FieldArg) -> TokenStream {
     let number = Literal::u8_suffixed(number);
     let kind = kind(field);
     let value = value(field);
+    if field.is_secret() {
+        return quote_spanned! {field.value.span()=>
+            #krate::Marker::secret::<#krate::kind::#kind, _>(&mut *#mark, &#value);
+        };
+    }
     quote_spanned! {field.value.span()=>
         #krate::FieldValue::<#krate::kind::#kind>::set(&#value, &mut *#mark, #number);
     }
@@ -177,9 +187,13 @@ fn expand_call(call: Call, form: Form) -> syn::Result<TokenStream> {
     let name = &call.name;
     let message = call.message.map(|message| quote!(.with_message(#message)));
     let declared = fields.iter().map(|field| {
-        let name = field.name.to_string();
+        let name = field.declared_name();
         let kind = kind(field);
-        quote!(#krate::Field::new(#name, #krate::ArgKind::#kind))
+        let privacy = field.privacy.as_ref().map(|(mark, _)| {
+            let variant = Ident::new(mark.variant(), Span::call_site());
+            quote!(.with_privacy(#krate::Privacy::#variant))
+        });
+        quote!(#krate::Field::new(#name, #krate::ArgKind::#kind) #privacy)
     });
     let with_fields = (!fields.is_empty()).then(|| quote!(.with_fields(&[#(#declared),*])));
     // At most FIELDS_MAX fields, so each one's number fits a u8.

@@ -49,7 +49,7 @@ pub use item::{BoostChange, BoostEnd, FilterChange, FilterOrigin, Loss, MarkItem
 pub use item::{BoostChangeOwned, FilterChangeOwned, LossOwned, MarkItemOwned};
 pub use level::Level;
 pub use message::{Piece, Pieces, pieces};
-pub use privacy::{Privacy, Shape};
+pub use privacy::{Privacy, SECRET_SHOWN, Shape};
 #[cfg(feature = "std")]
 pub use record::RecordOwned;
 pub use record::{MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, Record, ThreadId, Tick};

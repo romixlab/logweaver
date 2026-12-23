@@ -6,7 +6,8 @@ use std::fmt::{self, Write as _};
 use eventfull_view::Texts;
 use eventfull_view::decode::{Decoder, Tooltip, float};
 use logweaver_core::{
-    Arg, Args, AsyncEnd, AsyncMarkItem, FieldDefOwned, Level, MarkItem, MarkKind, Piece, Value, pieces,
+    Arg, Args, AsyncEnd, AsyncMarkItem, FieldDefOwned, Level, MarkItem, MarkKind, Piece, Privacy, SECRET_SHOWN, Value,
+    pieces,
 };
 use shrink_wrap::prelude::*;
 
@@ -41,6 +42,22 @@ impl<'a> Fields<'a> {
             Self::Live(f) => f.get(at).map(|f| f.name),
         }
     }
+
+    /// Whether the field an argument's tag numbers `field` is secret, or has a mark this version does not know.
+    fn is_secret(self, field: u8) -> bool {
+        let at = usize::from(field);
+        let privacy = match self {
+            Self::Saved(f) => f.get(at).map(|f| f.privacy),
+            Self::Live(f) => f.get(at).map(|f| f.privacy),
+        };
+        privacy.is_some_and(Privacy::is_secret)
+    }
+
+    /// The names of the secret fields, in order: a mark holds no argument of them.
+    fn secrets(self) -> impl Iterator<Item = &'a str> {
+        let fields = (0_u8..).map_while(move |field| Some((field, self.name(field)?)));
+        fields.filter_map(move |(field, name)| self.is_secret(field).then_some(name))
+    }
 }
 
 /// The callsites a decoder names marks from, by the number a mark's item holds.
@@ -53,7 +70,7 @@ pub(crate) trait Table: Send + Sync {
 ///
 /// Its labels, longest first: the message put together with the arguments and the fields it does not place
 /// (`read 7 bytes lane=3`), the message alone, and the callsite's name where the message is not the name. A mark
-/// without a message is its name and its fields. Its colour category is its level. Nothing it writes allocates once
+/// without a message is its name and its fields. A secret field, whose value no run holds, reads `<secret>`. Its colour category is its level. Nothing it writes allocates once
 /// the buffers given have grown.
 pub(crate) struct Marks<T> {
     pub(crate) table: T,
@@ -74,7 +91,7 @@ impl<T: Table> Marks<T> {
             return;
         };
         let args = item.args.as_slice();
-        if unplaced(site, args).next().is_some() {
+        if unplaced(site, args).next().is_some() || unplaced_secrets(site).next().is_some() {
             out.list_fmt(format_args!("{}", full(site, args, digits)));
         }
         out.list_fmt(format_args!("{}", said(site, args, digits)));
@@ -98,6 +115,7 @@ impl<T: Table> Marks<T> {
         }
         for arg in Args::new(args) {
             match arg {
+                Ok(arg) if site.is_some_and(|s| s.fields.is_secret(arg.field)) => {}
                 Ok(arg) => match site.and_then(|s| s.fields.name(arg.field)) {
                     Some(name) => out.line(name, format_args!("{}", shown(arg.value, digits))),
                     None => out.line_fmt(
@@ -110,6 +128,9 @@ impl<T: Table> Marks<T> {
                     break;
                 }
             }
+        }
+        for name in site.into_iter().flat_map(|s| s.fields.secrets()) {
+            out.line(name, format_args!("{SECRET_SHOWN}"));
         }
         out.line("seq", format_args!("{}", item.seq.get()));
         if let Some(cause) = item.cause {
@@ -209,17 +230,26 @@ fn value_of<'a>(site: Site<'_>, args: &'a [u8], name: &str) -> Option<Value<'a>>
         .map(|a| a.value)
 }
 
-/// The arguments of `args` whose field the message does not place, in order.
+/// Whether the message of `site` places field `name`.
+fn places(site: Site<'_>, name: &str) -> bool {
+    pieces(site.message).any(|p| p == Piece::Field(name))
+}
+
+/// The arguments of `args` whose field the message does not place, in order; none of a secret field.
 fn unplaced<'a>(site: Site<'a>, args: &'a [u8]) -> impl Iterator<Item = Arg<'a>> + 'a {
-    Args::new(args).map_while(Result::ok).filter(move |a| {
-        site.fields
-            .name(a.field)
-            .is_none_or(|name| !pieces(site.message).any(|p| p == Piece::Field(name)))
-    })
+    Args::new(args)
+        .map_while(Result::ok)
+        .filter(move |a| !site.fields.is_secret(a.field))
+        .filter(move |a| site.fields.name(a.field).is_none_or(|name| !places(site, name)))
+}
+
+/// The names of the secret fields of `site` its message does not place, in order.
+fn unplaced_secrets(site: Site<'_>) -> impl Iterator<Item = &str> {
+    site.fields.secrets().filter(move |name| !places(site, name))
 }
 
 /// The mark's message put together with its arguments; its callsite's name when it has none. A placeholder whose
-/// field the mark has no argument for stays as written.
+/// field the mark has no argument for stays as written; a secret field's reads `<secret>`.
 fn said<'a>(site: Site<'a>, args: &'a [u8], digits: u8) -> impl fmt::Display + 'a {
     fmt::from_fn(move |f| {
         if site.message.is_empty() {
@@ -228,6 +258,9 @@ fn said<'a>(site: Site<'a>, args: &'a [u8], digits: u8) -> impl fmt::Display + '
         for piece in pieces(site.message) {
             match piece {
                 Piece::Text(text) => f.write_str(text)?,
+                Piece::Field(name) if site.fields.secrets().any(|secret| secret == name) => {
+                    f.write_str(SECRET_SHOWN)?;
+                }
                 Piece::Field(name) => match value_of(site, args, name) {
                     Some(value) => write!(f, "{}", shown(value, digits))?,
                     None => write!(f, "{{{name}}}")?,
@@ -238,7 +271,7 @@ fn said<'a>(site: Site<'a>, args: &'a [u8], digits: u8) -> impl fmt::Display + '
     })
 }
 
-/// [said] and each argument it does not place, as `name=value`.
+/// [said] and each argument it does not place, as `name=value`; then the secret fields.
 fn full<'a>(site: Site<'a>, args: &'a [u8], digits: u8) -> impl fmt::Display + 'a {
     fmt::from_fn(move |f| {
         write!(f, "{}", said(site, args, digits))?;
@@ -247,6 +280,9 @@ fn full<'a>(site: Site<'a>, args: &'a [u8], digits: u8) -> impl fmt::Display + '
                 Some(name) => write!(f, " {name}={}", shown(arg.value, digits))?,
                 None => write!(f, " #{}={}", arg.field, shown(arg.value, digits))?,
             }
+        }
+        for name in unplaced_secrets(site) {
+            write!(f, " {name}={SECRET_SHOWN}")?;
         }
         Ok(())
     })
@@ -377,5 +413,48 @@ mod tests {
         assert_eq!(labels(&mark(9, &[])), ["callsite 9"]);
         assert_eq!(labels(&[0xFF; 3]), ["not a mark"]);
         assert_eq!(marks().category(&mark(9, &[]), 0), None);
+    }
+
+    /// No run holds a secret field's value: its place in the message and its name read `<secret>`, even were a mark
+    /// to hold one.
+    #[test]
+    fn a_secret_field_reads_as_one() {
+        let field = |name: &str, privacy| FieldDefOwned {
+            name: name.to_owned(),
+            kind: ArgKind::Any,
+            privacy,
+        };
+        let marks = Marks {
+            table: One(vec![
+                field("piece", Privacy::Secret),
+                field("lane", Privacy::Private),
+                field("token", Privacy::Secret),
+            ]),
+        };
+        let lane = (1, ValueKind::U64, &3_u64.to_le_bytes()[..]);
+        let held = (2, ValueKind::U64, &4417_u64.to_le_bytes()[..]);
+        for payload in [mark(1, &[lane]), mark(1, &[lane, held])] {
+            let mut texts = Texts::default();
+            marks.labels(&payload, 0, 3, &mut texts);
+            let labels: Vec<&str> = texts.list(texts.list_since(0)).collect();
+            assert_eq!(
+                labels,
+                [
+                    "wrote <secret> to 3 token=<secret>",
+                    "wrote <secret> to 3",
+                    "store.write"
+                ]
+            );
+            let mut tip = Tooltip::default();
+            marks.tooltip(&payload, 0, 3, &mut tip);
+            let lines: Vec<String> = tip
+                .items()
+                .flat_map(|i| i.lines().map(|(n, v)| format!("{n}: {v}")).collect::<Vec<_>>())
+                .collect();
+            for line in ["piece: <secret>", "lane: 3", "token: <secret>"] {
+                assert!(lines.iter().any(|l| l == line), "{line} in {lines:?}");
+            }
+            assert!(!lines.iter().any(|l| l.contains("4417")), "{lines:?}");
+        }
     }
 }

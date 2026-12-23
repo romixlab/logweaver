@@ -9,6 +9,7 @@ use exact_units::{Count, units};
 use logweaver_marks::Draining;
 
 use super::{FinishError, StartError};
+use crate::privacy::Unmatched;
 use crate::{TrimError, Trimmer, Writer};
 
 /// Whether a guard lives. The marks' buffers and drains are the process's, so this module owns the one flag that
@@ -52,19 +53,21 @@ pub struct Logging {
     draining: Option<Draining<Writer>>,
     path: Option<PathBuf>,
     trimmer: Option<Trimmer>,
+    unmatched: Unmatched,
     _claim: Claim,
 }
 
 impl Logging {
     pub(super) fn new(
         draining: Draining<Writer>,
-        (path, trimmer): (Option<PathBuf>, Option<Trimmer>),
+        (path, trimmer, unmatched): (Option<PathBuf>, Option<Trimmer>, Unmatched),
         claim: Claim,
     ) -> Self {
         Self {
             draining: Some(draining),
             path,
             trimmer,
+            unmatched,
             _claim: claim,
         }
     }
@@ -72,6 +75,14 @@ impl Logging {
     /// The project the run is written into: the first that no other process held.
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    /// The names of the [`Setup::privacy`](super::Setup::privacy) rules that matched no field yet, in order.
+    ///
+    /// Such a rule hides nothing: its name is misspelt, its field was renamed, or no call that has the field was
+    /// recorded and drained yet. Ask late, such as before [`Self::finish`].
+    pub fn unmatched_rules(&self) -> Vec<String> {
+        self.unmatched.names()
     }
 
     /// Trims the project's oldest pieces that the keep rule lets go, at the next drain, and waits for it: how many

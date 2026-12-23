@@ -6,6 +6,9 @@ use shrink_wrap::prelude::*;
 
 use crate::Value;
 
+/// What every reader sees in the place of a [`Privacy::Secret`] field's value.
+pub const SECRET_SHOWN: &str = "<secret>";
+
 /// Who may see the values of a field, as its callsite declares it.
 ///
 /// ```
@@ -41,6 +44,12 @@ impl Privacy {
             (Self::Unmarked, _) => Self::Plain,
             (marked, _) => marked,
         }
+    }
+
+    /// Whether no value of a field marked so is ever written: a secret one, and one of a mark this version does not
+    /// know, which may hide more than any it knows.
+    pub const fn is_secret(self) -> bool {
+        matches!(self, Self::Secret | Self::Unknown(_))
     }
 }
 

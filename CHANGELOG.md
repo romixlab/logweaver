@@ -15,6 +15,12 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `Loss::Echo` counts the echo's lost lines in the run; wire revision w1.4 (CAP-28).
 - `ARGS_WIDE_MAX`: warn and error marks hold up to 8 KiB of arguments (CAP-29, CAP-30).
 - `Privacy`, `Shape`, `Field::with_privacy`: a field's definition says who may see its values; wire revision w1.6 (CAP-7).
+- The macros take `plain`, `private` or `secret` after a field's kind: `token: str secret = t` (CAP-7).
+- `PrivacyRules`, `Setup::privacy`, `Writer::privacy`: fields of `tracing` and `log` marked by name (CAP-7).
+- `Logging::unmatched_rules`, `Writer::unmatched_rules`: the privacy rules that matched no field yet (CAP-7).
+- `Privacy::is_secret`: whether a field's values are never written (CAP-7).
+- `logweaver_redact`: `Policy` keeps, shapes, hashes or drops values for a reader or an export (CAP-7).
+- `Echo::show_unmarked` writes the values of unmarked fields as they are (CAP-7).
 - `Marker::text`, `Causes`: a value formatted as text; an error with every cause behind it (CAP-30).
 - Saved data: value kind `LongStr`, text with a 2-byte length; older readers refuse it (CAP-30).
 - `SpanTrace`, `SpanIds`, `TraceParent`, `parse_traceparent`: W3C trace context of spans and its text form (CORE-3, PROP-1).
@@ -44,6 +50,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_query::chrome::write`: a trace as Chrome trace event JSON, opened by Perfetto (QRY-6).
 
 ### Changed
+- The echo writes private values and unmarked text or bytes as their shape, messages of `tracing` and `log` included (CAP-7).
+- The value of a field marked `secret` is never written; the echo and the timeline show `<secret>` (CAP-7).
+- `end_span!` and `Marker::field` leave out a secret value; `Debug` of marks and arguments prints lengths (CAP-7).
+- The macros name a field `r#type` as `type`, as `tracing` does (CAP-7).
 - `tracing` and `log` warnings and errors keep texts up to 8 KiB; `tracing` errors keep their causes (CAP-30).
 - A second thread of a name in use has lanes named `NAME #2`, no longer its thread number (CAP-4).
 - Builds on eventfull 0.103: run records carry `covers_parts` (eventfull CORE-172).

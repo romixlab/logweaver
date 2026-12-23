@@ -31,6 +31,15 @@
 //! A record made inside a span of the same thread, the application's own or a `tracing` span recorded by
 //! `logweaver_tracing`, shows in its depth.
 //!
+//! # Who may see a value
+//!
+//! `log` has no word for it, so every field is unmarked: its numbers and bools show in every output, its text only in
+//! the run. A formatted message is such text, so an echo to a journal writes its shape, `<text, 40 bytes>`, unless
+//! `logweaver::Echo::show_unmarked` is set. `logweaver::PrivacyRules` marks fields by name: a rule `password` = secret
+//! keeps that key out of every output. A secret formatted into a message is part of the message: only a rule on
+//! `message` hides it. That rule leaves a static message as it is, in the definition, the echo and its count lines: it
+//! is text of the source and holds no value.
+//!
 //! # Filter and cost
 //!
 //! The marks' filter ([`logweaver_marks::set_filter`]), the byte budgets per target and the level boosts decide

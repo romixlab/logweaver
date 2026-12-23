@@ -25,7 +25,7 @@ fn echo_losses(read: &Read) -> Vec<LossOwned> {
 fn records_at_or_above_the_level_are_lines_of_text() {
     set_filter(Filter::up_to(Level::Trace));
     let (out, gate) = Out::open();
-    let mut writer = echoing(Echo::to(Level::Info, out));
+    let mut writer = echoing(Echo::to(Level::Info, out).show_unmarked(true));
     let unit = 7_u64;
     info!("unit {unit} overdue", doing = "pass 2", since_ms: u64 = 1200);
     debug!("below the level");
@@ -55,7 +55,7 @@ fn a_long_cause_is_whole_in_the_run_and_the_echo() {
     let mut writer = echoing(Echo::to(Level::Info, out));
     let cause = "é".repeat(2000);
     let failed = std::io::Error::other(cause.clone());
-    error!("no answer", cause: str = logweaver_marks::Causes(&failed), turn: u64 = 7);
+    error!("no answer", cause: str plain = logweaver_marks::Causes(&failed), turn: u64 = 7);
     Drain::new().drain(&mut writer);
     let read = finish(writer);
 

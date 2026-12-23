@@ -8,6 +8,7 @@ use logweaver_marks::{Callsite, Drain};
 use logweaver_testkit::alloc::Counting;
 
 mod filter;
+mod privacy;
 mod records;
 mod run;
 mod setup;

@@ -206,6 +206,9 @@ impl Open {
 /// A setter does nothing while the mark is not recorded. Text or bytes that do not fit into [`crate::ARGS_MAX`] bytes,
 /// [`crate::ARGS_WIDE_MAX`] for a warn or error mark, are cut to fit; another argument that does not, or one that
 /// names a field past [`crate::FIELDS_MAX`], is left out. Either is counted.
+///
+/// A setter by index does not look at the field's mark: a secret value set so is in the mark, for its [`crate::Sink`]
+/// to leave out. The macros and [`Self::field`] never put one there.
 #[derive(Debug)]
 pub struct Marker {
     pub(crate) open: Option<Open>,
@@ -297,11 +300,19 @@ impl Marker {
         self
     }
 
+    /// Takes `value`, which fits kind `K`, of a field marked `secret`, and leaves it out.
+    ///
+    /// What the macros expand to for such a field: its value is evaluated as any other's and never copied.
+    #[inline(always)]
+    pub fn secret<K, V: FieldValue<K> + ?Sized>(&mut self, _value: &V) -> &mut Self {
+        self
+    }
+
     /// Sets the field named `name` of its callsite to `value`, which fits kind `K`: a field the span declares as `_`.
     ///
     /// What `end_span!` expands to, for each of its fields. It does nothing while the mark is not recorded. A name the
     /// callsite does not declare is counted as a lost argument ([`crate::Counts::args_lost`]). A field set twice is
-    /// recorded twice.
+    /// recorded twice. The value of a field declared `secret` is left out, whatever its kind, and not counted as lost.
     ///
     /// ```
     /// use logweaver_marks::kind;
@@ -327,6 +338,9 @@ impl Marker {
             "span {} declares no field `{name}`: declare it as `{name} = _`",
             def.name()
         );
+        if declared.is_some_and(|(f, _)| f.privacy.is_secret()) {
+            return self;
+        }
         let (kind, number) = declared.map_or((ArgKind::Any, FIELDS_MAX), |(f, number)| (f.kind, number));
         value.set(self, number);
         debug_assert!(

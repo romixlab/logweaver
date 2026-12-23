@@ -63,12 +63,21 @@ pub struct ThreadEnded {
 }
 
 /// What a thread hands the drains: its records and its grants of the targets' budgets.
-#[derive(Debug)]
 pub(crate) struct Buffer {
     /// Records since the last drain; its capacity is the limit and never grows.
     pub(crate) records: Vec<u8>,
     /// The thread's grants, and the records each target dropped over its budget since the last drain.
     pub(crate) credits: Credits,
+}
+
+/// Shows how many bytes of records it holds, not the bytes: they may hold a secret value.
+impl std::fmt::Debug for Buffer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Buffer")
+            .field("records", &self.records.len())
+            .field("credits", &self.credits)
+            .finish()
+    }
 }
 
 /// One thread's buffer, shared between the thread and the drains.

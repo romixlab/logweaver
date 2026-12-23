@@ -61,7 +61,6 @@ static SPILLS: Mutex<Spills> = Mutex::new(Spills {
 
 /// Buffers that hold up to [`ARGS_WIDE_MAX`] bytes each, up to [`SPILLS_MAX`]; a freed one is kept, emptied, for the
 /// next spill.
-#[derive(Debug)]
 struct Spills {
     bufs: Vec<Vec<u8>>,
     free: Vec<u16>,
@@ -97,13 +96,22 @@ impl Spills {
 /// and a copy, on that cold path only. The guard gives the buffer back as the mark ends ([`ArgBuf::free`]): it has no
 /// `Drop` of its own, which would slow every guard. Text or bytes longer than the room left are cut to fit; text ends
 /// with [`CUT`].
-#[derive(Debug)]
 pub(crate) struct ArgBuf {
     /// Bytes in place; a spilled buffer keeps its own length.
     len: u8,
     /// [`LOST`], [`WIDE`] and [`SPILLED`].
     flags: u8,
     encoded: [u8; ARGS_LEN],
+}
+
+/// Shows the length, not the bytes: they may hold a secret value.
+impl std::fmt::Debug for ArgBuf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArgBuf")
+            .field("len", &self.len)
+            .field("flags", &self.flags)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ArgBuf {
@@ -377,11 +385,21 @@ fn cut_text(value: &str, room: usize) -> Option<(&str, &'static str)> {
 }
 
 /// The arguments an async span was opened with, as its listing holds them: in place, never spilled.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub(crate) struct Listed {
     len: u8,
     lost: bool,
     encoded: [u8; ARGS_LEN],
+}
+
+/// Shows the length, not the bytes: they may hold a secret value.
+impl std::fmt::Debug for Listed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Listed")
+            .field("len", &self.len)
+            .field("lost", &self.lost)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Listed {

@@ -7,8 +7,7 @@ use eventfull_time::MapSegment;
 use exact_units::{Bytes, Count, Millis, Nanos, Seq, units};
 use logweaver_core::{BoostEnd, CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem, SpanId, SpanTrace};
 use logweaver_marks::{
-    Args, BoostChange, Callsite, CallsiteId, FilterChange, Mark, MarkId, OverBudget, Records, Sink, ThreadEnded,
-    ThreadInfo,
+    BoostChange, Callsite, CallsiteId, FilterChange, Mark, MarkId, OverBudget, Records, Sink, ThreadEnded, ThreadInfo,
 };
 use shrink_wrap::prelude::*;
 use ww_tape::TrackRepeat;
@@ -19,6 +18,7 @@ use crate::cutting::{Cuts, Cutting, Trimmer};
 use crate::echo::{Echo, Echoing};
 use crate::lanes::{Set, ThreadLanes};
 use crate::peers::Peers;
+use crate::privacy::{Privacies, PrivacyRules, Unmatched, WrittenArgs};
 use crate::sample::{Probe, Sampler};
 use crate::{WriteError, tracks};
 
@@ -131,6 +131,7 @@ pub struct Writer {
     defined: BTreeSet<u32>,
     lanes: u32,
     async_spans: AsyncSpans,
+    privacy: Privacies,
     own: Own,
     item: Vec<u8>,
     def: Vec<u8>,
@@ -232,6 +233,7 @@ impl Writer {
             defined: BTreeSet::new(),
             lanes: 0,
             async_spans: AsyncSpans::default(),
+            privacy: Privacies::default(),
             own,
             item: vec![0; usize::from(ITEM_MAX.get())],
             def: Vec::new(),
@@ -277,6 +279,30 @@ impl Writer {
         Ok(self)
     }
 
+    /// Marks the fields `rules` name, in the callsites that carry no mark of their own; the echo follows them too.
+    ///
+    /// Call it before the first drain; `Setup::privacy` always does. After one, the values already written stay in the
+    /// run, those of a now secret field too, and the definitions already written keep their old marks: a reader of the
+    /// run goes by those.
+    ///
+    /// The value of a field marked [`logweaver_core::Privacy::Secret`], by its callsite or a rule, is never written:
+    /// not into a record, not of a span still open, not into the echo.
+    pub fn privacy(mut self, rules: PrivacyRules) -> Self {
+        self.privacy = Privacies::new(rules);
+        self
+    }
+
+    /// The names of the [`Self::privacy`] rules that matched no field of a callsite drained so far, in order: a
+    /// misspelt name, a field renamed since, or a callsite not reached yet.
+    pub fn unmatched_rules(&self) -> Vec<String> {
+        self.privacy.unmatched().names()
+    }
+
+    /// The names [`Self::unmatched_rules`] gives, readable while the writer is drained on another thread.
+    pub(crate) fn unmatched(&self) -> Unmatched {
+        self.privacy.unmatched()
+    }
+
     /// Echoes the records `echo` selects as text lines into its output, from the next drain on, and counts the lines
     /// lost into the run's [`tracks::LOSSES`] ([`Loss::Echo`]).
     ///
@@ -316,8 +342,11 @@ impl Writer {
     /// Lists the async spans open now, then seals every open chunk into the run, where its readers see them.
     pub fn seal(&mut self) -> Result<(), WriteError> {
         let open = self.open_spans()?;
-        self.async_spans
-            .list((self.epoch, &mut self.item), &mut self.own.open_spans, open)?;
+        self.async_spans.list(
+            (self.epoch, &mut self.item, &mut self.privacy),
+            &mut self.own.open_spans,
+            open,
+        )?;
         self.seal_tracks()
     }
 
@@ -382,6 +411,7 @@ impl Writer {
             host: self.host,
             epoch: self.epoch,
             settings: self.settings,
+            privacy: &mut self.privacy,
         };
         self.async_spans
             .write_open(&mut into, &mut self.own.open_spans, &open)?;
@@ -462,13 +492,15 @@ impl Writer {
         if self.defined.contains(&id.get()) {
             return Ok(());
         }
+        let privacy = self.privacy.of(id).ok_or(WriteError::Broken)?;
         let fields: Vec<FieldDef<'static>> = callsite
             .fields()
             .iter()
-            .map(|f| FieldDef {
+            .enumerate()
+            .map(|(index, f)| FieldDef {
                 name: f.name,
                 kind: arg_kind(f.kind),
-                privacy: f.privacy,
+                privacy: privacy.field(index),
             })
             .collect();
         let def = CallsiteDef {
@@ -581,6 +613,7 @@ impl Writer {
             threads,
             lanes,
             async_spans,
+            privacy,
             own,
             item,
             lost,
@@ -597,7 +630,12 @@ impl Writer {
         };
         for mark in records.by_ref() {
             let written = match mark.async_end {
-                None => write_mark((run, &mut *item), (set, &mut *lanes), (host, epoch, settings), &mark),
+                None => write_mark(
+                    (run, &mut *item, &mut *privacy),
+                    (set, &mut *lanes),
+                    (host, epoch, settings),
+                    &mark,
+                ),
                 Some(end) => {
                     let mut into = Into {
                         run: &mut *run,
@@ -606,6 +644,7 @@ impl Writer {
                         host,
                         epoch,
                         settings,
+                        privacy: &mut *privacy,
                     };
                     async_spans.write_ended(&mut into, &mut own.open_spans, (&mark, end))
                 }
@@ -620,7 +659,7 @@ impl Writer {
 
 /// Writes `mark` into its lane of `set`, its thread's, the lane added at its first record.
 fn write_mark(
-    (run, item): (&mut RunFile, &mut [u8]),
+    (run, item, privacy): (&mut RunFile, &mut [u8], &mut Privacies),
     (set, lanes): (&mut Set, &mut u32),
     (host, epoch, settings): (u32, Epoch, Settings),
     mark: &Mark<'_>,
@@ -648,11 +687,8 @@ fn write_mark(
     let Some(lane) = lane else {
         return Err(WriteError::Broken);
     };
-    let payload = mark_item(
-        (mark.callsite, mark.id, mark.cause),
-        (mark.args_lost, &mark.args),
-        mark.trace,
-    )?;
+    let args = privacy.written(mark.callsite, (mark.args_lost, &mark.args))?;
+    let payload = mark_item((mark.callsite, mark.id, mark.cause), &args, mark.trace)?;
     let bytes = payload.to_ww_bytes(&mut item[..])?;
     let ids = span_relations(mark.id, mark.trace);
     lane.push_related(epoch.tick(mark.start)?, epoch.tick(mark.end)?, 0, bytes, &ids)?;
@@ -662,15 +698,15 @@ fn write_mark(
 /// A mark of `callsite` numbered `id`, caused by `cause` and naming `trace`, as the run saves it.
 pub(crate) fn mark_item<'a>(
     (callsite, id, cause): (CallsiteId, MarkId, Option<MarkId>),
-    (args_lost, args): (bool, &Args<'a>),
+    args: &'a WrittenArgs<'_>,
     trace: Option<SpanTrace>,
 ) -> Result<MarkItem<'a>, WriteError> {
     Ok(MarkItem {
         callsite: core_callsite(callsite)?,
         seq: id.seq,
         cause: cause.map(core_mark).transpose()?,
-        args_lost,
-        args: RefVec::new_bytes(args.encoded()),
+        args_lost: args.lost(),
+        args: args.encoded(),
         trace,
     })
 }
@@ -780,7 +816,7 @@ impl Sink for Writer {
             }
         }
         if let Some(echo) = &mut self.echo {
-            echo.records(records.clone());
+            echo.records(records.clone(), &mut self.privacy);
         }
         self.write_records(&thread, &mut records);
         if records.broken() {
