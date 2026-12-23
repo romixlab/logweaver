@@ -445,6 +445,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested: `peers::tests` (two simulated hosts, a drifting peer within the bound); `crates/logweaver/tests/it/peers.rs` (the map read back and checked against the simulated peer, a lost trip counted).
 - Open: off Linux the boot is not named yet and runs keep `HOST_CLOCK`.
 
+### ✅ PROP-6 tracing-traces
+- `logweaver_tracing` keeps each span's trace from its creation. A span's field `traceparent` continues the context it names and is not saved as a value. A child belongs to its parent's trace on whatever thread it is entered. A mark nested in its trace on its thread records nothing more.
+- `MarksLayer::traced` and `MarksSubscriber::traced` start a trace at every root span, or continue the one of `TRACEPARENT`. The later marks of a span entered many times name its first as their parent.
+- Where: `crates/logweaver_tracing/src/traces.rs`, `recorder.rs`; docs in the crate's *Traces* section.
+- Tested: `crates/logweaver_tracing/tests/it/traces.rs`; the cost of a span in BENCH-1.
+
 ### 📋 PROP-5 span-id-index
 - Lookups by span id through ww_tape's postings index of relation values, not chunk scans: lifts the cap of `RELATION_SCAN_CHUNKS_MAX` chunks a lane.
 - Open: ww_tape reserves `RelationIndex::Postings` but does not build it yet.

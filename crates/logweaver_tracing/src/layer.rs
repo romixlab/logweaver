@@ -64,6 +64,26 @@ impl MarksLayer {
             spans: Tracked::new(),
         }
     }
+
+    /// Starts a trace at every span with no parent, or continues the one `TRACEPARENT` handed this process.
+    ///
+    /// The marks of one piece of work then share a trace id, whichever threads run it. Each trace costs its root
+    /// span a random id, and each of its marks that is not nested in another one its context in the record.
+    #[must_use]
+    pub const fn traced(mut self) -> Self {
+        self.recorder.roots_traced = true;
+        self
+    }
+
+    /// The layer behind a filter of its own, as [`layer_own_filter`] gives it.
+    pub fn own_filter<S>(self) -> OwnFiltered<S>
+    where
+        S: Subscriber + for<'a> LookupSpan<'a>,
+    {
+        self.with_filter(MarksFilter {
+            _made_by_layer: PhantomData,
+        })
+    }
 }
 
 /// The layer of the marks, whose filter is the stack's global filter: the fastest form over a Registry.
@@ -98,9 +118,7 @@ pub fn layer_own_filter<S>() -> OwnFiltered<S>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
-    MarksLayer::new().with_filter(MarksFilter {
-        _made_by_layer: PhantomData,
-    })
+    MarksLayer::new().own_filter()
 }
 
 impl fmt::Debug for MarksLayer {

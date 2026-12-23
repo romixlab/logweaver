@@ -10,6 +10,8 @@ use logweaver_marks::{ArgKind, CALLSITES_MAX, Callsite, FIELDS_MAX, Field, Level
 use tracing_core::Metadata;
 use tracing_core::callsite::Identifier;
 
+use crate::traces;
+
 /// A hasher for addresses and span ids: one multiplication spreads them over the high bits a table probes with.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Spread(u64);
@@ -73,6 +75,8 @@ pub(crate) struct Made {
     pub(crate) meta: &'static Metadata<'static>,
     pub(crate) callsite: &'static Callsite,
     pub(crate) index: At,
+    /// The field that names the context a span continues ([`traces::FIELD`]), if it has one.
+    pub(crate) remote: Option<u8>,
 }
 
 type Map = HashMap<Identifier, Made, Spread>;
@@ -156,6 +160,9 @@ fn made(meta: &'static Metadata<'static>) -> Option<Made> {
         meta,
         callsite: Box::leak(Box::new(callsite(meta))),
         index: At::new(u32::try_from(len).ok()?),
+        remote: (meta.fields().field(traces::FIELD))
+            .filter(|_| meta.is_span())
+            .and_then(|f| u8::try_from(f.index()).ok()),
     };
     page.get(len.checked_rem(PAGE_LEN)?)?.set(made).ok()?;
     all.insert(meta.callsite(), made);

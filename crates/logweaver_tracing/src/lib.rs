@@ -33,6 +33,26 @@
 //! spawned from inside a span or a span with an explicit parent, the record names the parent's latest mark as its
 //! cause ([`logweaver_marks::Marker::caused_by`]). `follows_from` links are not recorded.
 //!
+//! # Traces
+//!
+//! A span with a field `traceparent` continues the W3C trace that text names, as of an HTTP request's header; the field
+//! is read when the span is made and is not recorded as a value. A span made inside another, or with an explicit
+//! parent, belongs to its parent's trace on whatever thread it is entered. A span with neither has no trace, unless
+//! [`MarksLayer::traced`] or [`MarksSubscriber::traced`] starts one at each root.
+//! [`logweaver_marks::trace::current`] gives the context to hand on.
+//!
+//! ```
+//! use logweaver_marks::trace;
+//! # tracing::subscriber::set_global_default(logweaver_tracing::MarksSubscriber::new())?;
+//! # logweaver_marks::set_filter(logweaver_marks::Filter::up_to(logweaver_marks::Level::Info));
+//!
+//! let header = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+//! let handed_on = tracing::info_span!("request", traceparent = header).in_scope(trace::current);
+//! let trace_id = trace::parse_traceparent(header).map(|c| c.trace_id);
+//! assert_eq!(handed_on.map(|c| c.trace_id), trace_id.ok());
+//! # Ok::<(), tracing::subscriber::SetGlobalDefaultError>(())
+//! ```
+//!
 //! # Cost
 //!
 //! The marks' filter ([`logweaver_marks::Filter`]) selects `tracing`'s callsites by their target and level, as it
@@ -109,6 +129,7 @@ mod recorder;
 mod slots;
 mod spans;
 mod subscriber;
+mod traces;
 mod tracked;
 mod values;
 

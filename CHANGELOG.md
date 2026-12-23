@@ -6,6 +6,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+- `tracing` spans continue the trace of a `traceparent` field, and `traced()` starts one at each root span (PROP-6).
+
 ## [0.10.1] - 2026-12-23
 
 ### Fixed

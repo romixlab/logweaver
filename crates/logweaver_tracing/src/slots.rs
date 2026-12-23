@@ -16,6 +16,7 @@ use std::sync::{Mutex, OnceLock};
 use logweaver_marks::Marker;
 
 use crate::callsites::{At, lock};
+use crate::traces::{self, Trace};
 use crate::values::{KEPT_WORDS, Kept};
 
 /// Slots of one thread's slab: spans it holds open at once before its new spans go to [`crate::spans`].
@@ -46,6 +47,8 @@ pub(crate) struct Slot {
     cause: AtomicU64,
     /// Its own latest mark, as `to_bits`; 0 for none.
     last: AtomicU64,
+    /// The trace it belongs to.
+    pub(crate) trace: traces::Cell,
     /// Odd while a `record` writes its values.
     version: AtomicU64,
     /// Its values' [`Kept::head`] and [`Kept::words`].
@@ -61,6 +64,7 @@ impl Slot {
             callsite: AtomicU32::new(0),
             cause: AtomicU64::new(0),
             last: AtomicU64::new(0),
+            trace: traces::Cell::default(),
             version: AtomicU64::new(0),
             head: AtomicU64::new(0),
             words: [const { AtomicU64::new(0) }; KEPT_WORDS],
@@ -266,6 +270,7 @@ pub(crate) fn insert(callsite: At, cause: u64, values: &Kept) -> Option<NonZeroU
             slot.callsite.store(callsite.get(), Ordering::Relaxed);
             slot.cause.store(cause, Ordering::Relaxed);
             slot.last.store(0, Ordering::Relaxed);
+            slot.trace.set(Trace::Without);
             slot.write(values);
             slot.id.store(id.get(), Ordering::Release);
             *owner = Owner::Slab {

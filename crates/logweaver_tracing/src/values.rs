@@ -206,6 +206,21 @@ impl Kept {
         self.lost |= other.lost;
     }
 
+    /// The values without those of `field`.
+    pub(crate) fn without(&self, field: u8) -> Self {
+        let mut kept = Self::new();
+        kept.lost = self.lost;
+        let mut rest = self.entries();
+        while let Some((_, of, _, next)) = split_one(rest) {
+            if of != field {
+                let len = rest.len().saturating_sub(next.len());
+                kept.push(&[rest.get(..len).unwrap_or_default()]);
+            }
+            rest = next;
+        }
+        kept
+    }
+
     /// Its head word, as a slot keeps it: the length of its entries, and whether values were lost at bit 16.
     pub(crate) fn head(&self) -> u64 {
         u64::from(self.len) | u64::from(self.lost) << LOST_BIT
@@ -260,8 +275,8 @@ impl Kept {
     }
 }
 
-/// Puts the first entry of `input` onto `mark` and gives the rest; `None` at the end.
-fn replay_one<'a>(input: &'a [u8], mark: &mut Marker) -> Option<&'a [u8]> {
+/// The first entry of `input`: its kind, field and value, and the entries after it; `None` at the end.
+fn split_one(input: &[u8]) -> Option<(Kind, u8, &[u8], &[u8])> {
     let (&[kind, field], rest) = input.split_first_chunk::<2>()?;
     let kind = Kind::of(kind)?;
     let (value, rest) = match kind {
@@ -272,6 +287,12 @@ fn replay_one<'a>(input: &'a [u8], mark: &mut Marker) -> Option<&'a [u8]> {
             rest.split_at_checked(usize::from(len))?
         }
     };
+    Some((kind, field, value, rest))
+}
+
+/// Puts the first entry of `input` onto `mark` and gives the rest; `None` at the end.
+fn replay_one<'a>(input: &'a [u8], mark: &mut Marker) -> Option<&'a [u8]> {
+    let (kind, field, value, rest) = split_one(input)?;
     put_one(kind, field, value, mark)?;
     Some(rest)
 }
