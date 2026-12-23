@@ -22,8 +22,8 @@ test-all: check
 
 # cargo check what tests don't build: the contract without std, for the browser and for a bare-metal target
 check:
-    RUSTFLAGS="-D warnings" cargo check -p logweaver_core --target wasm32-unknown-unknown
-    RUSTFLAGS="-D warnings" cargo check -p logweaver_core --target thumbv7em-none-eabihf
+    RUSTFLAGS="-D warnings" cargo check -p logweaver_core -p logweaver_redact --target wasm32-unknown-unknown
+    RUSTFLAGS="-D warnings" cargo check -p logweaver_core -p logweaver_redact --target thumbv7em-none-eabihf
 
 # Checks only, never edits: formatting, typos, clippy, rustdoc and every lint of spirit_level.toml
 lint:
@@ -34,19 +34,19 @@ lint:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
     spl check --progress never
 
-# A release step: saves the API snapshot of each crate with one (logweaver_core, logweaver_remote_api) at the new
+# A release step: saves the API snapshot of each crate with one (logweaver_core, logweaver_answer, logweaver_remote_api) at the new
 # version into its api_snapshots/, committed with the release
 api-save:
-    WW_API_SAVE=1 cargo nextest run -p logweaver_core -p logweaver_remote_api --no-tests=fail evolution
+    WW_API_SAVE=1 cargo nextest run -p logweaver_core -p logweaver_answer -p logweaver_remote_api --no-tests=fail evolution
 
 # Formats the Rust code and the TOML files
 fmt:
     cargo fmt --all
     taplo fmt
 
-# No binary yet, so nothing is put on PATH: install is a build check in the deploy profile
+# Puts the logweaver command on PATH
 install:
-    cargo build --workspace --profile deploy --locked
+    cargo install --path crates/logweaver_cli --profile deploy --locked
 
 # Bring this checkout up to main: refuses on local changes, then pull, build, test
 deploy:

@@ -1,0 +1,5 @@
+error: `secret` comes after the field's kind: `label: str secret`
+ --> tests/cases/privacy_without_kind.rs:4:43
+  |
+4 |     logweaver_marks::info!("read", label: secret = "a");
+  |                                           ^^^^^^

@@ -2,7 +2,7 @@
 
 use shrink_wrap::prelude::*;
 
-use crate::Level;
+use crate::{Level, Privacy};
 
 /// Fields a callsite declares at most: an argument's tag holds the field's index in 5 bits.
 pub const FIELDS_MAX: usize = 32;
@@ -86,6 +86,10 @@ pub struct FieldDef<'i> {
     pub name: &'i str,
     /// The kind of its values.
     pub kind: ArgKind,
+    /// Who may see its values.
+    #[since = "w1.6"]
+    #[default = Privacy::Unmarked]
+    pub privacy: Privacy,
 }
 
 /// A callsite's definition: its name, kind, level, place, message and fields.

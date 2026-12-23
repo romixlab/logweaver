@@ -229,7 +229,7 @@ impl Cuts {
         let listed = project.pieces()?;
         let current = current(&listed, &BTreeMap::new(), &now)?;
         let (asked, asks) = mpsc::channel();
-        Ok(Self {
+        let mut cuts = Self {
             rules,
             current,
             hosts: BTreeMap::new(),
@@ -237,7 +237,11 @@ impl Cuts {
             trims: Arc::default(),
             asks,
             asked,
-        })
+        };
+        // Listing reads every piece, so the first trim goes by the same list
+        let trimmed = cuts.trim_listed(project, &listed, &now);
+        cuts.note(trimmed);
+        Ok(cuts)
     }
 
     /// A handle to the trims from another thread.
@@ -285,7 +289,13 @@ impl Cuts {
     /// Trims the oldest pieces of `project` that the keep rule lets go at `now`: how many went. A failure never
     /// fails the writer: it is counted and kept, and the pieces it left are tried again at the next trim.
     pub(crate) fn trim(&mut self, project: &ProjectFile, now: &Now) -> usize {
-        match self.trim_once(project, now) {
+        let trimmed = self.trim_once(project, now);
+        self.note(trimmed)
+    }
+
+    /// How many pieces a trim removed, its failure kept for [`Trimmer::failures`].
+    fn note(&self, trimmed: Result<usize, TrimError>) -> usize {
+        match trimmed {
             Ok(removed) => removed,
             Err(TrimError::Left { removed, error }) => {
                 self.trims.failed(Some(error));
@@ -317,7 +327,12 @@ impl Cuts {
     /// Trims the pieces the keep rule takes, and the files an earlier trim left: how many pieces went off the project.
     fn trim_once(&mut self, project: &ProjectFile, now: &Now) -> Result<usize, TrimError> {
         let listed = project.pieces().map_err(TrimError::Store)?;
-        let pieces = facts(&listed, &self.hosts, now);
+        self.trim_listed(project, &listed, now)
+    }
+
+    /// [`Self::trim_once`] of a project whose pieces are `listed`.
+    fn trim_listed(&mut self, project: &ProjectFile, listed: &[PieceListed], now: &Now) -> Result<usize, TrimError> {
+        let pieces = facts(listed, &self.hosts, now);
         let gone = pieces_to_trim(&*self.rules.keep, &pieces, now);
         let kept = listed.get(gone).filter(|_| gone > 0).map(|p| p.seq);
         let past = match (kept, self.left_past) {
@@ -399,10 +414,14 @@ mod tests {
 
     impl KeepRule for AsksAgain {
         fn expired(&self, _pieces: &[Piece], _now: &Now) -> usize {
+            // The trim at the start, before there is a writer to ask
+            let Some(asks) = self.asks.get() else {
+                return 0;
+            };
             let before = self.asked.fetch_add(1, Ordering::Relaxed);
             assert!(before < 10, "one drain answers asks without an end");
             let (answer, _answered) = mpsc::sync_channel(1);
-            self.asks.get().unwrap().send(answer).unwrap();
+            asks.send(answer).unwrap();
             0
         }
     }

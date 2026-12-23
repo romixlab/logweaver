@@ -11,6 +11,7 @@ use crate::clock::now;
 use crate::counts::count_unregistered;
 use crate::id::{MarkId, ThreadId};
 use crate::record::{EndedAsync, Header};
+use crate::text::{LongText, Text};
 use crate::thread;
 use crate::trace::{self, SpanTrace, TraceContext};
 use logweaver_core::Level;
@@ -165,13 +166,23 @@ impl Open {
     ) {
         let asynchronous = if ASYNC { asynchronous } else { None };
         let trace = if TRACED { trace } else { None };
-        let spilled;
-        let args = if let Some(args) = self.args.in_place() {
-            args
-        } else {
-            spilled = self.args.spilled();
-            spilled.encoded()
-        };
+        match self.args.in_place() {
+            Some(args) => self.push(end, (asynchronous, trace), args),
+            None => self.record_spilled(end, asynchronous, trace),
+        }
+    }
+
+    /// Appends a mark whose arguments spilled, from a copy of them: out of line, so the marks that did not keep no
+    /// code for it.
+    #[cold]
+    #[inline(never)]
+    fn record_spilled(&self, end: Nanos<u64>, asynchronous: Option<EndedAsync>, trace: Option<&SpanTrace>) {
+        self.push(end, (asynchronous, trace), &self.args.spilled());
+    }
+
+    /// Appends the mark with `args` to the calling thread's buffer.
+    #[inline(always)]
+    fn push(&self, end: Nanos<u64>, (asynchronous, trace): (Option<EndedAsync>, Option<&SpanTrace>), args: &[u8]) {
         let (id, target) = self.registration();
         let header = Header {
             start: self.start,
@@ -195,6 +206,9 @@ impl Open {
 /// A setter does nothing while the mark is not recorded. Text or bytes that do not fit into [`crate::ARGS_MAX`] bytes,
 /// [`crate::ARGS_WIDE_MAX`] for a warn or error mark, are cut to fit; another argument that does not, or one that
 /// names a field past [`crate::FIELDS_MAX`], is left out. Either is counted.
+///
+/// A setter by index does not look at the field's mark: a secret value set so is in the mark, for its [`crate::Sink`]
+/// to leave out. The macros and [`Self::field`] never put one there.
 #[derive(Debug)]
 pub struct Marker {
     pub(crate) open: Option<Open>,
@@ -246,6 +260,37 @@ impl Marker {
         self
     }
 
+    /// Sets field `field` to `value` formatted as text; whether it was cut.
+    ///
+    /// For values that come as `Debug` or `Display`. A mark holds at most [`crate::TEXT_MAX`] bytes of it, formatted
+    /// on the stack; a warn or error mark up to [`crate::ARGS_WIDE_MAX`], so an error's cause stays whole. Nothing is
+    /// formatted while the mark is not recorded.
+    ///
+    /// ```
+    /// # use logweaver_marks::{ArgKind, Callsite, Field, Filter, Level};
+    /// # logweaver_marks::set_filter(Filter::up_to(Level::Info));
+    /// static FAILED: Callsite = Callsite::instant("store.failed")
+    ///     .with_level(Level::Error)
+    ///     .with_fields(&[Field::new("cause", ArgKind::Str)]);
+    ///
+    /// let cut = logweaver_marks::instant(&FAILED).text(0, format_args!("{:?}", vec![7_u8; 200]));
+    /// assert!(!cut);
+    /// ```
+    pub fn text(&mut self, field: u8, value: std::fmt::Arguments<'_>) -> bool {
+        let Some(open) = &mut self.open else {
+            return false;
+        };
+        if open.args.is_wide() {
+            let text = LongText::format(value);
+            open.args.str(field, text.as_str());
+            text.is_cut()
+        } else {
+            let text = Text::format(value);
+            open.args.str(field, text.as_str());
+            text.is_cut()
+        }
+    }
+
     /// Sets field `field` to bytes.
     #[inline]
     pub fn bytes(&mut self, field: u8, value: &[u8]) -> &mut Self {
@@ -255,11 +300,19 @@ impl Marker {
         self
     }
 
+    /// Takes `value`, which fits kind `K`, of a field marked `secret`, and leaves it out.
+    ///
+    /// What the macros expand to for such a field: its value is evaluated as any other's and never copied.
+    #[inline(always)]
+    pub fn secret<K, V: FieldValue<K> + ?Sized>(&mut self, _value: &V) -> &mut Self {
+        self
+    }
+
     /// Sets the field named `name` of its callsite to `value`, which fits kind `K`: a field the span declares as `_`.
     ///
     /// What `end_span!` expands to, for each of its fields. It does nothing while the mark is not recorded. A name the
     /// callsite does not declare is counted as a lost argument ([`crate::Counts::args_lost`]). A field set twice is
-    /// recorded twice.
+    /// recorded twice. The value of a field declared `secret` is left out, whatever its kind, and not counted as lost.
     ///
     /// ```
     /// use logweaver_marks::kind;
@@ -285,6 +338,9 @@ impl Marker {
             "span {} declares no field `{name}`: declare it as `{name} = _`",
             def.name()
         );
+        if declared.is_some_and(|(f, _)| f.privacy.is_secret()) {
+            return self;
+        }
         let (kind, number) = declared.map_or((ArgKind::Any, FIELDS_MAX), |(f, number)| (f.kind, number));
         value.set(self, number);
         debug_assert!(

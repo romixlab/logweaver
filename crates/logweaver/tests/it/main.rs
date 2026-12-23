@@ -34,7 +34,13 @@ mod peers;
 #[cfg(test)]
 mod pieces;
 #[cfg(test)]
+mod places;
+#[cfg(test)]
+mod privacy;
+#[cfg(test)]
 mod project;
+#[cfg(test)]
+mod repeats;
 #[cfg(test)]
 mod sample;
 #[cfg(test)]

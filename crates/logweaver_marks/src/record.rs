@@ -1,7 +1,8 @@
 //! Records in a thread's buffer: a fixed header, an optional cause and the arguments.
 //!
 //! The header is the start and the end in ns, the mark's number, the callsite id, the depth, the flags and the
-//! length of the arguments, little-endian. The cause follows when its flag is set: a thread id and a mark number. An
+//! length of the arguments, little-endian; past 255 the length's low byte, its high byte then right before the
+//! arguments, when its flag is set. The cause follows when its flag is set: a thread id and a mark number. An
 //! async span's opening thread follows that, when its flag is set, and the trace a span names follows that, when its
 //! flag is set: the trace id, the parent span's id (0 for none) and the trace flags.
 //! The layout lives only in memory between a mark and the drain.
@@ -23,6 +24,13 @@ const HAS_CAUSE: u8 = 2;
 const ASYNC: u8 = 4;
 const DROPPED: u8 = 8;
 const TRACED: u8 = 16;
+const LONG: u8 = 32;
+
+/// Whether `args` bytes of arguments take a second byte of length.
+#[inline]
+fn is_long(args: usize) -> bool {
+    args > usize::from(u8::MAX)
+}
 
 /// Bytes of an async span's opening thread.
 const OPENER_LEN: usize = 4;
@@ -73,6 +81,7 @@ impl Header<'_> {
             .saturating_add(cause)
             .saturating_add(opener)
             .saturating_add(trace)
+            .saturating_add(usize::from(is_long(args)))
             .saturating_add(args)
     }
 
@@ -94,12 +103,13 @@ impl Header<'_> {
         let flags = (if self.args_lost { ARGS_LOST } else { 0 })
             | (if self.cause.is_some() { HAS_CAUSE } else { 0 })
             | (if self.trace.is_some() { TRACED } else { 0 })
+            | (if is_long(args.len()) { LONG } else { 0 })
             | asynchronous;
-        let args_len = u8::try_from(args.len()).unwrap_or(u8::MAX);
         debug_assert!(
-            usize::from(args_len) == args.len(),
-            "a guard's arguments fit a 1-byte length"
+            u16::try_from(args.len()).is_ok(),
+            "a guard's arguments fit a 2-byte length"
         );
+        let [args_len, args_high, ..] = args.len().to_le_bytes();
         let parts: [&[u8]; 7] = [
             &self.start.get().to_le_bytes(),
             &self.end.get().to_le_bytes(),
@@ -128,7 +138,10 @@ impl Header<'_> {
             out.extend_from_slice(&trace.parent.map_or([0; 8], |p| p.0));
             out.push(trace.flags.0);
         }
-        out.extend_from_slice(args.get(..usize::from(args_len)).unwrap_or_default());
+        if is_long(args.len()) {
+            out.push(args_high);
+        }
+        out.extend_from_slice(args);
     }
 }
 
@@ -163,11 +176,22 @@ pub struct Mark<'a> {
 ///
 /// A record that does not read back ends the iteration; [`Records::broken`] then says so. That means a broken
 /// invariant: only marks write the buffers.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Records<'a> {
     rest: &'a [u8],
     thread: ThreadId,
     broken: bool,
+}
+
+/// Shows how many bytes are left, not the bytes: they may hold a secret value.
+impl std::fmt::Debug for Records<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Records")
+            .field("rest", &self.rest.len())
+            .field("thread", &self.thread)
+            .field("broken", &self.broken)
+            .finish()
+    }
 }
 
 impl<'a> Records<'a> {
@@ -195,7 +219,12 @@ impl<'a> Records<'a> {
         let (cause, rest) = read_cause(flags, rest)?;
         let (asynchronous, rest) = read_async(flags, rest)?;
         let (trace, rest) = read_trace(flags, rest)?;
-        let (args, rest) = rest.split_at_checked(usize::from(args_len))?;
+        let (args_high, rest) = if flags & LONG == 0 {
+            (0, rest)
+        } else {
+            rest.split_first().map(|(h, r)| (*h, r))?
+        };
+        let (args, rest) = rest.split_at_checked(usize::from(u16::from_le_bytes([args_len, args_high])))?;
         self.rest = rest;
         Some(Mark {
             callsite: CallsiteId::new(u32::from_le_bytes(*callsite))?,

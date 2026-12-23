@@ -11,6 +11,7 @@ use logweaver_tracing::MarksSubscriber;
 mod events;
 mod filter;
 mod layer;
+mod privacy;
 mod setup;
 mod spans;
 mod threads;

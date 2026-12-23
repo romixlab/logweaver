@@ -10,6 +10,7 @@ use logweaver_marks::{Mark, OpenSpan};
 use shrink_wrap::prelude::*;
 
 use crate::clock::Epoch;
+use crate::privacy::Privacies;
 use crate::writer::{Settings, core_mark, mark_item, span_relations};
 use crate::{WriteError, tracks};
 
@@ -39,6 +40,7 @@ pub(crate) struct Into<'a> {
     pub(crate) host: u32,
     pub(crate) epoch: Epoch,
     pub(crate) settings: Settings,
+    pub(crate) privacy: &'a mut Privacies,
 }
 
 impl AsyncSpans {
@@ -53,17 +55,14 @@ impl AsyncSpans {
         if self.listed.remove(&key) {
             open.delete_key(Epoch::marks_now()?, &key)?;
         }
+        let args = into.privacy.written(mark.callsite, (mark.args_lost, &mark.args))?;
         let item = AsyncMarkItem {
             thread: core_mark(mark.id)?.thread,
             end: match end {
                 logweaver_marks::AsyncEnd::Ended => AsyncEnd::Ended,
                 logweaver_marks::AsyncEnd::Dropped => AsyncEnd::Dropped,
             },
-            mark: mark_item(
-                (mark.callsite, mark.id, mark.cause),
-                (mark.args_lost, &mark.args),
-                mark.trace,
-            )?,
+            mark: mark_item((mark.callsite, mark.id, mark.cause), &args, mark.trace)?,
         };
         let ids = span_relations(mark.id, mark.trace);
         self.push(into, (mark.start, mark.end), (&item, ids))
@@ -123,7 +122,7 @@ impl AsyncSpans {
     /// was lost, or comes with the next drain.
     pub(crate) fn list(
         &mut self,
-        (epoch, item): (Epoch, &mut [u8]),
+        (epoch, item, privacy): (Epoch, &mut [u8], &mut Privacies),
         track: &mut EventsWriter,
         open: Vec<OpenSpan>,
     ) -> Result<(), WriteError> {
@@ -140,14 +139,11 @@ impl AsyncSpans {
             }
             let start =
                 u64::try_from(epoch.tick(span.start)?.0).map_err(|_negative| WriteError::Time { at: span.start })?;
+            let args = privacy.written(span.callsite, (span.args_lost(), &span.args()))?;
             let value = OpenSpanItem {
                 start: logweaver_core::Tick(start),
                 thread: core_mark(span.id)?.thread,
-                mark: mark_item(
-                    (span.callsite, span.id, span.cause),
-                    (span.args_lost(), &span.args()),
-                    span.trace,
-                )?,
+                mark: mark_item((span.callsite, span.id, span.cause), &args, span.trace)?,
             };
             track.put_key(at, &key, value.to_ww_bytes(&mut *item)?)?;
             self.listed.insert(key);
@@ -166,14 +162,11 @@ impl AsyncSpans {
     ) -> Result<(), WriteError> {
         let now = logweaver_marks::now();
         for span in open {
+            let args = into.privacy.written(span.callsite, (span.args_lost(), &span.args()))?;
             let item = AsyncMarkItem {
                 thread: core_mark(span.id)?.thread,
                 end: AsyncEnd::Open,
-                mark: mark_item(
-                    (span.callsite, span.id, span.cause),
-                    (span.args_lost(), &span.args()),
-                    span.trace,
-                )?,
+                mark: mark_item((span.callsite, span.id, span.cause), &args, span.trace)?,
             };
             self.push(into, (span.start, now), (&item, span_relations(span.id, span.trace)))?;
         }

@@ -1,0 +1,5 @@
+error: `hidden` does not say who may see the field's values: plain, private or secret
+ --> tests/cases/unknown_privacy.rs:4:47
+  |
+4 |     logweaver_marks::info!("read", label: str hidden = "a");
+  |                                               ^^^^^^

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/logweaver", "crates/logweaver_benchmarks", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_decoder", "crates/logweaver_log", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_remote", "crates/logweaver_remote_api", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
+members = ["crates/logweaver", "crates/logweaver_answer", "crates/logweaver_benchmarks", "crates/logweaver_cli", "crates/logweaver_cli_args", "crates/logweaver_collector", "crates/logweaver_compile_fail", "crates/logweaver_core", "crates/logweaver_decoder", "crates/logweaver_log", "crates/logweaver_macros", "crates/logweaver_marks", "crates/logweaver_query", "crates/logweaver_redact", "crates/logweaver_remote", "crates/logweaver_remote_api", "crates/logweaver_ring", "crates/logweaver_testkit", "crates/logweaver_tracing"]
 
 [workspace.package]
 version = "0.9.3"
@@ -12,14 +12,22 @@ license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 logweaver = { path = "crates/logweaver" }
+logweaver_answer = { path = "crates/logweaver_answer" }
+logweaver_cli_args = { path = "crates/logweaver_cli_args" }
 logweaver_core = { path = "crates/logweaver_core" }
+logweaver_redact = { path = "crates/logweaver_redact" }
 logweaver_log = { path = "crates/logweaver_log" }
 logweaver_macros = { path = "crates/logweaver_macros" }
 logweaver_marks = { path = "crates/logweaver_marks" }
+logweaver_query = { path = "crates/logweaver_query" }
 logweaver_remote = { path = "crates/logweaver_remote" }
 logweaver_remote_api = { path = "crates/logweaver_remote_api" }
 logweaver_testkit = { path = "crates/logweaver_testkit" }
 logweaver_tracing = { path = "crates/logweaver_tracing" }
+
+# The keyed hash of a private value in an export (CAP-7), the version eventfull_store and ww_tape bring; `pure` compiles
+# no C
+blake3 = { version = "1.8.9", default-features = false, features = ["pure"] }
 
 # The proc macros: their input parsed, their output written
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["proc-macro"] }
@@ -71,8 +79,19 @@ tracing-subscriber = { version = "0.3.23", default-features = false }
 # The calendar of logweaver::files' cut periods: days, weeks and months in the local zone, UTC or a fixed offset
 jiff = { version = "1.1", default-features = false }
 
-# logweaver_query's chrome export test: parses the JSON written back to check its nesting
+# Answers written as JSON (logweaver_answer)
+serde = { version = "1.0.228", default-features = false }
+# JSON lines of the command, the journal's export; the chrome export's test parses the JSON back to check its nesting
 serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
+
+# The logweaver command: its arguments, completion with live values, and commands that register themselves
+clap = { version = "4.5", default-features = false }
+clap_complete = { version = "4.6", default-features = false }
+inventory = { version = "0.3", default-features = false }
+# The version line, colour, error line and completion every command line tool needs, by git and unpinned as above
+vc_build = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }
+vc_complete = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }
+vc_ui = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }
 
 # The log facade: logweaver_log's Log, its records and their key-values
 log = { version = "0.4.33", default-features = false }

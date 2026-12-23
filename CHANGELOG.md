@@ -7,11 +7,29 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 ## [Unreleased]
 
 ### Added
+- `Setup::unit` logs into a program's standard folder and keeps 30 days or 512 MiB (CAP-31).
+- `Echo::repeats` writes a callsite's first lines in each period, then a count of the rest (CAP-32).
+- `logweaver_answer`: questions about logs and their answers as saved types on wire line w1 (QRY-11).
+- The `logweaver` command says why something failed and lists lines, errors, runs, changes and slow requests (QRY-4, QRY-15).
+- The command counts the seconds of a slow question on a terminal and says when a cause is private (QRY-4).
+- Find the runs a window touches, tell how each ended, merge several PCs' answers (QRY-7, QRY-10, QRY-11).
+- Read several programs' runs as lines in time order, filtered, repeats folded, private values hidden (QRY-8).
+- Failures of a window with their cause, linked lines, changes before them and what else failed (QRY-9, QRY-13).
+- The systemd journal as a source of log queries; histories of failures and lines gone silent (QRY-12, QRY-14).
 - `span!` takes fields `= _`, set at the end by `end_span!` or while open by `Marker::field` (CAP-27).
 - `EndSpan`: `end_span!` ends a thread span as well as an async span (CAP-27).
 - `Setup::echo`, `Echo`: records at a level and above as text lines to stdout, for journald (CAP-28).
 - `Loss::Echo` counts the echo's lost lines in the run; wire revision w1.4 (CAP-28).
-- `ARGS_WIDE_MAX`: warn and error marks hold up to 255 bytes of arguments (CAP-29).
+- `ARGS_WIDE_MAX`: warn and error marks hold up to 8 KiB of arguments (CAP-29, CAP-30).
+- `Privacy`, `Shape`, `Field::with_privacy`: a field's definition says who may see its values; wire revision w1.6 (CAP-7).
+- The macros take `plain`, `private` or `secret` after a field's kind: `token: str secret = t` (CAP-7).
+- `PrivacyRules`, `Setup::privacy`, `Writer::privacy`: fields of `tracing` and `log` marked by name (CAP-7).
+- `Logging::unmatched_rules`, `Writer::unmatched_rules`: the privacy rules that matched no field yet (CAP-7).
+- `Privacy::is_secret`: whether a field's values are never written (CAP-7).
+- `logweaver_redact`: `Policy` keeps, shapes, hashes or drops values for a reader or an export (CAP-7).
+- `Echo::show_unmarked` writes the values of unmarked fields as they are (CAP-7).
+- `Marker::text`, `Causes`: a value formatted as text; an error with every cause behind it (CAP-30).
+- Saved data: value kind `LongStr`, text with a 2-byte length; older readers refuse it (CAP-30).
 - `SpanTrace`, `SpanIds`, `TraceParent`, `parse_traceparent`: W3C trace context of spans and its text form (CORE-3, PROP-1).
 - `MarkItem::trace` and `Record::trace` name a span's trace; wire revision w1.5 (CORE-3).
 - `Marker::trace_parent`, `new_trace`, `context`: a span continues or starts a trace and hands on its context (CORE-3).
@@ -39,6 +57,12 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_query::chrome::write`: a trace as Chrome trace event JSON, opened by Perfetto (QRY-6).
 
 ### Changed
+- Breaking: `chrome::write` and `Problem::read` take a policy and hide private values unless it keeps them (QRY-2, QRY-6, CAP-7).
+- The echo writes private values and unmarked text or bytes as their shape, messages of `tracing` and `log` included (CAP-7).
+- The value of a field marked `secret` is never written; the echo and the timeline show `<secret>` (CAP-7).
+- `end_span!` and `Marker::field` leave out a secret value; `Debug` of marks and arguments prints lengths (CAP-7).
+- The macros name a field `r#type` as `type`, as `tracing` does (CAP-7).
+- `tracing` and `log` warnings and errors keep texts up to 8 KiB; `tracing` errors keep their causes (CAP-30).
 - A second thread of a name in use has lanes named `NAME #2`, no longer its thread number (CAP-4).
 - Builds on eventfull 0.103: run records carry `covers_parts` (eventfull CORE-172).
 - The host clock's key is per host and boot (`host_clock_key`), no longer the fixed `HOST_CLOCK` on Linux (PROP-3).
@@ -47,6 +71,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - Updates to eventfull 0.102.0, wire_weaver commit 75ad8803 and exact_units a0ffe7d9; ww_tape stays 0.30.0.
 
 ### Fixed
+- A program starts about a quarter faster on a long log: its pieces are listed once, not twice (CAP-22).
+- `log` calls of a macro that share a line keep each its own message (CAP-20).
 - ww_tape 0.30.1: a recording cut off while it had many blocks reads whole.
 - Threads that ended give their lanes to later ones: long runs no longer lose the newest records (CAP-4).
 - `Runs::span`, `enclosing`, `links`: marks of threads that shared lanes are never taken for each other's (PROP-2).

@@ -1,8 +1,10 @@
 //! `log` call sites as marks callsites: each made once, then found through a cache of the calling thread.
 //!
-//! `log` gives a record no callsite of its own: a site is its target, file, line and level. A record whose file is
-//! static, as every `log` macro's is, finds its callsite in the calling thread's cache by the addresses of its file
-//! and target. Any other record looks in the shared table by content, under its lock.
+//! `log` gives a record no callsite of its own: a site is its target, file, line and level, and its message
+//! when that is static: calls that a macro expands to share one line and may differ in their text. All formatted
+//! messages of a line are one site, so the program's text bounds the sites. A record whose file is static, as every
+//! `log` macro's is, finds its callsite in the calling thread's cache by the addresses of its file, target and static
+//! message. Any other record looks in the shared table by content, under its lock.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -31,6 +33,11 @@ pub(crate) struct Made {
 }
 
 impl Made {
+    /// The message its records share, when it is static: the callsite is named by it.
+    fn template(&self) -> Option<&'static str> {
+        self.template.then(|| self.callsite.name())
+    }
+
     /// The index of the first key-value's field: after the message's, when it has one.
     pub(crate) const fn first_kv(&self) -> u8 {
         if self.template { 0 } else { 1 }
@@ -81,12 +88,16 @@ static TABLE: Mutex<Table> = Mutex::new(Table {
     len: 0,
 });
 
-/// A record's site as the calling thread's cache keys it: the addresses of its static file and of its target.
+/// A record's site as the calling thread's cache keys it: the addresses of its static file, of its target and
+/// of its static message.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Site {
     file: usize,
     target: usize,
     target_len: usize,
+    /// 0, which no text lies at, for a formatted message.
+    template: usize,
+    template_len: usize,
     line: u32,
     level: u8,
 }
@@ -116,10 +127,13 @@ pub(crate) fn of(record: &log::Record<'_>) -> Option<&'static Made> {
         return shared(record);
     };
     let target = record.target();
+    let template = record.args().as_str();
     let site = Site {
         file: file.as_ptr().addr(),
         target: target.as_ptr().addr(),
         target_len: target.len(),
+        template: template.map_or(0, |text| text.as_ptr().addr()),
+        template_len: template.map_or(0, str::len),
         line: record.line().unwrap_or_default(),
         level: level(record.level()).rank(),
     };
@@ -127,7 +141,7 @@ pub(crate) fn of(record: &log::Record<'_>) -> Option<&'static Made> {
         .try_with(|seen| seen.try_borrow().ok()?.get(&site).copied())
         .ok()
         .flatten();
-    // A target at the address of another, once freed, has other text.
+    // A target at the address of another, once freed, has other text; a static message is never freed.
     if let Some(made) = cached.filter(|m| same(m.callsite.target(), target)) {
         return Some(made);
     }
@@ -148,6 +162,7 @@ fn same_site(made: &Made, record: &log::Record<'_>) -> bool {
         && c.level() == level(record.level())
         && c.target() == record.target()
         && c.file() == record.file().unwrap_or_default()
+        && made.template() == record.args().as_str()
 }
 
 /// The marks callsite of `record`'s site from the shared table, made there at the first record.
@@ -158,6 +173,7 @@ fn shared(record: &log::Record<'_>) -> Option<&'static Made> {
         record.file().unwrap_or_default(),
         record.line().unwrap_or_default(),
         level(record.level()).rank(),
+        record.args().as_str(),
     ));
     let mut table = lock(&TABLE);
     if let Some(made) = table

@@ -110,7 +110,9 @@ The setup does not install the bridges itself. An application that already has a
 <!-- spirit-level:crates -->
 | Crate | Layer | Description |
 |---|---|---|
+| [`logweaver_answer`](crates/logweaver_answer) | contract | Questions about logs and their answers as saved types, so one PC can ask another |
 | [`logweaver_core`](crates/logweaver_core) | contract | The contract of logweaver: callsite definitions, levels, records and trace ids as saved data, with no I/O |
+| [`logweaver_redact`](crates/logweaver_redact) | contract | Private values of log records replaced for a reader or an export: dropped, hashed or shown as a shape |
 | [`logweaver_remote_api`](crates/logweaver_remote_api) | contract | The WireWeaver API of logweaver's remote filter: what tools and agents link to read and replace a process's filter |
 | [`logweaver_ring`](crates/logweaver_ring) | ring | The shared-memory ring between an application and its collector, which keeps what the application wrote when it crashes |
 | [`logweaver`](crates/logweaver) | capture | Typed, crash-safe logging for Rust applications: records from macros, buffers per thread, written in process or to a collector |
@@ -121,6 +123,8 @@ The setup does not install the bridges itself. An application that already has a
 | [`logweaver_tracing`](crates/logweaver_tracing) | bridges | A tracing subscriber and layer that record the spans and events of libraries as logweaver marks |
 | [`logweaver_collector`](crates/logweaver_collector) | collect | The collector of logweaver: reads applications' rings, seals their runs, records how each process ended and samples it from outside |
 | [`logweaver_query`](crates/logweaver_query) | query | Queries over logged runs for people and agents: spans by duration, errors by kind, runs compared |
+| [`logweaver_cli`](crates/logweaver_cli) | cli | The logweaver command: why something failed, the lines, errors, runs and changes around it, from this PC's logs |
+| [`logweaver_cli_args`](crates/logweaver_cli_args) | cli | The arguments of the logweaver command as clap types: each command's window, filter and limits |
 | [`logweaver_decoder`](crates/logweaver_decoder) | view | A run's spans, messages and fields named in eventfull's timeline, from the callsite definitions the run holds |
 | [`logweaver_compile_fail`](crates/logweaver_compile_fail) | tests | Compile-fail cases of logweaver's logging macros: the calls they refuse, with the errors they give |
 | [`logweaver_testkit`](crates/logweaver_testkit) | tests | Tests only: a fixed clock, fake sinks and run builders for logweaver's tests |

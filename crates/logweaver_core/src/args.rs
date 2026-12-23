@@ -1,7 +1,8 @@
 //! A record's arguments as saved: each one a tag byte, then its value.
 //!
 //! The tag holds the field's index in its upper 5 bits and the value's kind in its lower 3 ([`ValueKind`]). A number
-//! follows as 8 bytes little-endian, a bool as 1 byte, text and bytes as a 1-byte length and the bytes. A reader
+//! follows as 8 bytes little-endian, a bool as 1 byte, text and bytes as a 1-byte length and the bytes,
+//! long text as a 2-byte length and the text. A reader
 //! splits the arguments without the callsite's definition, so a field of [`crate::ArgKind::Any`] needs nothing more.
 
 /// How far a tag's field index is shifted past its kind.
@@ -35,6 +36,9 @@ pub enum ValueKind {
     Str,
     /// Bytes after a 1-byte length.
     Bytes,
+    /// Text of any length up to 65 535 bytes, UTF-8 after a 2-byte little-endian length; it reads back as
+    /// [`Value::Str`]. An error's whole cause in a warn or error record.
+    LongStr,
 }
 
 impl ValueKind {
@@ -47,6 +51,7 @@ impl ValueKind {
             Self::Bool => 3,
             Self::Str => 4,
             Self::Bytes => 5,
+            Self::LongStr => 6,
         }
     }
 
@@ -59,6 +64,7 @@ impl ValueKind {
             3 => Some(Self::Bool),
             4 => Some(Self::Str),
             5 => Some(Self::Bytes),
+            6 => Some(Self::LongStr),
             _ => None,
         }
     }
@@ -152,9 +158,16 @@ impl core::error::Error for ArgsError {
 /// The arguments of a record, in the order they were set.
 ///
 /// An argument that does not read back yields its error and ends the iteration.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Args<'a> {
     rest: &'a [u8],
+}
+
+/// Shows how many bytes are left, not the bytes: they may hold a secret value.
+impl core::fmt::Debug for Args<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Args").field("rest", &self.rest.len()).finish()
+    }
 }
 
 impl<'a> Args<'a> {
@@ -171,20 +184,24 @@ impl<'a> Args<'a> {
     fn read(&mut self) -> Result<Arg<'a>, ArgsError> {
         let [tag] = *take::<1>(&mut self.rest)?;
         let kind = ValueKind::from_code(tag & KIND_MASK).ok_or(ArgsError::UnknownKind { tag })?;
-        let input = &mut self.rest;
-        let value = match kind {
-            ValueKind::U64 => Value::U64(u64::from_le_bytes(*take(input)?)),
-            ValueKind::I64 => Value::I64(i64::from_le_bytes(*take(input)?)),
-            ValueKind::F64 => Value::F64(f64::from_le_bytes(*take(input)?)),
-            ValueKind::Bool => Value::Bool(take::<1>(input)? != &[0]),
-            ValueKind::Str => Value::Str(core::str::from_utf8(take_slice(input)?).map_err(ArgsError::NotUtf8)?),
-            ValueKind::Bytes => Value::Bytes(take_slice(input)?),
-        };
         Ok(Arg {
             field: tag.wrapping_shr(FIELD_SHIFT),
-            value,
+            value: read_value(kind, &mut self.rest)?,
         })
     }
+}
+
+/// The value of `kind` at the start of `input`, taken off it.
+fn read_value<'a>(kind: ValueKind, input: &mut &'a [u8]) -> Result<Value<'a>, ArgsError> {
+    Ok(match kind {
+        ValueKind::U64 => Value::U64(u64::from_le_bytes(*take(input)?)),
+        ValueKind::I64 => Value::I64(i64::from_le_bytes(*take(input)?)),
+        ValueKind::F64 => Value::F64(f64::from_le_bytes(*take(input)?)),
+        ValueKind::Bool => Value::Bool(take::<1>(input)? != &[0]),
+        ValueKind::Str => Value::Str(take_short(input).and_then(text)?),
+        ValueKind::Bytes => Value::Bytes(take_short(input)?),
+        ValueKind::LongStr => Value::Str(take_long(input).and_then(text)?),
+    })
 }
 
 fn take<'a, const N: usize>(input: &mut &'a [u8]) -> Result<&'a [u8; N], ArgsError> {
@@ -193,8 +210,23 @@ fn take<'a, const N: usize>(input: &mut &'a [u8]) -> Result<&'a [u8; N], ArgsErr
     Ok(head)
 }
 
-fn take_slice<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], ArgsError> {
-    let [len] = *take::<1>(input)?;
+/// Text or bytes behind a 1-byte length.
+fn take_short<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], ArgsError> {
+    let len = u8::from_le_bytes(*take(input)?);
+    take_slice(input, u16::from(len))
+}
+
+/// Text behind a 2-byte length.
+fn take_long<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], ArgsError> {
+    let len = u16::from_le_bytes(*take(input)?);
+    take_slice(input, len)
+}
+
+fn text(bytes: &[u8]) -> Result<&str, ArgsError> {
+    core::str::from_utf8(bytes).map_err(ArgsError::NotUtf8)
+}
+
+fn take_slice<'a>(input: &mut &'a [u8], len: u16) -> Result<&'a [u8], ArgsError> {
     let (head, rest) = input.split_at_checked(usize::from(len)).ok_or(ArgsError::Truncated)?;
     *input = rest;
     Ok(head)

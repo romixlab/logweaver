@@ -4,15 +4,16 @@
 use exact_units::Count;
 use logweaver_query::chrome::{self, EVENTS_MAX};
 use logweaver_query::trace::Joined;
+use logweaver_redact::{ExportKey, Policy};
 use serde_json::Value;
 
-use crate::trace::{named, runs_and_traced_in};
+use crate::trace::{PLAN_LABEL, PLAN_TOKEN, named, runs_and_traced_in};
 
 /// `trace`'s nodes, read with `runs`, as parsed JSON events: at most `cap` of them.
 fn events(root: &std::path::Path, cap: Count<exact_units::units::Item, u32>) -> (Vec<Value>, chrome::Written) {
     let (runs, trace) = runs_and_traced_in(root, false, None);
     let mut out = Vec::new();
-    let written = chrome::write(&trace, &runs, cap, &mut out).unwrap();
+    let written = chrome::write(&trace, &runs, &Policy::Shape, cap, &mut out).unwrap();
     let events: Vec<Value> = serde_json::from_slice(&out).unwrap();
     (events, written)
 }
@@ -98,6 +99,32 @@ fn a_span_caused_by_another_thread_flows_from_it_in_the_same_process() {
 }
 
 #[test]
+fn a_private_value_is_in_the_file_only_when_kept_and_a_secret_never() {
+    let root = tempfile::tempdir().unwrap();
+    let (runs, trace) = runs_and_traced_in(root.path(), false, None);
+    let key = ExportKey::new([1; logweaver_redact::EXPORT_KEY_LEN]);
+    for policy in [Policy::Keep, Policy::Shape, Policy::Hash(key), Policy::Drop] {
+        let mut out = Vec::new();
+        chrome::write(&trace, &runs, &policy, EVENTS_MAX, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.contains(PLAN_TOKEN), "the secret under {policy:?}");
+        assert_eq!(text.contains(PLAN_LABEL), matches!(policy, Policy::Keep), "{policy:?}");
+
+        let events: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let args = &find(&events, "X", "job.plan")["args"];
+        assert_eq!(args["token"], "<secret>", "a secret field is named under {policy:?}");
+        match policy {
+            Policy::Keep => assert_eq!(args["label"], PLAN_LABEL),
+            Policy::Shape => assert_eq!(args["label"], "<text, 13 bytes>"),
+            Policy::Hash(_) => assert!(args["label"].as_str().unwrap().starts_with("<hash ")),
+            Policy::Drop => assert!(args.get("label").is_none(), "left out"),
+        }
+        let job = &find(&events, "X", "job")["args"];
+        assert_eq!(job["pass"], 3, "a kept number stays a number under {policy:?}");
+    }
+}
+
+#[test]
 fn the_cap_truncates_and_says_so() {
     let root = tempfile::tempdir().unwrap();
     let (events, written) = events(root.path(), Count::new(1));
@@ -117,7 +144,7 @@ fn a_root_continuing_a_span_no_run_holds_names_it_in_its_args() {
         "the node's run comes first, but its unit continues the job, which the home's run holds"
     );
     let mut out = Vec::new();
-    chrome::write(&trace, &runs, EVENTS_MAX, &mut out).unwrap();
+    chrome::write(&trace, &runs, &Policy::Shape, EVENTS_MAX, &mut out).unwrap();
     let events: Vec<Value> = serde_json::from_slice(&out).unwrap();
     let job_event = find(&events, "X", "job");
     let remote_parent_span = job_event.get("args").and_then(|a| a.get("remoteParentSpan"));

@@ -40,4 +40,4 @@ skip = [{ crate = "syn@2.0.119", reason = "zerocopy-derive under ww_tape, and st
 # crate from crates.io.
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = ["https://github.com/romixlab/exact_units", "https://github.com/romixlab/shrink_wrap", "https://github.com/vhrdtech/eventfull", "https://github.com/vhrdtech/ww_tape", "https://github.com/vhrdtech/wire_weaver", "https://github.com/vhrdtech/ww_base"]
+allow-git = ["https://github.com/romixlab/exact_units", "https://github.com/romixlab/shrink_wrap", "https://github.com/vhrdtech/eventfull", "https://github.com/vhrdtech/ww_tape", "https://github.com/vhrdtech/wire_weaver", "https://github.com/vhrdtech/ww_base", "https://github.com/vhrdtech/vhrd_cli"]

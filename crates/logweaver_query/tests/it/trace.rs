@@ -22,6 +22,10 @@ const UNIT: &str = "LOGWEAVER_TEST_TRACE_UNIT";
 const UPSTREAM: &str = "LOGWEAVER_TEST_TRACE_UPSTREAM";
 /// The prefix of the home's line that names the trace.
 const STARTED: &str = "started ";
+/// The private value of the job's plan.
+pub(crate) const PLAN_LABEL: &str = "north-archive";
+/// The secret value of the job's plan.
+pub(crate) const PLAN_TOKEN: &str = "k3y-9f27";
 
 /// The child: the home, whose job plans, runs a unit on a node process and one on a worker thread; or the node,
 /// which runs the unit it is handed in two chunks.
@@ -50,7 +54,7 @@ fn trace_child() {
             let mut other = span!("other");
             other.new_trace();
         }
-        drop(span!("job.plan"));
+        drop(span!("job.plan", label: str private = PLAN_LABEL, token: str secret = PLAN_TOKEN));
         let node = std::env::var(NODE_RUN).unwrap();
         child(
             "trace::trace_child",

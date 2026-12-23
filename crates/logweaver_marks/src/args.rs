@@ -1,7 +1,8 @@
 //! A mark's arguments: written into the guard while the mark is open, read back by a drain.
 //!
 //! Each argument is a tag byte, the field's index in its upper 5 bits and the value's kind in its lower 3, then the
-//! value: 8 bytes little-endian for a number, 1 for a bool, a 1-byte length and the bytes for text and bytes. A record
+//! value: 8 bytes little-endian for a number, 1 for a bool, a 1-byte length and the bytes for text and bytes, a 2-byte
+//! length for the long text of a warn or error mark. A record
 //! of `logweaver_core` saves them as they are, and its `Args` reads them back here too.
 
 use exact_units::Bytes;
@@ -21,9 +22,8 @@ pub const ARGS_MAX: Bytes<u8> = Bytes::new(128);
 
 /// Bytes of arguments a warn or error mark carries, other than an async span.
 ///
-/// Past [`ARGS_MAX`], they move to a heap buffer, on that cold path only. It is the most a record's 1-byte length of
-/// its arguments holds.
-pub const ARGS_WIDE_MAX: Bytes<u8> = Bytes::new(255);
+/// Past [`ARGS_MAX`], they move to a heap buffer, on that cold path only. An error's whole chain of causes fits.
+pub const ARGS_WIDE_MAX: Bytes<u16> = Bytes::new(8 << 10);
 
 /// Bytes of arguments a guard holds in place.
 #[expect(
@@ -35,7 +35,7 @@ const ARGS_LEN: usize = ARGS_MAX.get() as usize;
 /// Bytes of arguments a warn or error mark holds once spilled.
 #[expect(
     clippy::as_conversions,
-    reason = "a u8 widens to usize, and `usize::from` is not const"
+    reason = "a u16 widens to usize, and `usize::from` is not const"
 )]
 const WIDE_LEN: usize = ARGS_WIDE_MAX.get() as usize;
 
@@ -59,10 +59,10 @@ static SPILLS: Mutex<Spills> = Mutex::new(Spills {
     free: Vec::new(),
 });
 
-/// Buffers of [`ARGS_WIDE_MAX`] bytes, up to [`SPILLS_MAX`]; a freed one is kept for the next spill.
-#[derive(Debug)]
+/// Buffers that hold up to [`ARGS_WIDE_MAX`] bytes each, up to [`SPILLS_MAX`]; a freed one is kept, emptied, for the
+/// next spill.
 struct Spills {
-    bufs: Vec<[u8; WIDE_LEN]>,
+    bufs: Vec<Vec<u8>>,
     free: Vec<u16>,
 }
 
@@ -73,12 +73,12 @@ impl Spills {
             return Some(slot);
         }
         let slot = u16::try_from(self.bufs.len()).ok().filter(|&n| n < SPILLS_MAX)?;
-        self.bufs.push([0; WIDE_LEN]);
+        self.bufs.push(Vec::new());
         Some(slot)
     }
 
     /// The buffer of `slot`.
-    fn buf(&mut self, slot: u16) -> &mut [u8; WIDE_LEN] {
+    fn buf(&mut self, slot: u16) -> &mut Vec<u8> {
         #[expect(
             clippy::expect_used,
             reason = "a slot is only ever one `take` gave, and a buffer is never removed"
@@ -92,16 +92,26 @@ impl Spills {
 /// The arguments of an open mark, held in its guard.
 ///
 /// They are written in place, into [`ARGS_MAX`] bytes, so the guard stays small. A warn or error mark whose arguments
-/// outgrow them moves them into a heap buffer of [`ARGS_WIDE_MAX`] bytes, and keeps its slot in their place: a lock
+/// outgrow them moves them into a heap buffer of up to [`ARGS_WIDE_MAX`] bytes, and keeps its slot in their place: a lock
 /// and a copy, on that cold path only. The guard gives the buffer back as the mark ends ([`ArgBuf::free`]): it has no
 /// `Drop` of its own, which would slow every guard. Text or bytes longer than the room left are cut to fit; text ends
 /// with [`CUT`].
-#[derive(Debug)]
 pub(crate) struct ArgBuf {
+    /// Bytes in place; a spilled buffer keeps its own length.
     len: u8,
     /// [`LOST`], [`WIDE`] and [`SPILLED`].
     flags: u8,
     encoded: [u8; ARGS_LEN],
+}
+
+/// Shows the length, not the bytes: they may hold a secret value.
+impl std::fmt::Debug for ArgBuf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArgBuf")
+            .field("len", &self.len)
+            .field("flags", &self.flags)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ArgBuf {
@@ -122,17 +132,14 @@ impl ArgBuf {
 
     /// A copy of the spilled arguments, made under the lock.
     #[cold]
-    pub(crate) fn spilled(&self) -> Spilled {
-        Spilled {
-            len: self.len,
-            copy: *lock(&SPILLS).buf(self.slot()),
-        }
+    pub(crate) fn spilled(&self) -> Vec<u8> {
+        lock(&SPILLS).buf(self.slot()).clone()
     }
 
     /// The encoded arguments: in place, or a copy of the spilled ones.
     pub(crate) fn encoded(&self) -> Cow<'_, [u8]> {
         self.in_place()
-            .map_or_else(|| Cow::Owned(self.spilled().encoded().to_vec()), Cow::Borrowed)
+            .map_or_else(|| Cow::Owned(self.spilled()), Cow::Borrowed)
     }
 
     /// The arguments as an async span's listing holds them.
@@ -156,9 +163,9 @@ impl ArgBuf {
         u16::from_le_bytes([a, b])
     }
 
-    /// Bytes it may hold at most.
-    const fn room(&self) -> usize {
-        if self.flags & WIDE != 0 { WIDE_LEN } else { ARGS_LEN }
+    /// Whether it may spill: a warn or error mark's.
+    pub(crate) const fn is_wide(&self) -> bool {
+        self.flags & WIDE != 0
     }
 
     /// Counts an argument cut or left out.
@@ -190,27 +197,43 @@ impl ArgBuf {
     /// false when it does not fit there either or every buffer is taken.
     #[cold]
     fn put_spilled(&mut self, field: u8, kind: ValueKind, len: Option<u8>, value: &[u8]) -> bool {
-        let need = usize::from(self.len)
-            .checked_add(if len.is_some() { 2 } else { 1 })
-            .and_then(|n| n.checked_add(value.len()));
-        if need.is_none_or(|n| n > WIDE_LEN) || kind.tag(field).is_none() {
+        let len = len.map(u8::to_le_bytes);
+        let len = len.as_ref().map_or(&[][..], |l| &l[..]);
+        kind.tag(field)
+            .is_some_and(|tag| self.append_spilled(&[&[tag], len, value]))
+    }
+
+    /// Appends one argument made of `parts` to the heap buffer, whole or not at all, as [`Self::put_spilled`] says.
+    fn append_spilled(&mut self, parts: &[&[u8]]) -> bool {
+        let mut spills = lock(&SPILLS);
+        let spilled = self.flags & SPILLED != 0;
+        let used = if spilled {
+            spills.buf(self.slot()).len()
+        } else {
+            usize::from(self.len)
+        };
+        let need = parts.iter().map(|p| p.len()).fold(used, usize::saturating_add);
+        if need > WIDE_LEN {
             return false;
         }
-        let mut spills = lock(&SPILLS);
-        let slot = if self.flags & SPILLED == 0 {
+        let slot = if spilled {
+            self.slot()
+        } else {
             let Some(slot) = spills.take() else {
                 return false;
             };
-            let (head, _rest) = spills.buf(slot).split_at_mut(ARGS_LEN);
-            head.copy_from_slice(&self.encoded);
+            let held = self.encoded.get(..used).unwrap_or(&self.encoded);
+            spills.buf(slot).extend_from_slice(held);
             let [a, b, ..] = &mut self.encoded;
             [*a, *b] = slot.to_le_bytes();
             self.flags |= SPILLED;
             slot
-        } else {
-            self.slot()
         };
-        write(&mut spills.buf(slot)[..], &mut self.len, field, kind, len, value)
+        let buf = spills.buf(slot);
+        for part in parts {
+            buf.extend_from_slice(part);
+        }
+        true
     }
 
     /// Gives its heap buffer back, if it took one: the guard of a mark that may spill calls it as the mark ends.
@@ -225,79 +248,92 @@ impl ArgBuf {
     #[cold]
     fn unspill(&mut self) {
         let slot = self.slot();
-        lock(&SPILLS).free.push(slot);
+        let mut spills = lock(&SPILLS);
+        spills.buf(slot).clear();
+        spills.free.push(slot);
+        drop(spills);
         self.flags &= !SPILLED;
     }
 
-    /// Bytes of a value of text or bytes that fit after its tag and length in `room` bytes.
-    fn value_room(&self, room: usize) -> usize {
-        room.saturating_sub(usize::from(self.len))
-            .saturating_sub(2)
-            .min(usize::from(u8::MAX))
+    /// Bytes of a value of text or bytes that fit in place after its tag and 1-byte length.
+    fn value_room(&self) -> usize {
+        if self.flags & SPILLED != 0 {
+            return 0;
+        }
+        ARGS_LEN.saturating_sub(usize::from(self.len)).saturating_sub(2)
     }
 
-    /// Appends text or bytes of `kind`, whole when it fits; else cut by [`Self::put_cut`].
+    /// Bytes of a value of `kind` that fit in the heap buffer after its tag and length; 0 for a mark that may not
+    /// spill.
+    fn wide_room(&self, kind: ValueKind) -> usize {
+        if !self.is_wide() {
+            return 0;
+        }
+        let head = match kind {
+            ValueKind::LongStr => size_of::<(u8, [u8; 2])>(),
+            _ => size_of::<(u8, u8)>(),
+        };
+        let used = if self.flags & SPILLED == 0 {
+            usize::from(self.len)
+        } else {
+            lock(&SPILLS).buf(self.slot()).len()
+        };
+        WIDE_LEN.saturating_sub(used).saturating_sub(head)
+    }
+
+    /// Appends text or bytes of `kind` whole when its length fits a byte and the room is left; whether it did.
     #[inline]
-    fn put_slice(
-        &mut self,
-        field: u8,
-        kind: ValueKind,
-        value: &[u8],
-        cut: impl Fn(usize) -> Option<(usize, &'static [u8])>,
-    ) {
-        if let Ok(len) = u8::try_from(value.len())
-            && self.try_put(field, kind, Some(len), value)
+    fn put_slice(&mut self, field: u8, kind: ValueKind, value: &[u8]) -> bool {
+        u8::try_from(value.len()).is_ok_and(|len| self.try_put(field, kind, Some(len), value))
+    }
+
+    /// Appends text that [`Self::put_slice`] did not take: whole or cut to the heap buffer of a warn or error mark;
+    /// else, or with every buffer taken, cut to the room in place. A cut ends with [`CUT`] and is counted.
+    #[cold]
+    fn put_long(&mut self, field: u8, value: &str) {
+        let Some(tag) = ValueKind::LongStr.tag(field) else {
+            self.lose();
+            return;
+        };
+        let room = self.wide_room(ValueKind::LongStr);
+        if let Some((kept, end)) = cut_text(value, room)
+            && let Ok(len) = u16::try_from(kept.len().saturating_add(end.len()))
+            && self.append_spilled(&[&[tag], &len.to_le_bytes(), kept.as_bytes(), end.as_bytes()])
         {
+            if kept.len() != value.len() {
+                self.lose();
+            }
             return;
         }
-        self.put_cut(field, kind, value, cut);
-    }
-
-    /// Appends `value` cut to the room left, as `cut` says: its first `keep` bytes, then `end`; counted. A warn or
-    /// error mark that finds every heap buffer taken cuts it to the room in place.
-    #[cold]
-    fn put_cut(
-        &mut self,
-        field: u8,
-        kind: ValueKind,
-        value: &[u8],
-        cut: impl Fn(usize) -> Option<(usize, &'static [u8])>,
-    ) {
-        if !self.cut_into(self.room(), field, kind, value, &cut) && self.room() != ARGS_LEN && self.flags & SPILLED == 0
-        {
-            self.cut_into(ARGS_LEN, field, kind, value, &cut);
+        if let Some((kept, end)) = cut_text(value, self.value_room()) {
+            self.put_joined(field, ValueKind::Str, kept.as_bytes(), end.as_bytes());
         }
         self.lose();
     }
 
-    /// Appends `value` cut as `cut` says to fit in `room` bytes; whether it was.
-    fn cut_into(
-        &mut self,
-        room: usize,
-        field: u8,
-        kind: ValueKind,
-        value: &[u8],
-        cut: &impl Fn(usize) -> Option<(usize, &'static [u8])>,
-    ) -> bool {
-        let mut joined = [0; WIDE_LEN];
-        let Some((keep, end)) = cut(self.value_room(room)) else {
-            return false;
-        };
-        let (Some(kept), Some(len)) = (value.get(..keep), keep.checked_add(end.len())) else {
-            return false;
-        };
-        let (Some((head, tail)), Ok(len)) = (joined.get_mut(..len).map(|j| j.split_at_mut(keep)), u8::try_from(len))
-        else {
-            return false;
+    /// Appends bytes that [`Self::put_slice`] did not take, cut to the room left and to a 1-byte length; counted.
+    #[cold]
+    fn put_cut_bytes(&mut self, field: u8, value: &[u8]) {
+        let longest = usize::from(u8::MAX);
+        for room in [self.wide_room(ValueKind::Bytes).min(longest), self.value_room()] {
+            let kept = value.get(..room.min(value.len())).unwrap_or(value);
+            if !kept.is_empty() && self.put_slice(field, ValueKind::Bytes, kept) {
+                break;
+            }
+        }
+        self.lose();
+    }
+
+    /// Appends `kept` and `end` as one value in place.
+    fn put_joined(&mut self, field: u8, kind: ValueKind, kept: &[u8], end: &[u8]) {
+        let mut joined = [0; ARGS_LEN];
+        let len = kept.len().saturating_add(end.len());
+        let Some((head, tail)) = joined.get_mut(..len).and_then(|j| j.split_at_mut_checked(kept.len())) else {
+            return;
         };
         head.copy_from_slice(kept);
         tail.copy_from_slice(end);
-        self.try_put(
-            field,
-            kind,
-            Some(len),
-            joined.get(..usize::from(len)).unwrap_or_default(),
-        )
+        self.put_slice(field, kind, joined.get(..len).unwrap_or_default());
     }
 
     #[inline]
@@ -320,43 +356,50 @@ impl ArgBuf {
         self.put(field, ValueKind::Bool, &[u8::from(value)]);
     }
 
-    /// Text, cut on a character boundary to the room left and ended with [`CUT`] when longer.
+    /// Text, whole when it fits: past a 1-byte length or the room in place, a warn or error mark keeps it as
+    /// [`ValueKind::LongStr`]. Else it is cut on a character boundary and ended with [`CUT`].
     #[inline]
     pub(crate) fn str(&mut self, field: u8, value: &str) {
-        self.put_slice(field, ValueKind::Str, value.as_bytes(), |room| {
-            let keep = value.floor_char_boundary(room.checked_sub(CUT.len())?);
-            Some((keep, CUT.as_bytes()))
-        });
+        if !self.put_slice(field, ValueKind::Str, value.as_bytes()) {
+            self.put_long(field, value);
+        }
     }
 
-    /// Bytes, cut to the room left when longer.
+    /// Bytes, cut to the room left or to 255 when longer.
     #[inline]
     pub(crate) fn bytes(&mut self, field: u8, value: &[u8]) {
-        self.put_slice(field, ValueKind::Bytes, value, |room| {
-            (room != 0).then(|| (room.min(value.len()), &[][..]))
-        });
+        if !self.put_slice(field, ValueKind::Bytes, value) {
+            self.put_cut_bytes(field, value);
+        }
     }
 }
 
-/// A copy of a mark's spilled arguments: an array, so the record that holds it needs no drop.
-pub(crate) struct Spilled {
-    len: u8,
-    copy: [u8; WIDE_LEN],
-}
-
-impl Spilled {
-    /// The encoded arguments.
-    pub(crate) fn encoded(&self) -> &[u8] {
-        self.copy.get(..usize::from(self.len)).unwrap_or(&self.copy)
+/// `value` as its part that fits in `room` bytes and what ends it: whole with nothing, or cut on a character boundary
+/// with [`CUT`]; `None` when not even [`CUT`] fits.
+fn cut_text(value: &str, room: usize) -> Option<(&str, &'static str)> {
+    if value.len() <= room {
+        return Some((value, ""));
     }
+    let keep = value.floor_char_boundary(room.checked_sub(CUT.len())?);
+    Some((value.get(..keep)?, CUT))
 }
 
 /// The arguments an async span was opened with, as its listing holds them: in place, never spilled.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub(crate) struct Listed {
     len: u8,
     lost: bool,
     encoded: [u8; ARGS_LEN],
+}
+
+/// Shows the length, not the bytes: they may hold a secret value.
+impl std::fmt::Debug for Listed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Listed")
+            .field("len", &self.len)
+            .field("lost", &self.lost)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Listed {
@@ -555,7 +598,16 @@ mod tests {
             "the arguments before the spill are kept"
         );
 
-        buf.str(2, &why);
+        let cause = "\u{e9}".repeat(1000);
+        buf.str(2, &cause);
+        assert!(!buf.lost(), "text past a 1-byte length is kept whole");
+        assert_eq!(
+            values(&bytes(&buf)),
+            [Value::U64(1), Value::Str(&why), Value::Str(&cause)],
+            "and reads back as text"
+        );
+
+        buf.str(3, &"w".repeat(WIDE_LEN));
         assert!(buf.lost(), "past the wider room it is cut");
         let encoded = bytes(&buf);
         assert_eq!(encoded.len(), WIDE_LEN, "to the byte");

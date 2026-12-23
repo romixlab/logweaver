@@ -49,7 +49,7 @@ pub struct Runs<P: PieceSources> {
 pub(crate) struct Run<P: PieceSources> {
     pub(crate) chain: ChainReader<P>,
     /// The keys its process gave span ids with: one, unless pieces of several runs were chained.
-    keys: Vec<SpanIds>,
+    pub(crate) keys: Vec<SpanIds>,
     pub(crate) lanes: Vec<Lane>,
 }
 

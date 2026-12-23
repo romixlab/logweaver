@@ -53,6 +53,29 @@
 //! fit each). A field's index is its place in the call; the message's placeholders the call does not list follow, in
 //! the message's order, each the variable of its name. A call has at most [`FIELDS_MAX`] fields.
 //!
+//! ## Who may see a field
+//!
+//! A word after the kind says who may see the field's values ([`Privacy`]); it needs the kind before it:
+//!
+//! | Field | Who sees its values |
+//! |---|---|
+//! | `state: str plain = s` | every output |
+//! | `label: str private = path` | the run; an echo to a journal writes their shape, `<text, 6 bytes>` |
+//! | `token: str secret = t` | nobody: evaluated, and never copied into the mark |
+//! | no word | numbers and bools as `plain`, text and bytes as `private` |
+//!
+//! A field of a span is marked where the span declares it, not at its end. [`end_span!`] and
+//! [`Marker::field`] leave a secret value out too. One set by its field's index, through a setter such as
+//! [`Marker::str`], is in the thread's buffer until the drain: `logweaver`'s writer leaves it out, a [`Sink`] of your
+//! own must too. Until its buffer is reused, a core dump of the process may hold it.
+//!
+//! ```
+//! # let (path, token) = ("/srv/a", "hunter2");
+//! logweaver_marks::info!("opened {label}", label: str private = path, token: str secret = token);
+//! ```
+//!
+//! ## Fields set at the end
+//!
 //! A span's field may take the value `_`: it is declared at the start and set at the end, by [`end_span!`], or while
 //! the span is open by [`Marker::field`]. A span of a chunk of work ends with the sums of its parts this way:
 //!
@@ -208,7 +231,7 @@ pub use filter::{DIRECTIVES_MAX, FILTER_ENV, FILTER_TEXT_MAX, Filter, FilterChan
 pub use fit::kind;
 pub use gauge::{Gauge, Pulled, pull};
 pub use id::{MARK_ID_SEQ_WIDTH, MARK_ID_THREAD_WIDTH, MarkId, ThreadId};
-pub use logweaver_core::Level;
+pub use logweaver_core::{Level, Privacy};
 pub use mark::{EndSpan, FieldValue, InstantMark, Marker, Span, Suppressed, instant, span, span_with, suppress};
 pub use open::{OPEN_SPANS_MAX, OpenSpan, open_spans};
 pub use record::{Args, AsyncEnd, Mark, Records};
@@ -216,7 +239,7 @@ pub use selection::{
     FILTER_CHANGES_MAX, HOOKS_MAX, boost, boost_from, boosts, end_boost, end_boosts_due, filter, max_level,
     max_level_boosted, on_replace, selects, set_filter, set_filter_from,
 };
-pub use text::{TEXT_MAX, Text};
+pub use text::{Causes, TEXT_MAX, Text};
 pub use thread::{THREAD_BUFFER_DEFAULT, ThreadEnded, ThreadInfo, set_thread_buffer, thread_buffer};
 
 /// The proc macros the logging macros expand through; not an API of its own.

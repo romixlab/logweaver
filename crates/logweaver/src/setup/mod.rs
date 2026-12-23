@@ -15,15 +15,16 @@ use std::path::{Path, PathBuf};
 
 use eventfull_core::{Actor, ActorId, RunRecordOwned};
 use eventfull_store::{ProjectLayout, ProjectOptions, RunFile, RunOptions, StoreError};
-use exact_units::Millis;
+use exact_units::{Bytes, Millis, Secs};
 use logweaver_core::Instance;
 use logweaver_marks::{Draining, Filter};
 use shrink_wrap::prelude::*;
 use ww_tape::CutPolicy;
 
 use crate::files::{Cut, CutRule, Keep, KeepRule, NowSource};
+use crate::places::{Env, PlaceError};
 use crate::sample::Probe;
-use crate::{Cutting, Echo, Settings, Writer};
+use crate::{Cutting, Echo, PrivacyRules, Settings, Writer};
 
 pub use error::{FinishError, StartError};
 pub use instance::{INSTANCE_ID_BYTES_MAX, INSTANCES_MAX_DEFAULT};
@@ -83,6 +84,28 @@ macro_rules! start {
     };
 }
 
+/// A [`Setup`] of a run of the program named `unit`, in its standard place, by the calling crate's [`producer!`]:
+/// [`Setup::unit`].
+///
+/// ```no_run
+/// let _logging = logweaver::unit!("backupd")?.start()?;
+/// logweaver_marks::info!("started");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[macro_export]
+macro_rules! unit {
+    ($unit:expr $(,)?) => {
+        $crate::Setup::unit($unit, $crate::producer!(), &$crate::places::Env::from_process())
+    };
+}
+
+/// What a program in its standard place keeps unless it says otherwise: 30 days, and 512 MiB at most.
+pub const UNIT_KEEP: Keep = Keep {
+    age_max: Some(Secs::new(30 * 86_400)),
+    bytes_max: Some(Bytes::new(512 << 20)),
+    pieces_max: None,
+};
+
 /// Bytes of an [`Instance`]'s fixed fields, past its id.
 const INSTANCE_BYTES_FIXED: usize = 16;
 
@@ -117,12 +140,15 @@ enum FilterFrom {
 /// | writer | [`Settings::default`], no probe sampled |
 /// | cut | [`Cut::default`]: at the machine's midnight and at 64 MiB |
 /// | keep | [`Keep::default`]: every piece |
+/// | privacy | what each callsite marks, no rule by field name: [`Self::privacy`] |
 /// | echo | none: [`Self::echo`] writes records as text lines to stdout |
 /// | instances | none named, [`INSTANCES_MAX_DEFAULT`] projects tried |
 /// | project | piece files, actor 0, the machine's host name, wall times as read |
 /// | run | [`RunOptions::live`] with no cut of its own, and [`crate::run_options`] on top |
 pub struct Setup {
     path: PathBuf,
+    /// Whether the start makes the folder the project lies in: a standard place is made at a program's first start.
+    makes_folder: bool,
     producer: Producer,
     filter: FilterFrom,
     drain_every: Millis<u64>,
@@ -133,6 +159,7 @@ pub struct Setup {
     project: ProjectOptions,
     run: RunOptions,
     probe: Option<Box<dyn Probe>>,
+    privacy: PrivacyRules,
     echo: Option<Echo>,
 }
 
@@ -147,6 +174,7 @@ impl std::fmt::Debug for Setup {
             .field("instance", &self.instance)
             .field("instances_max", &self.instances_max)
             .field("sampled", &self.probe.is_some())
+            .field("privacy", &self.privacy)
             .field("echo", &self.echo)
             .finish_non_exhaustive()
     }
@@ -170,6 +198,7 @@ impl Setup {
         run.cut = CutPolicy::default();
         Self {
             path: path.into(),
+            makes_folder: false,
             producer,
             filter: FilterFrom::Env(Filter::OFF),
             drain_every: DRAIN_EVERY_DEFAULT,
@@ -180,8 +209,25 @@ impl Setup {
             project,
             run,
             probe: None,
+            privacy: PrivacyRules::new(),
             echo: None,
         }
+    }
+
+    /// A setup of a run by `producer` in the standard place of the program named `unit`, as `env` gives it
+    /// ([`Env::project`]), so a reader finds its log by the name alone. It keeps [`UNIT_KEEP`].
+    ///
+    /// The start makes the unit's folder when it is missing, open to its user alone.
+    ///
+    /// [`unit!`](crate::unit) takes the producer from the caller's Cargo package and the process's environment.
+    ///
+    /// # Errors
+    ///
+    /// When `unit` names no folder alone, or the environment gives no place.
+    pub fn unit(unit: &str, producer: Producer, env: &Env) -> Result<Self, PlaceError> {
+        let mut setup = Self::new(env.project(unit)?, producer).keep(UNIT_KEEP);
+        setup.makes_folder = true;
+        Ok(setup)
     }
 
     /// Writes instance `id`'s own project, `path-id`, so a restart of the instance continues it. When another
@@ -276,6 +322,13 @@ impl Setup {
         self
     }
 
+    /// Marks the fields `rules` name, in the callsites that carry no mark of their own, such as those of `tracing` and
+    /// `log`: a secret one is never written, and the echo follows the marks.
+    pub fn privacy(mut self, rules: PrivacyRules) -> Self {
+        self.privacy = rules;
+        self
+    }
+
     /// Echoes the records `echo` selects as text lines into its output, stdout for a journal ([`Echo::stdout`]).
     pub fn echo(mut self, echo: Echo) -> Self {
         self.echo = Some(echo);
@@ -309,6 +362,9 @@ impl Setup {
         if let Some(wall) = self.cutting.wall_clock() {
             project.wall = wall;
         }
+        if self.makes_folder {
+            make_folder(&self.path)?;
+        }
         let mut taken = None;
         for (fallback, path) in instance::candidates(&self.path, id, self.instances_max) {
             record.application = Some(instance_item(Instance { id, fallback })?);
@@ -327,7 +383,9 @@ impl Setup {
             });
         };
         let path = run.path().map(PathBuf::from);
-        let mut writer = Writer::new(run, self.settings)?.cutting(self.cutting)?;
+        let mut writer = Writer::new(run, self.settings)?
+            .privacy(self.privacy)
+            .cutting(self.cutting)?;
         if let Some(probe) = self.probe {
             writer = writer.sample(probe)?;
         }
@@ -335,16 +393,34 @@ impl Setup {
             writer = writer.echo(echo)?;
         }
         let trimmer = writer.trimmer();
+        let unmatched = writer.unmatched();
         let before = logweaver_marks::filter();
         logweaver_marks::set_filter(filter);
         match Draining::start(writer, self.drain_every) {
-            Ok(draining) => Ok(Logging::new(draining, (path, trimmer), claim)),
+            Ok(draining) => Ok(Logging::new(draining, (path, trimmer, unmatched), claim)),
             Err(e) => {
                 logweaver_marks::set_filter(before);
                 Err(StartError::Drain(e))
             }
         }
     }
+}
+
+/// Makes the folder that the project at `path` lies in, and those above it, when missing: open to the user alone, as
+/// the XDG base directory rules ask of a state folder. One there already keeps its mode.
+fn make_folder(path: &Path) -> Result<(), StoreError> {
+    let Some(folder) = path.parent() else {
+        return Ok(());
+    };
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder).map_err(|error| StoreError::Io {
+        what: "make the unit's folder",
+        path: folder.to_owned(),
+        error,
+    })
 }
 
 /// Opens the project at `path`, or creates it, and begins the run of `record` in it.

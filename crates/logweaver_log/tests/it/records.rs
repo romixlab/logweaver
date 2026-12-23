@@ -27,6 +27,37 @@ fn a_static_message_is_the_callsite_and_no_record_carries_it() {
     assert_eq!(mark.start, mark.end, "no duration");
 }
 
+/// Three calls on the line of the macro's own call: two static messages and a formatted one.
+macro_rules! three_on_a_line {
+    ($n:expr) => {{
+        log::info!("opened");
+        log::info!("closed {{early}}");
+        log::info!("read {} bytes", $n);
+    }};
+}
+
+#[test]
+fn messages_of_one_line_are_each_kept() {
+    install();
+    set_filter(Filter::up_to(Level::Trace));
+    for n in 0..2_u64 {
+        three_on_a_line!(n);
+    }
+    let sink = drained();
+    let sites: Vec<_> = sink.marks.iter().map(callsite).collect();
+    let line = sites.first().unwrap().line();
+    assert!(sites.iter().all(|site| site.line() == line), "one line: {sites:?}");
+    let messages: Vec<_> = sites.iter().map(|site| site.message()).collect();
+    let round = ["opened", "closed {{early}}", "{message}"];
+    assert_eq!(messages, [round, round].concat(), "each call its own message");
+    let mut ids: Vec<_> = sink.marks.iter().map(|m| m.callsite.get()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 3, "a callsite per message, found again: {ids:?}");
+    let last = arg(sink.marks.last().unwrap(), "message");
+    assert_eq!(last, Some(&Owned::Str("read 1 bytes".to_owned())), "the formatted text");
+}
+
 #[test]
 fn a_formatted_message_is_the_first_field() {
     install();
@@ -145,6 +176,35 @@ fn a_record_without_a_static_file_finds_its_callsite_by_content() {
 }
 
 #[test]
+fn messages_of_one_line_without_a_static_file_are_each_kept() {
+    install();
+    set_filter(Filter::up_to(Level::Trace));
+    let record = |args: std::fmt::Arguments<'_>| {
+        let file = String::from("gen_0.rs");
+        log::logger().log(
+            &log::Record::builder()
+                .args(args)
+                .level(log::Level::Info)
+                .target("gen")
+                .file(Some(&file))
+                .line(Some(3))
+                .build(),
+        );
+    };
+    for _ in 0..2 {
+        record(format_args!("made"));
+        record(format_args!("sold"));
+    }
+    let sink = drained();
+    for message in ["made", "sold"] {
+        let marks = with_message(&sink, message);
+        assert_eq!(marks.len(), 2, "{message}: {:?}", sink.marks);
+        let ids: Vec<_> = marks.iter().map(|m| m.callsite).collect();
+        assert_eq!(ids.first(), ids.last(), "{message}: one callsite");
+    }
+}
+
+#[test]
 fn a_long_message_is_cut_and_counted() {
     install();
     set_filter(Filter::up_to(Level::Trace));
@@ -164,6 +224,18 @@ fn a_long_message_is_cut_and_counted() {
     );
     assert!(long.starts_with(text), "on a character boundary");
     assert_eq!(logweaver_log::counts().text_cut.get(), 1, "counted");
+}
+
+#[test]
+fn a_long_error_message_is_whole() {
+    install();
+    set_filter(Filter::up_to(Level::Trace));
+    let long = "é".repeat(2000);
+    log::error!("{long}");
+    let sink = drained();
+    let mark = sink.marks.first().unwrap();
+    assert_eq!(arg(mark, "message"), Some(&Owned::Str(long)), "4000 bytes, none cut");
+    assert_eq!(logweaver_log::counts().text_cut.get(), 0, "no cut counted");
 }
 
 #[test]

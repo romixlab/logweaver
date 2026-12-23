@@ -22,7 +22,7 @@
 //! - A message without arguments (`log::info!("connected")`) is static: it is the callsite's message and name, and
 //!   no record carries it.
 //! - A message with arguments is formatted into the record's first field, `message`, at most
-//!   [`logweaver_marks::TEXT_MAX`] bytes; a longer one is cut and counted ([`Counts::text_cut`]). The callsite is
+//!   [`logweaver_marks::TEXT_MAX`] bytes, a warn or error record's [`logweaver_marks::ARGS_WIDE_MAX`]; a longer one is cut and counted ([`Counts::text_cut`]). The callsite is
 //!   named `log`, its message `{message}`.
 //! - Key-values (`log::info!(bytes = 4096; "...")`) are fields of the callsite, named by their keys at its first
 //!   record. Numbers, booleans and text are recorded as they are; other values are formatted as the message is. A
@@ -30,6 +30,15 @@
 //!
 //! A record made inside a span of the same thread, the application's own or a `tracing` span recorded by
 //! `logweaver_tracing`, shows in its depth.
+//!
+//! # Who may see a value
+//!
+//! `log` has no word for it, so every field is unmarked: its numbers and bools show in every output, its text only in
+//! the run. A formatted message is such text, so an echo to a journal writes its shape, `<text, 40 bytes>`, unless
+//! `logweaver::Echo::show_unmarked` is set. `logweaver::PrivacyRules` marks fields by name: a rule `password` = secret
+//! keeps that key out of every output. A secret formatted into a message is part of the message: only a rule on
+//! `message` hides it. That rule leaves a static message as it is, in the definition, the echo and its count lines: it
+//! is text of the source and holds no value.
 //!
 //! # Filter and cost
 //!
@@ -66,7 +75,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use exact_units::{Count, units};
 use log::{LevelFilter, Log, Metadata, Record, SetLoggerError};
-use logweaver_marks::{Level, Text};
+use logweaver_marks::Level;
 
 static TEXT_CUT: AtomicU64 = AtomicU64::new(0);
 static RECORDS_LOST: AtomicU64 = AtomicU64::new(0);
@@ -90,7 +99,7 @@ pub(crate) fn count_field_lost() {
 /// What the logger lost since the process started, beside what [`logweaver_marks::counts`] counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Counts {
-    /// Messages and values cut at [`logweaver_marks::TEXT_MAX`] bytes.
+    /// Messages and values cut at the most bytes [`logweaver_marks::Marker::text`] keeps.
     pub text_cut: Count<units::Item, u64>,
     /// Records not recorded, as their site came past [`logweaver_marks::CALLSITES_MAX`] callsites.
     pub records_lost: Count<units::Record, u64>,
@@ -172,12 +181,8 @@ impl Log for MarksLogger {
         if !mark.is_on() {
             return;
         }
-        if !made.template {
-            let text = Text::format(*record.args());
-            if text.is_cut() {
-                count_text_cut();
-            }
-            mark.str(0, text.as_str());
+        if !made.template && mark.text(0, *record.args()) {
+            count_text_cut();
         }
         values::put(&mut mark, made, record.key_values());
     }

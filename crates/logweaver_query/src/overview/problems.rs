@@ -6,6 +6,7 @@ use eventfull_store::PieceSources;
 use eventfull_time::{At, ClockKey, Mapped};
 use exact_units::{Count, units};
 use logweaver_core::Level;
+use logweaver_redact::Policy;
 
 use super::OverviewError;
 use crate::align::Clocks;
@@ -26,7 +27,7 @@ pub struct Problem {
     pub first: Mapped,
     /// The start of the last, on the clock asked for.
     pub last: Mapped,
-    /// The message of the first, put together with its arguments.
+    /// The message of the first, put together with its arguments as the policy asked for lets them through.
     pub message: String,
 }
 
@@ -36,11 +37,17 @@ impl Problem {
     /// Times are put on clock `to`: `logweaver::clock::UTC_CLOCK` dates them, a host's clock places them among
     /// that host's marks. A mark whose callsite has no definition has no level and is left out.
     ///
+    /// `policy` replaces the private values in the messages; a secret one is hidden under every policy.
+    ///
     /// # Errors
     ///
     /// When a lane, a mark or a map track could not be read, or the start of an error or a warning could not be put
     /// on `to`.
-    pub fn read<P: PieceSources + Sync>(runs: &Runs<P>, to: ClockKey) -> Result<Vec<Self>, OverviewError> {
+    pub fn read<P: PieceSources + Sync>(
+        runs: &Runs<P>,
+        to: ClockKey,
+        policy: &Policy,
+    ) -> Result<Vec<Self>, OverviewError> {
         let sites = runs
             .runs
             .iter()
@@ -64,12 +71,12 @@ impl Problem {
                 count: Count::new(0),
                 first: at,
                 last: at,
-                message: sites::message(def, &seen.item.args),
+                message: sites::redact(def, &seen.item.args, policy).message,
             });
             problem.count = Count::new(problem.count.get().saturating_add(1));
             if at.at.tick < problem.first.at.tick {
                 problem.first = at;
-                problem.message = sites::message(def, &seen.item.args);
+                problem.message = sites::redact(def, &seen.item.args, policy).message;
             }
             if at.at.tick > problem.last.at.tick {
                 problem.last = at;

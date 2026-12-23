@@ -4,10 +4,11 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
 use eventfull_core::TrackId;
-use eventfull_store::{PieceSources, Placed, Relations, StoreError};
-use eventfull_time::Tick;
+use eventfull_store::{EventReads, PieceSources, Placed, Relations, StoreError};
+use eventfull_time::{Tick, TickSpan};
+use exact_units::{Seq, units};
 use logweaver::tracks;
-use logweaver_core::{AsyncMarkItem, MarkItem};
+use logweaver_core::{AsyncMarkItem, MarkItem, SpanId, SpanTrace, ThreadId};
 use shrink_wrap::prelude::*;
 
 use crate::join::{JoinError, Lane, Mark, Run, Runs};
@@ -70,10 +71,19 @@ where
 
 /// The mark an item of `lane` holds in `payload`.
 pub(crate) fn decode<'a>(lane: &Lane, payload: &'a [u8]) -> Result<MarkItem<'a>, shrink_wrap::Error> {
+    Ok(opened(lane, payload)?.1)
+}
+
+/// The mark an item of `lane` holds in `payload`, after the thread that opened it when it is an async span.
+pub(crate) fn opened<'a>(
+    lane: &Lane,
+    payload: &'a [u8],
+) -> Result<(Option<ThreadId>, MarkItem<'a>), shrink_wrap::Error> {
     if lane.asynchronous {
-        Ok(AsyncMarkItem::from_ww_bytes(payload)?.mark)
+        let item = AsyncMarkItem::from_ww_bytes(payload)?;
+        Ok((Some(item.thread), item.mark))
     } else {
-        MarkItem::from_ww_bytes(payload)
+        Ok((None, MarkItem::from_ww_bytes(payload)?))
     }
 }
 
@@ -88,11 +98,17 @@ pub(crate) fn thread_name<P: PieceSources>(run: &Run<P>, lane: &Lane) -> String 
 /// The name of `mark`'s thread, which `lane` of `run` holds: the lane's, or `thread N` where the lane's is shared by
 /// threads without one ([`tracks::SHARED`]) or gone.
 pub(crate) fn thread_of<P: PieceSources>(run: &Run<P>, lane: &Lane, mark: &Mark) -> String {
-    let name = thread_name(run, lane);
-    if name.is_empty() || tracks::is_shared(&name) {
-        format!("thread {}", mark.id.thread.get())
-    } else {
-        name
+    thread_label(&thread_name(run, lane), Some(mark.id.thread))
+}
+
+/// The name of thread `thread` on a lane whose thread is named `lane`: `thread N` where that name is shared or gone.
+/// Empty when neither says which thread it is.
+pub(crate) fn thread_label(lane: &str, thread: Option<ThreadId>) -> String {
+    let own = !lane.is_empty() && !tracks::is_shared(lane);
+    match thread {
+        _ if own => lane.to_owned(),
+        Some(thread) => format!("thread {}", thread.get()),
+        None => String::new(),
     }
 }
 
@@ -125,4 +141,168 @@ impl<'a, P: PieceSources + Sync> Reader<'a, P> {
         };
         run.read((index, &lane), relations, Placed::Run(ordinal))
     }
+}
+
+/// The place of a lane among those of its run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct LaneNo(pub(crate) usize);
+
+/// A mark of one run, as much as finding the spans around it takes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Nested {
+    /// Its lane.
+    pub(crate) lane: LaneNo,
+    /// Its number in its lane.
+    pub(crate) ordinal: u64,
+    /// Its start and end on its lane's clock.
+    pub(crate) times: (i64, i64),
+    /// Its number on its thread.
+    pub(crate) seq: Seq<units::Event, u64>,
+    /// The thread that opened it, when its item says so.
+    pub(crate) opener: Option<ThreadId>,
+}
+
+/// The ids of a mark; `None` in a run written before span ids were.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Ids {
+    pub(crate) span: Option<SpanId>,
+    pub(crate) thread: Option<ThreadId>,
+}
+
+/// A span that lies around marks.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Around {
+    /// Its start and end on its lane's clock.
+    times: (i64, i64),
+    pub(crate) ids: Ids,
+    /// The trace it names itself.
+    pub(crate) trace: Option<SpanTrace>,
+}
+
+/// Finds the spans around the marks of one run, each lane opened once.
+pub(crate) struct Nest<'r, P: PieceSources> {
+    run: &'r Run<P>,
+    /// The name of each lane's thread.
+    names: &'r [String],
+    opened: BTreeMap<LaneNo, (EventReads<'r>, Relations<'r>)>,
+    /// The span found last in each lane: marks that follow each other are mostly in one.
+    latest: BTreeMap<LaneNo, Around>,
+}
+
+impl<'r, P: PieceSources + Sync> Nest<'r, P> {
+    /// Over the lanes of `run`, whose threads are named `names`.
+    pub(crate) fn new(run: &'r Run<P>, names: &'r [String]) -> Self {
+        Self {
+            run,
+            names,
+            opened: BTreeMap::new(),
+            latest: BTreeMap::new(),
+        }
+    }
+
+    /// The ids of `mark`.
+    pub(crate) fn ids(&mut self, mark: &Nested) -> Result<Ids, StoreError> {
+        let run = self.run;
+        let Some((_, relations)) = self.lane(mark.lane)? else {
+            return Ok(Ids::default());
+        };
+        ids_of(run, relations, mark)
+    }
+
+    /// The span at `depth` of `thread` around `mark`; `None` when none is recorded there.
+    pub(crate) fn around(
+        &mut self,
+        mark: &Nested,
+        thread: Option<ThreadId>,
+        depth: u16,
+    ) -> Result<Option<Around>, StoreError> {
+        let run = self.run;
+        let name = self.names.get(mark.lane.0);
+        let mut lanes = run.lanes.iter().zip(self.names).enumerate();
+        let outer = lanes.find(|(_, (lane, of))| !lane.asynchronous && lane.depth == depth && Some(*of) == name);
+        let Some((index, (lane, _))) = outer else {
+            return Ok(None);
+        };
+        let no = LaneNo(index);
+        let (start, end) = mark.times;
+        if let Some(latest) = self.latest.get(&no)
+            && latest.ids.thread == thread
+            && latest.times.0 <= start
+            && end <= latest.times.1
+            && start < latest.times.1
+        {
+            return Ok(Some(*latest));
+        }
+        let (Some(span), Some((reads, relations))) = (TickSpan::new(Tick(start), Tick(end)), self.lane(no)?) else {
+            return Ok(None);
+        };
+        let Some(ordinal) = reads.enclosing(span)? else {
+            return Ok(None);
+        };
+        let Some(item) = reads.get(ordinal)? else {
+            return Ok(None);
+        };
+        // A mark that does not decode is named by the scan of its own lane
+        let Ok((opener, found)) = opened(lane, &item.payload) else {
+            return Ok(None);
+        };
+        let outer = Nested {
+            lane: no,
+            ordinal,
+            times: (item.start, item.end),
+            seq: found.seq,
+            opener,
+        };
+        let around = Around {
+            times: outer.times,
+            ids: ids_of(run, relations, &outer)?,
+            trace: found.trace,
+        };
+        // The lane holds the marks of earlier and later threads too
+        if around.ids.thread != thread {
+            return Ok(None);
+        }
+        self.latest.insert(no, around);
+        Ok(Some(around))
+    }
+
+    /// Lane `no`, opened.
+    fn lane(&mut self, no: LaneNo) -> Result<Option<&(EventReads<'r>, Relations<'r>)>, StoreError> {
+        let run = self.run;
+        let Some(lane) = run.lanes.get(no.0) else {
+            return Ok(None);
+        };
+        Ok(Some(match self.opened.entry(no) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                let relations = Relations::of_chain(&run.chain, None, lane.track)?;
+                e.insert((run.chain.event_reads(lane.track)?, relations))
+            }
+        }))
+    }
+}
+
+/// The ids of `mark`, whose lane has `relations`: its span id as saved, and the thread the run's key reads from it.
+fn ids_of<P: PieceSources>(run: &Run<P>, relations: &Relations<'_>, mark: &Nested) -> Result<Ids, StoreError> {
+    let at = Placed::Run(mark.ordinal);
+    let value = match (relations.relation(tracks::TRACE_SPAN), relations.name(at)) {
+        (Some(relation), Some(name)) => relations.value(&name, relation)?,
+        _ => None,
+    };
+    let unnamed = Ids {
+        span: None,
+        thread: mark.opener,
+    };
+    let Some(span) = value.map(|value| SpanId(value.to_be_bytes())) else {
+        return Ok(unnamed);
+    };
+    let id = run
+        .keys
+        .iter()
+        .filter_map(|key| key.mark_id(span))
+        .find(|id| id.seq == mark.seq && mark.opener.is_none_or(|opener| opener == id.thread));
+    Ok(id.map_or(unnamed, |id| Ids {
+        span: Some(span),
+        thread: Some(id.thread),
+    }))
 }

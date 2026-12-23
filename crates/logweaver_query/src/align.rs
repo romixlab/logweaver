@@ -14,7 +14,7 @@ use std::fmt;
 
 use eventfull_core::{MapItem, ProjectState, map_of_items};
 use eventfull_store::{ChainReader, ClockGraph, Estimate, MapFault, MapSource, PieceSources, Route, StoreError};
-use eventfull_time::{At, ClockKey, Mapped, Rounding, Tick};
+use eventfull_time::{At, ClockKey, Mapped, Rounding, Tick, TickSpan};
 use logweaver::UTC_CLOCK;
 use shrink_wrap::prelude::*;
 
@@ -147,6 +147,40 @@ impl Clocks {
             .find_map(|r| r.map.convert(at, Rounding::NearestEven).ok())
             .ok_or(AlignError::Unmapped { at, to: self.to })
     }
+
+    /// The stretches of `clock` that may land in `target`, a span of the target clock: by start, without overlap.
+    ///
+    /// They are rounded outward and taken over every route, so a read of them misses no point, and [`Clocks::align`]
+    /// decides on each point read. A wall clock that was set back lands two stretches on the same ticks. `None`
+    /// without a route.
+    #[must_use]
+    pub fn sources(&self, clock: ClockKey, target: TickSpan) -> Option<Vec<TickSpan>> {
+        if clock == self.to {
+            return Some(vec![target]);
+        }
+        let routes = self.routes.get(&clock)?;
+        if routes.hosts.is_none() && routes.wall.is_none() {
+            return None;
+        }
+        let mut found: Vec<TickSpan> = [&routes.hosts, &routes.wall]
+            .into_iter()
+            .flatten()
+            .flat_map(|route| route.map.pieces(target))
+            .map(|piece| piece.source)
+            .collect();
+        found.sort_by_key(|span| (span.start(), span.end()));
+        let mut apart: Vec<TickSpan> = Vec::with_capacity(found.len());
+        for span in found {
+            match apart.last_mut() {
+                Some(last) if span.start() <= last.end() => {
+                    let end = last.end().max(span.end());
+                    *last = TickSpan::new(last.start(), end).unwrap_or(*last);
+                }
+                _ => apart.push(span),
+            }
+        }
+        Some(apart)
+    }
 }
 
 /// The maps of `chain`: those of its definitions and those of its map tracks.
@@ -256,6 +290,34 @@ mod tests {
         let mapped = clocks().align(At::new(NODE, Tick(10))).unwrap();
         assert_eq!(mapped.at, At::new(HOME, Tick(2010)), "UTC 3010 is the home's 2010");
         assert_eq!(mapped.error, 100, "the two wall clocks' errors add up");
+    }
+
+    fn span(start: i64, end: i64) -> TickSpan {
+        TickSpan::new(Tick(start), Tick(end)).unwrap()
+    }
+
+    #[test]
+    fn the_way_back_covers_every_route_without_overlap() {
+        // The peer map lands node ticks 2140 to 2160 in the span, the wall clocks 0 to 0: before the node's map
+        assert_eq!(clocks().sources(NODE, span(140, 160)), Some(vec![span(2140, 2160)]));
+        // Past the peer map the wall clocks alone answer: home 2010 is node 10
+        assert_eq!(clocks().sources(NODE, span(2010, 2020)), Some(vec![span(10, 20)]));
+        assert_eq!(clocks().sources(HOME, span(1, 2)), Some(vec![span(1, 2)]));
+        assert_eq!(clocks().sources(LOST, span(1, 2)), None, "no map leads there");
+    }
+
+    #[test]
+    fn a_wall_clock_set_back_gives_both_stretches() {
+        let on = |a0, a1, b0| MapSegment::new(Tick(a0), a1, Tick(b0), Ratio64::ONE, 50).unwrap();
+        // At home tick 100 the wall clock went back by 60
+        let map = ClockMap::one_way(HOME, UTC_CLOCK, vec![on(0, Some(Tick(100)), 1000), on(100, None, 1040)]);
+        let estimate = Estimate {
+            map: Ok(map.unwrap()),
+            ..track(HOME, UTC_CLOCK, vec![on(0, None, 0)])
+        };
+        let clocks = Clocks::new(vec![estimate], [HOME], UTC_CLOCK);
+        let stretches = clocks.sources(HOME, span(1050, 1060)).unwrap();
+        assert_eq!(stretches, [span(50, 60), span(110, 120)]);
     }
 
     #[test]

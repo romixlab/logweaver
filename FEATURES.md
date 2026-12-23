@@ -39,7 +39,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 | `logweaver_remote_api` | The remote filter's WireWeaver API, which tools and agents link. |
 | `logweaver_remote` | The marks' filter served over WireWeaver: read and replaced from outside the process. |
 | `logweaver_collector` | The collector: rings read, runs sealed, the end of a process recorded, metrics sampled from outside. |
+| `logweaver_answer` | Questions about logs and their answers, as types that travel between PCs. |
+| `logweaver_redact` | Private values replaced for a reader or an export: dropped, hashed or shown as a shape. |
 | `logweaver_query` | Queries over runs for people and agents. |
+| `logweaver_cli_args`, `logweaver_cli` | The `logweaver` command and its arguments. |
 | `logweaver_compile_fail` | Tests only: the calls the logging macros refuse, with their errors. |
 | `logweaver_testkit` | Tests only: an allocator that counts each thread's allocations; later a fixed clock and run builders. |
 | `logweaver_benchmarks` | Per-call latency, measured as Quill's logger benchmarks do. |
@@ -114,13 +117,23 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 ### 📋 CAP-6 metrics-tracks
 - Series tracks of the process's own metrics: CPU time, resident memory, allocator counters, queue depths, frame times.
 
-### 📋 CAP-7 redaction
-- Fields marked secret or private are dropped or hashed before a record leaves the process, per field and per call site.
+### ✅ CAP-7 redaction
+- A field declares who may see its values, `Privacy`: plain, private or secret. Its callsite's definition in the run carries the mark (wire w1.6). Without a mark a number or bool is plain, text and bytes are private.
+- The macros take the mark after the kind: `label: str private = path`. A secret value is evaluated and never copied into the mark, by `end_span!` and `Marker::field` too. A raw identifier declares its name without `r#`.
+- The writer leaves the argument of a secret field out of every record and of the listed open spans, whoever set it. A callsite without a secret field costs its writer one check a record, the thread that logs nothing.
+- `PrivacyRules` (`Setup::privacy`, `Writer::privacy`) marks unmarked fields by exact name, for `tracing` and `log`. A callsite's mark wins, except over a rule `secret`, which no later rule replaces either. The definitions carry the outcome. `Logging::unmatched_rules` and `Writer::unmatched_rules` name the rules that found no field.
+- The echo writes a private value, and unmarked text or bytes, as its `Shape`: `<text, 48 bytes>`; a secret as `<secret>`. The formatted messages of `tracing` and `log` are unmarked text. `Echo::show_unmarked` shows unmarked values.
+- `logweaver_redact` holds the policies of a reader or an export: keep, shape, hash under a key made per export, drop. The timeline shows a secret field as `<secret>`.
+- Not covered: a secret formatted into a message, unless a rule hides `message`.
+- A secret set by a field's index stays in the process's memory, and so in a core dump, until the buffer is reused. `Debug` of marks and buffers prints lengths, no values.
+- Where: `crates/logweaver_core/src/privacy.rs`; `crates/logweaver_redact`; `crates/logweaver/src/privacy.rs`; `crates/logweaver_macros/src/input.rs`; `crates/logweaver_decoder/src/decoder.rs`.
+- Tested by searching the files and the echo for the secret: `crates/logweaver/tests/it/privacy.rs`, `crash.rs` (after SIGKILL), `tests/it/privacy.rs` of both bridges.
+- Tested: `crates/logweaver_marks/tests/it/privacy.rs` (the marks and their `Debug`), `crates/logweaver_redact/tests/it/policies.rs`.
 
 ### ✅ CAP-8 tracing-subscriber
 - `logweaver_tracing`: a `tracing` subscriber on the marks crate. Each callsite becomes one marks callsite, its fields arguments of any kind. Each enter to exit of a span is a span mark, each event an instant.
 - Off, it answers `Interest::never`, and a level hint of off while the filter selects nothing (CORE-4). Each `set_filter` rebuilds the interest cache. On, a span's state sits in atomics in its thread's slab. Making, entering, leaving, cloning and closing it take no lock, on any thread. A span past its thread's slab is kept under a lock instead.
-- A parent that encloses a span on its thread shows in its depth; any other parent is its cause. Long text is cut at `TEXT_MAX` and counted.
+- A parent that encloses a span on its thread shows in its depth; any other parent is its cause. Long text is cut at `TEXT_MAX`, a warn or error event's at `ARGS_WIDE_MAX`, and counted.
 - Where: `crates/logweaver_tracing` (`subscriber.rs` over `recorder.rs`, `values.rs` for the fields, `slots.rs` for span state, `ids.rs` and `spans.rs` for spans past a slab).
 - Tested: `crates/logweaver_tracing/tests/it/spans.rs`, `tests/it/events.rs`, `tests/it/threads.rs`, `tests/it/warm.rs`; its cost limits in BENCH-1.
 
@@ -222,10 +235,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ CAP-20 log-facade
 - `logweaver_log`: a `log::Log` that records the `log` calls of libraries as marks; `init()` installs it. The marks macros stay the fast path for the application's own code.
-- Each `log` site (target, file, line, level) becomes a marks callsite at its first record. A static message is the callsite's message and name; a formatted one goes into a `message` field, cut at `TEXT_MAX` and counted.
+- Each `log` site (target, file, line, level, and the message when static) becomes a marks callsite at its first record. A static message is the callsite's message and name; a formatted one goes into a `message` field, cut as `Marker::text` says and counted.
 - Key-values (log's `kv`) are the callsite's fields, named by their keys: numbers, booleans and text as they are, other values formatted. A key the callsite lacks is counted lost.
 - The filter, the budgets and the boosts apply as to the marks. `log`'s maximum level follows `max_level_boosted` through a replace hook, so a call finer than every selected level is `log`'s own check.
-- A warm call finds its callsite in a cache of its thread by the addresses of its file and target, and allocates nothing. A record made by hand, its file not static, looks in a shared table under a lock.
+- A warm call finds its callsite in a cache of its thread by the addresses of its file, target and static message, and allocates nothing. A record made by hand, its file not static, looks in a shared table under a lock.
 - Beside `tracing`: one `log` logger per process, so `log` records go through `logweaver_log` or through `tracing_log::LogTracer` into `logweaver_tracing`, never both. `tracing`'s `log-always` would record each event twice; the crate docs and README say so.
 - Where: `crates/logweaver_log` (`lib.rs` the logger, `callsites.rs`, `values.rs`); `max_level_boosted` in `crates/logweaver_marks/src/selection.rs`; `Text` in `crates/logweaver_marks/src/text.rs`, shared with `logweaver_tracing`.
 - Tested: `crates/logweaver_log/tests/it/run.rs` (a dependency's `log::info!` in a run read back), `records.rs`, `filter.rs` (filter, boost, budget, maximum level), `tracing_route.rs`, `warm.rs`; `--bench log` (BENCH-1).
@@ -273,10 +286,30 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested: `crates/logweaver/tests/it/echo.rs` with the held, refusing and open outputs of `logweaver_testkit::out`.
 
 ### ✅ CAP-29 long-arguments
-- A warn or error mark, other than an async span, holds up to `ARGS_WIDE_MAX` (255) bytes of arguments, the most a record's length holds. Past `ARGS_MAX` (128) they move to a heap buffer of a table of 256, under a lock, on that cold path only. The guard keeps the buffer's slot in place of the arguments, so it does not grow, and gives the slot back as the mark ends. With every buffer taken, a mark keeps 128 bytes. Info and below keep their 128 bytes in place.
+- A warn or error mark, other than an async span, holds up to `ARGS_WIDE_MAX` bytes of arguments (CAP-30). Past `ARGS_MAX` (128) they move to a heap buffer of a table of 256, under a lock, on that cold path only. The guard keeps the buffer's slot in place of the arguments, so it does not grow, and gives the slot back as the mark ends. With every buffer taken, a mark keeps 128 bytes. Info and below keep their 128 bytes in place.
 - At every level, text or bytes past the room left are cut to fit, never dropped whole. Cut text ends with an ellipsis. The mark's `args_lost` flag is set and `Counts::args_lost` counts it. Another argument past the room is still left out.
 - Where: `ArgBuf` in `crates/logweaver_marks/src/args.rs`; `Open::new` in `mark.rs` picks the room by level; the crate's README.
 - Tested: `args::tests` of `logweaver_marks`; `tests/it/marks.rs` (`text_that_does_not_fit_is_cut_and_counted`, `a_warning_keeps_text_past_the_room_of_other_marks`, `warnings_one_after_another_each_keep_their_long_text`). The marks bench: `info!` and `span!` on no slower than before.
+
+### ✅ CAP-30 whole-error-causes
+- A warn or error mark, other than an async span, holds up to `ARGS_WIDE_MAX` (8 KiB) of arguments; CAP-29 had 255 bytes. Text past 255 bytes is saved as the value kind `LongStr`, with a 2-byte length, and reads back as text. A record of long arguments has one more length byte, flagged in its header.
+- `Marker::text` formats a value: on the stack up to `TEXT_MAX`, on the heap past it for those marks. The `tracing` and `log` bridges use it for messages, `Debug` and `Display` values.
+- `Causes` writes an error with every `source()` behind it. The `tracing` bridge records `&dyn Error` values that way.
+- Info and below are as they were: 128 bytes in place, text cut at `TEXT_MAX`.
+- Where: `crates/logweaver_core/src/args.rs`; `args.rs`, `record.rs`, `text.rs` and `mark.rs` of `logweaver_marks`; `values.rs` of `logweaver_tracing` and `logweaver_log`.
+- Tested: `long_text_reads_back_as_text` (core), `text::tests`, `an_error_is_kept_with_its_causes` (tracing), `a_long_error_message_is_whole` (log), `a_long_cause_is_whole_in_the_run_and_the_echo` (writer).
+
+### ✅ CAP-31 standard-places
+- `Setup::unit("backupd")` writes the program's log into its standard folder, so a reader finds it by the unit's name. A system unit has `/var/log/logweaver/UNIT` from `LOGS_DIRECTORY`. Another program has `logweaver/UNIT` in the user's state folder.
+- It keeps 30 days and at most 512 MiB unless told otherwise.
+- A user unit with `LogsDirectory=` has `log/logweaver/UNIT` in the state folder; readers look there too.
+- Where: `crates/logweaver/src/places.rs`; `Setup::unit` and `make_folder` in `setup/mod.rs`.
+- Tested: `places::tests`, `crates/logweaver/tests/it/places.rs`.
+
+### ✅ CAP-32 echo-repeats
+- `Echo::repeats` writes the first lines of a callsite in each period, then one line with the count of the rest. The run keeps every record.
+- Where: `crates/logweaver/src/repeats.rs`; `count_line` in `echo.rs`.
+- Tested: `repeats::tests`, `echo::tests`, `crates/logweaver/tests/it/repeats.rs`.
 
 ## RING: application to collector
 
@@ -316,7 +349,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ QRY-2 error-overview
 - Errors and warnings grouped by call site and by kind, with counts and first and last times.
-- `overview::Problem::read` groups `Level::Error` and `Level::Warn` marks by level and callsite name. Each group has its count and the first's message with its arguments. First and last starts are on the clock the caller names (`UTC_CLOCK` dates them), with error bounds. Errors come first, then the most frequent.
+- `overview::Problem::read` groups `Level::Error` and `Level::Warn` marks by level and callsite name. Each group has its count and the first's message with its arguments, as the caller's `Policy` shows them. First and last starts are on the clock the caller names (`UTC_CLOCK` dates them), with error bounds. Errors come first, then the most frequent.
 - Where: `crates/logweaver_query/src/overview/problems.rs`; docs in `docs/queries.md`.
 - Tested: `crates/logweaver_query/tests/it/overview.rs` (two errors of one callsite and a warning, dated in UTC).
 
@@ -326,17 +359,70 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_query/src/overview/diff.rs`; docs in `docs/queries.md`.
 - Tested: `crates/logweaver_query/tests/it/overview.rs` (a run before and after: an instant renamed, one step more; both runs read together add up).
 
-### 📋 QRY-4 agent-tools
-- The queries as a command-line tool with text and JSON output, and as an MCP server.
+### ✅ QRY-4 agent-tools
+- The `logweaver` command: `why`, `lines`, `errors`, `trace`, `runs`, `changes`, `history`, `quiet` and `slow`, as text or JSON lines. It reads this PC's logs. Private values show as their shape without `--private`.
+- On a terminal a slow question counts its seconds; an answer with a hidden cause says that `--private` shows it.
+- Not planned now: an MCP server. Agents use the command.
+- Where: `crates/logweaver_cli` (`waiting.rs` counts the seconds), `crates/logweaver_cli_args`.
+- Tested: `crates/logweaver_cli/tests/it/start.rs`, `ask.rs`, `crates/logweaver_query/tests/it/slow.rs`, unit tests.
 
 ### 💡 QRY-5 text-search
 - Search over dynamic strings (error messages, paths): an index or a summary per chunk.
 
 ### ✅ QRY-6 chrome-trace-export
 - A trace's spans, instants and cause links as Chrome trace event JSON, which Perfetto and `chrome://tracing` open.
-- `chrome::write` writes one process per run, one thread per lane (a pseudo-thread per async span lane, past `ASYNC_TID_BASE`). A span is a complete event, an instant a point event; a node continued or caused from elsewhere gets a flow event pair. The pair links it to its parent. Bounded by `cap`, a `Count<Item, u32>` argument (`EVENTS_MAX` the suggested default).
+- `chrome::write` writes one process per run, one thread per lane (a pseudo-thread per async span lane, past `ASYNC_TID_BASE`). A span is a complete event, an instant a point event; a node continued or caused from elsewhere gets a flow event pair. The pair links it to its parent. A `Policy` decides which values it shows. Bounded by `cap`, a `Count<Item, u32>` argument (`EVENTS_MAX` the suggested default).
 - Where: `crates/logweaver_query/src/chrome.rs`.
 - Tested: `chrome::tests` (escaping, microsecond formatting, pseudo-thread ids), `crates/logweaver_query/tests/it/chrome.rs` (the trace of QRY-1's fixture, parsed back: nesting, flow pairs, the cap, a root's remote parent).
+
+### ✅ QRY-7 find-runs
+- The logs under the standard places with a run that touches a window, those being written included. Only the pieces the window touches open. A folder that cannot be read is part of the answer.
+- A source opens each run and piece once and keeps it for its next question; files are read side by side. A question about a month of ten programs takes about 2 s.
+- Where: `crates/logweaver_query/src/find.rs`, `opens.rs`.
+- Tested: `crates/logweaver_query/tests/it/find.rs`, `opens::tests`.
+
+### ✅ QRY-8 lines
+- The records of a window as lines in time order over many programs. They filter by unit, level, target, field, text and trace. Repeats fold into one line with a count.
+- Limits: items given, records read, bytes of a text. What a limit cuts, the answer names.
+- Where: `crates/logweaver_query/src/runs.rs`, `filter.rs`, `fold.rs`.
+- Tested: `crates/logweaver_query/tests/it/lines.rs`, unit tests of `filter.rs`, `fold.rs` and `sites.rs`.
+
+### ✅ QRY-9 why
+- The failures of a window by kind. Each has its cause as the logs name it, and the lines of its trace in every program. Shared field values such as a request id join lines too.
+- A cause that no line names reads "not logged". A link by time alone is never a cause.
+- Where: `crates/logweaver_query/src/why.rs`.
+- Tested: `crates/logweaver_query/tests/it/why.rs`, `faults.rs` (whole faults over several programs), `why::tests`.
+
+### ✅ QRY-10 run-ends
+- How each run ended: finished, killed or still running. Its last lines, what its threads logged and what was lost.
+- Where: `crates/logweaver_query/src/ends.rs`.
+- Tested: `crates/logweaver_query/tests/it/ends.rs`.
+
+### ✅ QRY-11 travelling-answers
+- A question and its answer are saved types of wire line w1, so a relay carries them between PCs. The side that answers decides what the asker may see.
+- `merge` puts the answers of several PCs together and names those that were silent.
+- Where: `crates/logweaver_answer`; `crates/logweaver_query/src/merge.rs`.
+- Tested: `crates/logweaver_answer/tests/it` (round trips, evolution), `crates/logweaver_query/tests/it/merge.rs`.
+
+### ✅ QRY-12 journal-source
+- The systemd journal as a second source of lines, read in place through `journalctl`. Its texts carry no marks, so they count as private; so do unit descriptions and the command name a process gives itself.
+- Where: `crates/logweaver_query/src/journal.rs`.
+- Tested: `crates/logweaver_query/tests/it/journal.rs`, unit tests.
+
+### ✅ QRY-13 changes-and-spread
+- What changed before a failure, from records of target `changed` and unit starts and stops. What else failed near its time in other programs.
+- Where: `crates/logweaver_query/src/changes.rs`, `beside.rs`.
+- Tested: `crates/logweaver_query/tests/it/why.rs`, `changes::tests`.
+
+### ✅ QRY-14 history-and-silence
+- Since when a kind of failure occurs and how often, steadily or in bursts; "at least since" where the files begin. What logged regularly and stopped.
+- Where: `crates/logweaver_query/src/history.rs`, `quiet.rs`.
+- Tested: `crates/logweaver_query/tests/it/history.rs`, unit tests.
+
+### ✅ QRY-15 slow-requests
+- The slowest requests of a window and where their time went, the way between processes apart. A source without spans is not read.
+- Where: `crates/logweaver_query/src/slow.rs`.
+- Tested: `crates/logweaver_query/tests/it/slow.rs`.
 
 ## PROP: across processes and hosts
 

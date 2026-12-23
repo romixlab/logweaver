@@ -4,8 +4,8 @@ use exact_units::{Bytes, Count, Nanos, Seq};
 use logweaver_core::{
     ArgKind, AsyncEnd, AsyncMarkItem, AsyncMarkItemOwned, BoostChange, BoostChangeOwned, BoostEnd, CallsiteDef,
     CallsiteDefOwned, CallsiteId, FieldDef, FilterChange, FilterChangeOwned, FilterOrigin, Level, Loss, MarkId,
-    MarkItem, MarkItemOwned, MarkKind, OpenSpanItem, OpenSpanItemOwned, Record, RecordOwned, SpanId, SpanTrace,
-    ThreadId, Tick, TraceFlags, TraceId, Value, ValueKind,
+    MarkItem, MarkItemOwned, MarkKind, OpenSpanItem, OpenSpanItemOwned, Privacy, Record, RecordOwned, SpanId,
+    SpanTrace, ThreadId, Tick, TraceFlags, TraceId, Value, ValueKind,
 };
 use shrink_wrap::prelude::*;
 
@@ -19,10 +19,12 @@ const FIELDS: [FieldDef<'static>; 2] = [
     FieldDef {
         name: "piece",
         kind: ArgKind::U64,
+        privacy: Privacy::Unmarked,
     },
     FieldDef {
         name: "detail",
         kind: ArgKind::Any,
+        privacy: Privacy::Private,
     },
 ];
 
@@ -47,6 +49,29 @@ fn mark(thread: u32, seq: u64) -> MarkId {
         thread: ThreadId::new(thread).unwrap(),
         seq: Seq::new(seq),
     }
+}
+
+/// A field as wire revision w1.5 wrote it, without its privacy.
+#[derive_shrink_wrap(derive(Clone, Debug), derive_borrowed(Copy))]
+struct FieldBefore<'i> {
+    name: &'i str,
+    kind: ArgKind,
+}
+
+#[test]
+fn a_field_saved_before_the_privacy_mark_reads_as_unmarked() {
+    let before = FieldBefore {
+        name: "piece",
+        kind: ArgKind::U64,
+    };
+    let mut buf = [0_u8; 32];
+    let bytes = before.to_ww_bytes(&mut buf).unwrap();
+    let field = FieldDef::from_ww_bytes(bytes).unwrap();
+    assert_eq!(
+        (field.name, field.kind, field.privacy),
+        ("piece", ArgKind::U64, Privacy::Unmarked),
+        "the fields it has, and the default"
+    );
 }
 
 #[test]

@@ -37,6 +37,9 @@ mod error;
 pub mod files;
 mod lanes;
 pub mod peers;
+pub mod places;
+mod privacy;
+mod repeats;
 pub mod sample;
 mod setup;
 pub mod tracks;
@@ -46,8 +49,10 @@ pub use clock::{HOST_CLOCK, MARKS_CLOCK, UTC_CLOCK, host_clock_key, host_tick};
 pub use cutting::{Cutting, TrimError, Trimmer};
 pub use echo::{ECHO_END_WAIT_DEFAULT, ECHO_QUEUE_MAX_DEFAULT, Echo};
 pub use error::WriteError;
+pub use privacy::PrivacyRules;
+pub use repeats::Repeats;
 pub use setup::{
     DRAIN_EVERY_DEFAULT, FinishError, INSTANCE_ID_BYTES_MAX, INSTANCES_MAX_DEFAULT, Logging, Producer, Setup,
-    StartError, drop_failures, take_drop_failure,
+    StartError, UNIT_KEEP, drop_failures, take_drop_failure,
 };
 pub use writer::{Settings, Writer, run_options};
