@@ -4,7 +4,7 @@ use std::io::{self, Write};
 
 use jiff::tz::TimeZone;
 use logweaver_answer::{Answer, Question, Wanted};
-use vc_ui::Paint;
+pub use vc_ui::Paint;
 
 use page::Page;
 

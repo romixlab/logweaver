@@ -16,6 +16,8 @@ pub mod text;
 mod when;
 
 pub use about::AboutError;
+/// The time crate of [`question`] and [`text::Style`]: a caller with another version of it takes this one here.
+pub use jiff;
 pub use when::WhenError;
 
 /// The arguments a question is read from.
