@@ -293,14 +293,17 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_core/src/args.rs`; `args.rs`, `record.rs`, `text.rs` and `mark.rs` of `logweaver_marks`; `values.rs` of `logweaver_tracing` and `logweaver_log`.
 - Tested: `long_text_reads_back_as_text` (core), `text::tests`, `an_error_is_kept_with_its_causes` (tracing), `a_long_error_message_is_whole` (log), `a_long_cause_is_whole_in_the_run_and_the_echo` (writer).
 
-### 📋 CAP-31 standard-places
+### ✅ CAP-31 standard-places
 - `Setup::unit("backupd")` writes the program's log into its standard folder, so a reader finds it by the unit's name. A system unit has `/var/log/logweaver/UNIT` from `LOGS_DIRECTORY`. Another program has `logweaver/UNIT` in the user's state folder.
 - It keeps 30 days and at most 512 MiB unless told otherwise.
-- Where: `crates/logweaver/src/places.rs`, `Setup::unit`.
+- A user unit with `LogsDirectory=` has `log/logweaver/UNIT` in the state folder; readers look there too.
+- Where: `crates/logweaver/src/places.rs`; `Setup::unit` and `make_folder` in `setup/mod.rs`.
+- Tested: `places::tests`, `crates/logweaver/tests/it/places.rs`.
 
-### 📋 CAP-32 echo-repeats
+### ✅ CAP-32 echo-repeats
 - `Echo::repeats` writes the first lines of a callsite in each period, then one line with the count of the rest. The run keeps every record.
-- Where: `crates/logweaver/src/repeats.rs`, `echo.rs`.
+- Where: `crates/logweaver/src/repeats.rs`; `count_line` in `echo.rs`.
+- Tested: `repeats::tests`, `echo::tests`, `crates/logweaver/tests/it/repeats.rs`.
 
 ## RING: application to collector
 

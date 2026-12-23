@@ -7,6 +7,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 ## [Unreleased]
 
 ### Added
+- `Setup::unit` logs into a program's standard folder and keeps 30 days or 512 MiB (CAP-31).
+- `Echo::repeats` writes a callsite's first lines in each period, then a count of the rest (CAP-32).
 - `span!` takes fields `= _`, set at the end by `end_span!` or while open by `Marker::field` (CAP-27).
 - `EndSpan`: `end_span!` ends a thread span as well as an async span (CAP-27).
 - `Setup::echo`, `Echo`: records at a level and above as text lines to stdout, for journald (CAP-28).

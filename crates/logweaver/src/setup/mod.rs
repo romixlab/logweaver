@@ -146,6 +146,8 @@ enum FilterFrom {
 /// | run | [`RunOptions::live`] with no cut of its own, and [`crate::run_options`] on top |
 pub struct Setup {
     path: PathBuf,
+    /// Whether the start makes the folder the project lies in: a standard place is made at a program's first start.
+    makes_folder: bool,
     producer: Producer,
     filter: FilterFrom,
     drain_every: Millis<u64>,
@@ -193,6 +195,7 @@ impl Setup {
         run.cut = CutPolicy::default();
         Self {
             path: path.into(),
+            makes_folder: false,
             producer,
             filter: FilterFrom::Env(Filter::OFF),
             drain_every: DRAIN_EVERY_DEFAULT,
@@ -210,13 +213,17 @@ impl Setup {
     /// A setup of a run by `producer` in the standard place of the program named `unit`, as `env` gives it
     /// ([`Env::project`]), so a reader finds its log by the name alone. It keeps [`UNIT_KEEP`].
     ///
+    /// The start makes the unit's folder when it is missing, open to its user alone.
+    ///
     /// [`unit!`](crate::unit) takes the producer from the caller's Cargo package and the process's environment.
     ///
     /// # Errors
     ///
     /// When `unit` names no folder alone, or the environment gives no place.
     pub fn unit(unit: &str, producer: Producer, env: &Env) -> Result<Self, PlaceError> {
-        Ok(Self::new(env.project(unit)?, producer).keep(UNIT_KEEP))
+        let mut setup = Self::new(env.project(unit)?, producer).keep(UNIT_KEEP);
+        setup.makes_folder = true;
+        Ok(setup)
     }
 
     /// Writes instance `id`'s own project, `path-id`, so a restart of the instance continues it. When another
@@ -344,6 +351,9 @@ impl Setup {
         if let Some(wall) = self.cutting.wall_clock() {
             project.wall = wall;
         }
+        if self.makes_folder {
+            make_folder(&self.path)?;
+        }
         let mut taken = None;
         for (fallback, path) in instance::candidates(&self.path, id, self.instances_max) {
             record.application = Some(instance_item(Instance { id, fallback })?);
@@ -380,6 +390,23 @@ impl Setup {
             }
         }
     }
+}
+
+/// Makes the folder that the project at `path` lies in, and those above it, when missing: open to the user alone, as
+/// the XDG base directory rules ask of a state folder. One there already keeps its mode.
+fn make_folder(path: &Path) -> Result<(), StoreError> {
+    let Some(folder) = path.parent() else {
+        return Ok(());
+    };
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder).map_err(|error| StoreError::Io {
+        what: "make the unit's folder",
+        path: folder.to_owned(),
+        error,
+    })
 }
 
 /// Opens the project at `path`, or creates it, and begins the run of `record` in it.

@@ -109,7 +109,11 @@ impl Echo {
     /// Writes the first lines of a callsite in each period and counts the rest, as `repeats` says; without it every line
     /// is written.
     ///
-    /// The count follows as a line of its own at the period's end: `WARN app::disk: disk slow repeated=117`.
+    /// The count follows as a line of its own at the period's end: `WARN app::disk: disk slow repeated=117`. It names
+    /// the callsite and holds no value of the lines counted: a field in the message stands as `{name}`. The writer's end
+    /// writes the counts left.
+    ///
+    /// An error's line is thinned like any other. The run keeps every record.
     pub fn repeats(mut self, repeats: Repeats) -> Self {
         self.repeats = Some(repeats);
         self
@@ -130,6 +134,18 @@ struct Queue {
     max: usize,
     /// The writer ended: the echo's thread writes what is queued and stops.
     end: bool,
+}
+
+impl Queue {
+    /// Whether `line` was queued: not once the writer ended, nor when it does not fit.
+    fn push(&mut self, line: &str) -> bool {
+        if self.end || self.text.len().saturating_add(line.len()) > self.max {
+            return false;
+        }
+        self.text.extend_from_slice(line.as_bytes());
+        self.lines = self.lines.saturating_add(1);
+        true
+    }
 }
 
 /// What the drain's side and the echo's thread share.
@@ -267,13 +283,11 @@ impl Echoing {
                 continue;
             }
             let queue = queue.get_or_insert_with(|| shared.queue());
-            if queue.end || queue.text.len().saturating_add(self.line.len()) > queue.max {
+            if queue.push(&self.line) {
+                queued = queued.saturating_add(1);
+            } else {
                 lost = lost.saturating_add(1);
-                continue;
             }
-            queue.text.extend_from_slice(self.line.as_bytes());
-            queue.lines = queue.lines.saturating_add(1);
-            queued = queued.saturating_add(1);
         }
         drop(queue);
         if queued > 0 {
@@ -294,10 +308,18 @@ impl Echoing {
         }
     }
 
-    /// Queues the line that says how many lines of a callsite were not written.
+    /// Queues the line that says how many lines of a callsite were not written; past the queue it is counted lost.
     fn count_line(&mut self, folded: Folded) {
-        let _asked = (folded.callsite, folded.lines, &self.line);
-        todo!("CAP-32")
+        let Some(callsite) = self.find(folded.callsite) else {
+            return;
+        };
+        self.line.clear();
+        let written = format_count(&mut self.line, callsite, folded.lines, self.style.priority);
+        if written.is_ok() && self.shared.queue().push(&self.line) {
+            self.shared.ready.notify_one();
+        } else {
+            self.shared.lose(1);
+        }
     }
 
     /// Ends the echo: waits at most [`Echo::end_wait`] for its thread to write the queue out, and counts lost what it
@@ -327,6 +349,7 @@ impl Echoing {
 
 impl Drop for Echoing {
     fn drop(&mut self) {
+        self.repeated(None);
         // Ended without `end`: the thread writes what is queued and stops, unwaited
         self.shared.queue().end = true;
         self.shared.ready.notify_one();
@@ -342,7 +365,7 @@ impl Style {
 }
 
 /// The index of `id` among the callsites kept; `None` past [`CALLSITES_MAX`].
-fn slot(id: CallsiteId) -> Option<usize> {
+pub(crate) fn slot(id: CallsiteId) -> Option<usize> {
     let index = usize::try_from(id.get()).ok()?.checked_sub(1)?;
     (index < CALLSITES_MAX).then_some(index)
 }
@@ -373,11 +396,7 @@ fn write_out(shared: &Shared, mut out: Box<dyn Write + Send>, finished: &SyncSen
 
 /// Writes the line of `mark`, of `callsite`, into `line`, with its level's syslog priority first when `priority`.
 fn format_line(line: &mut String, callsite: &Callsite, mark: &Mark<'_>, priority: bool) -> fmt::Result {
-    let level = callsite.level();
-    if priority {
-        write!(line, "<{}>", syslog_priority(level))?;
-    }
-    write!(line, "{} {}: ", level.as_str(), callsite.target())?;
+    head(line, callsite, priority)?;
     let mut values: [Option<Value<'_>>; FIELDS_MAX] = [None; FIELDS_MAX];
     for arg in mark.args.clone() {
         if let Some(value) = values.get_mut(usize::from(arg.field)) {
@@ -407,6 +426,22 @@ fn format_line(line: &mut String, callsite: &Callsite, mark: &Mark<'_>, priority
     }
     line.push('\n');
     Ok(())
+}
+
+/// Writes the line that says `lines` lines of `callsite` were not written: its message without values, then the count.
+fn format_count(line: &mut String, callsite: &Callsite, lines: Count<units::Line, u64>, priority: bool) -> fmt::Result {
+    head(line, callsite, priority)?;
+    message(line, callsite, &[None; FIELDS_MAX])?;
+    writeln!(line, " repeated={}", lines.get())
+}
+
+/// Writes how a line of `callsite` begins: its level's syslog priority when `priority`, its level and its target.
+fn head(line: &mut String, callsite: &Callsite, priority: bool) -> fmt::Result {
+    let level = callsite.level();
+    if priority {
+        write!(line, "<{}>", syslog_priority(level))?;
+    }
+    write!(line, "{} {}: ", level.as_str(), callsite.target())
 }
 
 /// Writes the message of `callsite` with `values` put in, or its name when it has none: which fields it put in.
@@ -496,5 +531,69 @@ fn quoted(line: &mut String, value: Value<'_>) -> fmt::Result {
             line.push_str("0x");
             bytes.iter().try_for_each(|b| write!(line, "{b:02x}"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use exact_units::Secs;
+    use logweaver_marks::{Drain, Filter, Sink, ThreadInfo, info, set_filter};
+    use logweaver_testkit::out::Out;
+
+    use super::*;
+
+    /// An echo as the sink of a drain, its counts asked for by the test.
+    struct Alone(Echoing);
+
+    impl Sink for Alone {
+        fn callsite(&mut self, id: CallsiteId, callsite: &'static Callsite) {
+            self.0.callsite(id, callsite);
+        }
+
+        fn records(&mut self, _thread: ThreadInfo<'_>, records: Records<'_>) {
+            self.0.records(records);
+        }
+
+        fn gauge(&mut self, _at: Nanos<u64>, _name: &'static str, _value: i64) {}
+    }
+
+    /// An echo into `out` that writes a callsite's first line, then a count a century.
+    fn thinned(out: Out) -> Alone {
+        set_filter(Filter::up_to(Level::Info));
+        let repeats = Repeats {
+            first: Count::new(1),
+            every: Secs::new(u32::MAX),
+        };
+        Alone(Echoing::start(Echo::to(Level::Info, out).repeats(repeats)).unwrap())
+    }
+
+    #[test]
+    fn a_count_that_comes_due_is_written_without_a_new_record() {
+        let (out, gate) = Out::open();
+        let mut echo = thinned(out);
+        for _ in 0..3 {
+            info!("polled");
+        }
+        Drain::new().drain(&mut echo);
+        echo.0.repeated(Some(Nanos::new(u64::MAX)));
+        gate.wait_lines(Count::new(2));
+        let target = module_path!();
+        assert_eq!(
+            gate.text(),
+            format!("INFO {target}: polled\nINFO {target}: polled repeated=2\n")
+        );
+    }
+
+    #[test]
+    fn an_echo_dropped_without_its_end_still_writes_the_counts() {
+        let (out, gate) = Out::open();
+        let mut echo = thinned(out);
+        for _ in 0..3 {
+            info!("polled");
+        }
+        Drain::new().drain(&mut echo);
+        drop(echo);
+        gate.wait_lines(Count::new(2));
+        assert!(gate.text().ends_with(": polled repeated=2\n"), "{}", gate.text());
     }
 }
