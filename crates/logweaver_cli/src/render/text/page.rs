@@ -298,7 +298,7 @@ impl<'a> Page<'a> {
             if matches!(&field.value, Shown::Hidden(shape) if shape != SECRET_SHOWN) {
                 row.hide(Hidden::Values);
             }
-            if !in_message(&line.kind, &field.name) {
+            if !in_message(&line.kind, &field.name) && !is_message(&field.value, &line.message) {
                 row = row.text(Look::Dim, &format!("{}={}", field.name, value(&field.value)));
             }
         }
@@ -323,6 +323,14 @@ fn in_message(kind: &str, name: &str) -> bool {
         Piece::Field(field) => field.split(':').next() == Some(name),
         Piece::Text(_) => false,
     })
+}
+
+/// Whether `value` is the whole of `message`, as the text of a bridge's line is.
+fn is_message(value: &Shown, message: &str) -> bool {
+    match value {
+        Shown::Value(text) | Shown::Hidden(text) => text == message,
+        Shown::Unknown(_) => false,
+    }
 }
 
 /// A field's value, in quotes where it would run into the text around it.

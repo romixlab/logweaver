@@ -131,7 +131,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested: `crates/logweaver_marks/tests/it/privacy.rs` (the marks and their `Debug`), `crates/logweaver_redact/tests/it/policies.rs`.
 
 ### ✅ CAP-8 tracing-subscriber
-- `logweaver_tracing`: a `tracing` subscriber on the marks crate. Each callsite becomes one marks callsite, its fields arguments of any kind. Each enter to exit of a span is a span mark, each event an instant.
+- `logweaver_tracing`: a `tracing` subscriber on the marks crate. Each callsite becomes one marks callsite, its fields arguments of any kind. Each enter to exit of a span is a span mark, each event an instant. An event with text has the message `{message}`, so a reader shows the text and not the event's file and line.
 - Off, it answers `Interest::never`, and a level hint of off while the filter selects nothing (CORE-4). Each `set_filter` rebuilds the interest cache. On, a span's state sits in atomics in its thread's slab. Making, entering, leaving, cloning and closing it take no lock, on any thread. A span past its thread's slab is kept under a lock instead.
 - A parent that encloses a span on its thread shows in its depth; any other parent is its cause. Long text is cut at `TEXT_MAX`, a warn or error event's at `ARGS_WIDE_MAX`, and counted.
 - Where: `crates/logweaver_tracing` (`subscriber.rs` over `recorder.rs`, `values.rs` for the fields, `slots.rs` for span state, `ids.rs` and `spans.rs` for spans past a slab).
@@ -382,7 +382,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested: `crates/logweaver_query/tests/it/find.rs`, `opens::tests`.
 
 ### ✅ QRY-8 lines
-- The records of a window as lines in time order over many programs. They filter by unit, level, target, field, text and trace. Repeats fold into one line with a count.
+- The records of a window as lines in time order over many programs. They filter by unit, level, target, field, text and trace. Repeats fold into one line with a count. A message that is only a field names no kind: such lines fold by their callsite's name.
 - Limits: items given, records read, bytes of a text. What a limit cuts, the answer names.
 - Where: `crates/logweaver_query/src/runs.rs`, `filter.rs`, `fold.rs`.
 - Tested: `crates/logweaver_query/tests/it/lines.rs`, unit tests of `filter.rs`, `fold.rs` and `sites.rs`.

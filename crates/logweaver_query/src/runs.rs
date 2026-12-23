@@ -14,7 +14,7 @@ use eventfull_store::{EventItem, ProjectPieces, StoreError};
 use eventfull_time::{At, Tick, TickSpan};
 use exact_units::{Bytes, Count, Nanos, units};
 use logweaver_answer::{About, Gap, Line, Order, Place, RunEnd, RunInfo, Sight, SourceKind, Utc, Window};
-use logweaver_core::{MarkKind, SpanId, SpanTrace};
+use logweaver_core::{MarkKind, Piece, SpanId, SpanTrace, pieces};
 
 use crate::align::Clocks;
 use crate::ends;
@@ -627,6 +627,12 @@ struct Kin {
     parent: Option<SpanId>,
 }
 
+/// Whether `message` tells nothing the lines of a callsite share: it is empty, or one field and no text, as in the
+/// `{message}` of a bridge's formatted lines.
+fn says_no_kind(message: &str) -> bool {
+    pieces(message).all(|piece| matches!(piece, Piece::Field(_)))
+}
+
 impl Look<'_, '_> {
     /// What `item` of `lane`, lane `no` of the run, is; `None` when it was refused before its arguments were
     /// decoded.
@@ -662,7 +668,7 @@ impl Look<'_, '_> {
             place: self.place.clone(),
             level: def.level,
             target: def.target.clone(),
-            kind: if def.message.is_empty() {
+            kind: if says_no_kind(&def.message) {
                 &def.name
             } else {
                 &def.message
@@ -817,7 +823,15 @@ mod tests {
     use exact_units::Count;
     use logweaver_answer::Gap;
 
-    use super::{Cursor, Fault, Faults, LaneNo, run_text};
+    use super::{Cursor, Fault, Faults, LaneNo, run_text, says_no_kind};
+
+    #[test]
+    fn a_message_of_one_field_names_no_kind() {
+        assert!(says_no_kind(""));
+        assert!(says_no_kind("{message}"));
+        assert!(!says_no_kind("copied file {file}"));
+        assert!(!says_no_kind("queue full"));
+    }
 
     fn cursor(todo: std::ops::Range<u64>) -> Cursor {
         Cursor {

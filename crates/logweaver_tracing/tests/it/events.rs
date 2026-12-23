@@ -24,6 +24,7 @@ fn an_event_is_an_instant_in_its_span() {
     let callsite = logweaver_marks::callsite(event.callsite).unwrap();
     assert_eq!(callsite.kind(), MarkKind::Instant, "an instant's callsite");
     assert_eq!(callsite.level(), Level::Warn, "its level");
+    assert_eq!(callsite.message(), "{message}", "its text is the line's message");
     assert_eq!(arg(event, "piece"), Some(&Owned::U64(3)), "its value");
     assert_eq!(
         arg(event, "message"),
