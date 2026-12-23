@@ -80,7 +80,8 @@ CI (`.github/workflows/ci.yml`) runs `just lint` and `just test` on every push t
 - Library code never prints. No `todo!`, `unimplemented!` or commented-out code.
 - Every public item is documented; the first paragraph is one short sentence.
 - Every dependency comes from `[workspace.dependencies]`, with `default-features = false` and only the features in use. No `-sys` crate without a reason here.
-- One native build step is allowed: `cc` for blake3, under eventfull_store, ww_tape and logweaver_redact. They set blake3's `pure`, so it compiles nothing.
+- Two native build steps are allowed, and neither compiles C. `cc` is for blake3, under eventfull_store, ww_tape and logweaver_redact. They set blake3's `pure`, so it compiles nothing.
+  `wasm-bindgen-shared` comes with eventfull's im_promise and is built for wasm alone. It names a `links` key only to be one version.
 
 ## Tests
 

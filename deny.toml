@@ -36,8 +36,8 @@ allow = ["BSD-3-Clause"]
 skip = [{ crate = "syn@2.0.119", reason = "zerocopy-derive under ww_tape, and strum_macros under wire_weaver_client, which logweaver_remote's tests link; the workspace takes syn 3" }]
 
 [sources]
-# Sibling repos come by git (exact_units, shrink_wrap, eventfull, ww_tape, wire_weaver and its ww_base); every other
+# Sibling repos come by git (exact_units, shrink_wrap, eventfull and its im_promise, ww_tape, wire_weaver and its ww_base); every other
 # crate from crates.io.
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = ["https://github.com/romixlab/exact_units", "https://github.com/romixlab/shrink_wrap", "https://github.com/vhrdtech/eventfull", "https://github.com/vhrdtech/ww_tape", "https://github.com/vhrdtech/wire_weaver", "https://github.com/vhrdtech/ww_base", "https://github.com/vhrdtech/vhrd_cli"]
+allow-git = ["https://github.com/romixlab/exact_units", "https://github.com/romixlab/shrink_wrap", "https://github.com/vhrdtech/eventfull", "https://github.com/romixlab/im_promise", "https://github.com/vhrdtech/ww_tape", "https://github.com/vhrdtech/wire_weaver", "https://github.com/vhrdtech/ww_base", "https://github.com/vhrdtech/vhrd_cli"]

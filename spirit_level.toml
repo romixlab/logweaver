@@ -347,8 +347,8 @@ reason = "no finding left; a new one fails the run"
 
 [lints.no-sys-crates]
 level = "deny"
-reason = "no C in the build; the one build step allowed compiles nothing (AGENTS.md, Code conventions)"
-allow = ["cc"]
+reason = "no C in the build; the build steps allowed compile nothing (AGENTS.md, Code conventions)"
+allow = ["cc", "wasm-bindgen-shared"]
 
 [lints.orphan-pages]
 level = "deny"
