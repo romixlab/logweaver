@@ -6,6 +6,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** `Trace::sums` takes a `Policy`, which hides private values in the keys of its groups (QRY-1).
+
 ## [0.11.0] - 2026-12-23
 
 ### Added

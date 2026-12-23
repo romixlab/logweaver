@@ -9,6 +9,7 @@ use logweaver_marks::span;
 use logweaver_marks::trace::TraceParent;
 use logweaver_query::join::Runs;
 use logweaver_query::trace::{Joined, Node, NodeId, Trace};
+use logweaver_redact::{ExportKey, Policy};
 
 use crate::{chain, child, text};
 
@@ -199,7 +200,7 @@ fn the_critical_path_walks_the_parts_in_turn_and_covers_the_root() {
 fn sums_group_by_callsite_and_fields_inherited_across_processes() {
     let root = tempfile::tempdir().unwrap();
     let trace = traced(root.path());
-    let sums = trace.sums(&["pass", "pc"]);
+    let sums = trace.sums(&["pass", "pc"], &Policy::Keep);
     let chunk = sums.iter().find(|s| s.name.as_deref() == Some("node.chunk")).unwrap();
     assert_eq!(chunk.key, [Some("3".to_owned()), Some("pc1".to_owned())]);
     assert_eq!(chunk.count.get(), 2);
@@ -209,6 +210,42 @@ fn sums_group_by_callsite_and_fields_inherited_across_processes() {
     let total: u64 = trace.nodes.iter().map(|n| n.self_time.get()).sum();
     assert_eq!(sums.iter().map(|s| s.self_time.get()).sum::<u64>(), total);
     assert!(sums.is_sorted_by(|a, b| a.self_time >= b.self_time));
+}
+
+/// The keys of the sums of `trace` by `fields` under `policy`, by callsite name.
+fn keys(trace: &Trace, fields: &[&str], policy: &Policy, name: &str) -> Vec<Vec<Option<String>>> {
+    let sums = trace.sums(fields, policy).into_iter();
+    let named = sums.filter(|s| s.name.as_deref() == Some(name));
+    named.map(|s| s.key).collect()
+}
+
+#[test]
+fn a_private_value_is_in_no_key_unless_the_policy_keeps_it() {
+    let root = tempfile::tempdir().unwrap();
+    let trace = traced(root.path());
+    let key = |policy: &Policy| keys(&trace, &["label"], policy, "job.plan");
+    assert_eq!(key(&Policy::Keep), [[Some(PLAN_LABEL.to_owned())]]);
+    assert_eq!(key(&Policy::Shape), [[Some("<text, 13 bytes>".to_owned())]]);
+    assert_eq!(key(&Policy::Drop), [[None]]);
+    let hash = Policy::Hash(ExportKey::new([7; 32]));
+    let [hashed] = key(&hash).try_into().unwrap();
+    assert!(
+        hashed.iter().flatten().all(|k| k.starts_with("<hash ")) && hashed != [None],
+        "{hashed:?}"
+    );
+    // An unmarked text is private too, in the nodes that inherit it as well
+    let chunk = keys(&trace, &["pc"], &Policy::Shape, "node.chunk");
+    assert_eq!(chunk, [[Some("<text, 3 bytes>".to_owned())]]);
+}
+
+#[test]
+fn a_secret_field_reads_as_secret_in_a_key_under_every_policy() {
+    let root = tempfile::tempdir().unwrap();
+    let trace = traced(root.path());
+    for policy in [Policy::Keep, Policy::Shape, Policy::Drop] {
+        let key = keys(&trace, &["token"], &policy, "job.plan");
+        assert_eq!(key, [[Some("<secret>".to_owned())]], "{policy:?}");
+    }
 }
 
 #[test]

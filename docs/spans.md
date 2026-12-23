@@ -248,10 +248,11 @@ Each node has two times:
 
 A child that starts before its parent is clipped to the parent's start. Stretches that no child covers are the node's own. The answer is a list of steps in order of time, which together cover the node from start to end.
 
-`Trace::sums` groups the nodes by callsite and the values of the fields it is given, with counts, total and self time. A node without a field takes the value of the nearest node above it that has one. Work split into chunks on another machine therefore groups under the pass and the machine that its unit of work names:
+`Trace::sums` groups the nodes by callsite and the values of the fields it is given, with counts, total and self time. A node without a field takes the value of the nearest node above it that has one. Work split into chunks on another machine therefore groups under the pass and the machine that its unit of work names. A `Policy` decides what the keys show of private values, and nodes with the same shown key are one group. `Policy::Shape` hides an unmarked text such as `pc`, `Policy::Keep` shows it:
 
 ```rust
 use logweaver_query::{join::Runs, trace::Trace};
+use logweaver_redact::Policy;
 
 let runs = Runs::new([home, node])?;
 let Some(trace) = Trace::read(&runs, trace_id)? else {
@@ -260,7 +261,7 @@ let Some(trace) = Trace::read(&runs, trace_id)? else {
 for &root in &trace.roots {
     let path = trace.critical_path(root);
 }
-let sums = trace.sums(&["pass", "pc"]);
+let sums = trace.sums(&["pass", "pc"], &Policy::Shape);
 ```
 
 ## What a span costs

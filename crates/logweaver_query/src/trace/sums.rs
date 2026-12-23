@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use exact_units::{Count, Nanos, units};
+use logweaver_redact::{Policy, Redacted};
 
 use super::Trace;
 
@@ -11,8 +12,8 @@ use super::Trace;
 pub struct Sum {
     /// The callsite's name; `None` for nodes whose definition is missing.
     pub name: Option<String>,
-    /// The values of the fields asked for, in their order, as text; `None` where neither the node nor a node above
-    /// it has the field.
+    /// The values of the fields asked for, in their order, as text the policy lets through; `None` where neither the
+    /// node nor a node above it has the field, or the policy drops its value.
     pub key: Vec<Option<String>>,
     /// The nodes.
     pub count: Count<units::Item, u64>,
@@ -28,9 +29,11 @@ impl Trace {
     /// A node without one of the fields takes the value of the nearest node above it that has it: the work of a job
     /// on several machines groups under the pass and machine its unit of work names.
     ///
-    /// The values are raw, private ones too, as [`super::Node::field`] gives them.
+    /// `policy` replaces the private values in the keys; a secret one is hidden under every policy. Nodes are grouped
+    /// by what it lets through: values of one shape are one group under [`Policy::Shape`], and [`Policy::Hash`] keeps
+    /// different values apart.
     #[must_use]
-    pub fn sums(&self, fields: &[&str]) -> Vec<Sum> {
+    pub fn sums(&self, fields: &[&str], policy: &Policy) -> Vec<Sum> {
         let mut values: Vec<Vec<Option<String>>> = Vec::with_capacity(self.nodes.len());
         let mut groups: BTreeMap<(Option<String>, Vec<Option<String>>), Sum> = BTreeMap::new();
         for node in &self.nodes {
@@ -38,10 +41,11 @@ impl Trace {
             let key: Vec<Option<String>> = fields
                 .iter()
                 .enumerate()
-                .map(|(i, name)| {
-                    node.field(name)
-                        .map(|v| v.to_string())
-                        .or_else(|| above.and_then(|a| a.get(i).cloned().flatten()))
+                .map(|(i, name)| match node.redacted(name, policy) {
+                    // Its own value, though not told: the one of a node above would be wrong
+                    Some(Redacted::Dropped) => None,
+                    Some(value) => Some(value.to_string()),
+                    None => above.and_then(|a| a.get(i).cloned().flatten()),
                 })
                 .collect();
             let name = node.name().map(str::to_owned);

@@ -3,9 +3,14 @@
 use eventfull_core::TrackId;
 use eventfull_time::{ClockKey, Tick};
 use exact_units::Nanos;
-use logweaver_core::{CallsiteId, MarkId, MarkItemOwned, SpanId, ThreadId, TraceId};
+use logweaver_core::{
+    ArgKind, CallsiteDefOwned, CallsiteId, FieldDefOwned, Level, MarkId, MarkItemOwned, MarkKind, Privacy, SpanId,
+    ThreadId, TraceId, ValueKind,
+};
+use logweaver_redact::Policy;
+use shrink_wrap::prelude::*;
 
-use super::{Joined, Node, NodeId, Step, Trace};
+use super::{Arc, Joined, Node, NodeId, Step, Trace};
 use crate::join::Mark;
 
 /// A trace of nodes given as start, end and parent, on one clock.
@@ -114,4 +119,53 @@ fn the_path_clips_a_child_to_its_parent_and_enters_grandchildren() {
         }],
         "any node roots a path"
     );
+}
+
+#[test]
+fn a_dropped_value_is_not_replaced_by_the_one_of_a_node_above() {
+    let mut trace = trace(&[(0, 100, None), (10, 40, Some(0)), (15, 20, Some(1))]);
+    // The root's value is plain, its child's private; the grandchild has no field
+    let marks = [
+        ("job", Some((Privacy::Plain, "north"))),
+        ("step", Some((Privacy::Private, "south"))),
+        ("part", None),
+    ];
+    for (node, (name, field)) in trace.nodes.iter_mut().zip(marks) {
+        let fields = field.iter().map(|(privacy, _)| FieldDefOwned {
+            name: "pc".to_owned(),
+            kind: ArgKind::Str,
+            privacy: *privacy,
+        });
+        node.site = Some(Arc::new(CallsiteDefOwned {
+            id: CallsiteId::new(1).unwrap(),
+            name: name.to_owned(),
+            kind: MarkKind::Span,
+            level: Level::Info,
+            target: "app".to_owned(),
+            file: "src/app.rs".to_owned(),
+            line: 1,
+            message: String::new(),
+            fields: MaxLen::new(fields.collect::<Vec<_>>()).unwrap(),
+        }));
+        if let Some((_, value)) = field {
+            node.mark.item.args = vec![ValueKind::Str.tag(0).unwrap(), u8::try_from(value.len()).unwrap()];
+            node.mark.item.args.extend_from_slice(value.as_bytes());
+        }
+    }
+    let keys = |policy: &Policy| {
+        let mut keys: Vec<_> = trace
+            .sums(&["pc"], policy)
+            .into_iter()
+            .map(|s| (s.name, s.key))
+            .collect();
+        keys.sort();
+        keys
+    };
+    let expected = |values: [(&str, Option<&str>); 3]| {
+        values.map(|(name, value)| (Some(name.to_owned()), vec![value.map(str::to_owned)]))
+    };
+    let kept = expected([("job", Some("north")), ("part", Some("south")), ("step", Some("south"))]);
+    assert_eq!(keys(&Policy::Keep), kept);
+    let dropped = expected([("job", Some("north")), ("part", None), ("step", None)]);
+    assert_eq!(keys(&Policy::Drop), dropped, "neither names the root's");
 }

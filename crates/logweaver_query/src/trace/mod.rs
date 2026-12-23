@@ -39,6 +39,7 @@ use eventfull_store::{PieceSources, StoreError};
 use eventfull_time::{At, ClockKey, Tick};
 use exact_units::{Count, Nanos, units};
 use logweaver_core::{CallsiteDefOwned, SpanId, TraceId, Value};
+use logweaver_redact::{Policy, Redacted};
 
 pub use self::path::Step;
 pub use self::sums::Sum;
@@ -108,10 +109,15 @@ impl Node {
     /// The value of its field `name`; `None` when its callsite has no such field or the mark did not set it.
     ///
     /// It is the raw value, a private one too: whoever shows it to others puts it through a
-    /// [`logweaver_redact::Policy`] first.
+    /// [`Policy`] first.
     #[must_use]
     pub fn field(&self, name: &str) -> Option<Value<'_>> {
         sites::field(self.site.as_ref()?, &self.mark.item.args, name)
+    }
+
+    /// The value of its field `name` as `policy` lets it through, see [`sites::redacted`].
+    fn redacted(&self, name: &str, policy: &Policy) -> Option<Redacted<'_>> {
+        sites::redacted(self.site.as_ref()?, &self.mark.item.args, name, policy)
     }
 
     /// Whether it is an instant: it has no duration.

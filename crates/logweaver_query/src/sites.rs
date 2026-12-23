@@ -99,6 +99,23 @@ pub(crate) fn field<'a>(def: &CallsiteDefOwned, args: &'a [u8], name: &str) -> O
         .map(|a| a.value)
 }
 
+/// The value of field `name` among `args`, the arguments of a mark of callsite `def`, as `policy` lets it through;
+/// `None` when the callsite has no such field or the mark no such argument.
+///
+/// A secret field is [`Redacted::Secret`] in every mark: none holds an argument of it.
+pub(crate) fn redacted<'a>(
+    def: &CallsiteDefOwned,
+    args: &'a [u8],
+    name: &str,
+    policy: &Policy,
+) -> Option<Redacted<'a>> {
+    let privacy = def.fields.iter().find(|f| f.name == name)?.privacy;
+    if privacy.is_secret() {
+        return Some(Redacted::Secret);
+    }
+    field(def, args, name).map(|value| policy.redact(privacy, value))
+}
+
 /// `message` with each field in braces replaced by its text, which `text` gives; one it has no text for stays.
 fn compose(message: &str, text: impl Fn(&str) -> Option<String>) -> String {
     let mut whole = String::new();
