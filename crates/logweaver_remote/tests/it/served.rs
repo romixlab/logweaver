@@ -18,7 +18,8 @@ static READ: Callsite = Callsite::span("tape.read").at("ww_tape::read", file!(),
 
 /// The filter served on `path` until the returned sender is dropped.
 fn serve(path: &str) -> oneshot::Sender<()> {
-    let listener = InProcessListener::new(path, 4096);
+    // a whole filter text fits, as in the default of a host
+    let listener = InProcessListener::new(path, 16 * 1024);
     let (stop, stopped) = oneshot::channel::<()>();
     tokio::spawn(async move {
         let shutdown = async {
@@ -121,7 +122,7 @@ async fn a_filter_whose_text_grows_past_the_limit_is_refused() {
     set_filter(Filter::up_to(Level::Info));
 
     // Each target alone shows as `target=trace`: the text fits, the filter's text does not.
-    let target = "t".repeat(60);
+    let target = "t".repeat(40);
     let alone: Vec<String> = (0..logweaver_marks::DIRECTIVES_MAX)
         .map(|i| format!("{target}{i:02}"))
         .collect();

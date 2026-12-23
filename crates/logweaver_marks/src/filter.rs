@@ -10,10 +10,10 @@ use logweaver_core::Level;
 pub const FILTER_ENV: &str = "LOGWEAVER_LOG";
 
 /// Bytes of a filter's text at most.
-pub const FILTER_TEXT_MAX: Bytes<u16> = Bytes::new(4096);
+pub const FILTER_TEXT_MAX: Bytes<u16> = Bytes::new(12_288);
 
 /// Directives of one filter at most, beside its default level.
-pub const DIRECTIVES_MAX: usize = 64;
+pub const DIRECTIVES_MAX: usize = 256;
 
 /// One target's level: `None` turns the target off.
 #[derive(Clone, Debug, PartialEq, Eq)]

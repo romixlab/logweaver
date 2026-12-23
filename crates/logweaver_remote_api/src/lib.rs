@@ -8,7 +8,8 @@ use exact_units::{Millis, Seq, units};
 use ww_api::prelude::*;
 
 /// Bytes of a filter's text at most, the limit of `logweaver_marks::FILTER_TEXT_MAX`.
-pub const FILTER_TEXT_MAX: usize = 4096;
+/// With what is around it, it fits a message of 16 KiB.
+pub const FILTER_TEXT_MAX: usize = 12_288;
 
 /// A filter's text: directives in `RUST_LOG`'s form, such as `info,ww_tape::read=trace`.
 pub type FilterText<'i> = MaxLen<&'i str, FILTER_TEXT_MAX>;

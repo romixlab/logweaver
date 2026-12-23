@@ -6,6 +6,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Changed
+
+- A filter holds up to 256 directives and 12 KiB of text, instead of 64 and 4 KiB (CORE-4).
+
 ### Fixed
 
 - A mark in a browser page reads the page's clock instead of panicking (CAP-9).
