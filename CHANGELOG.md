@@ -9,6 +9,11 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 ### Added
 - `Setup::unit` logs into a program's standard folder and keeps 30 days or 512 MiB (CAP-31).
 - `Echo::repeats` writes a callsite's first lines in each period, then a count of the rest (CAP-32).
+- `logweaver_answer`: questions about logs and their answers as saved types on wire line w1 (QRY-11).
+- Find the runs a window touches, tell how each ended, merge several PCs' answers (QRY-7, QRY-10, QRY-11).
+- Read several programs' runs as lines in time order, filtered, repeats folded, private values hidden (QRY-8).
+- Failures of a window with their cause, linked lines, changes before them and what else failed (QRY-9, QRY-13).
+- The systemd journal as a source of log queries; histories of failures and lines gone silent (QRY-12, QRY-14).
 - `span!` takes fields `= _`, set at the end by `end_span!` or while open by `Marker::field` (CAP-27).
 - `EndSpan`: `end_span!` ends a thread span as well as an async span (CAP-27).
 - `Setup::echo`, `Echo`: records at a level and above as text lines to stdout, for journald (CAP-28).
@@ -50,6 +55,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `logweaver_query::chrome::write`: a trace as Chrome trace event JSON, opened by Perfetto (QRY-6).
 
 ### Changed
+- Breaking: `chrome::write` and `Problem::read` take a policy and hide private values unless it keeps them (QRY-2, QRY-6, CAP-7).
 - The echo writes private values and unmarked text or bytes as their shape, messages of `tracing` and `log` included (CAP-7).
 - The value of a field marked `secret` is never written; the echo and the timeline show `<secret>` (CAP-7).
 - `end_span!` and `Marker::field` leave out a secret value; `Debug` of marks and arguments prints lengths (CAP-7).

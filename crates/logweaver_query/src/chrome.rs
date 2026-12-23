@@ -6,6 +6,9 @@
 //! caused ([`Joined::Caused`]), also gets a flow event pair to its parent, so Perfetto draws the link; a node
 //! [`Joined::Nested`] in its parent needs none, since Chrome nests same-thread events by their times alone.
 //!
+//! A policy decides what the file shows of private values, in the fields and in the messages put together from them.
+//! A secret one is hidden under every policy.
+//!
 //! [`write()`] stops at `cap` nodes; [`Written::truncated`] says whether some of the trace was left out.
 
 use std::collections::BTreeSet;
@@ -13,7 +16,8 @@ use std::io::{self, Write};
 
 use eventfull_store::PieceSources;
 use exact_units::{Count, units};
-use logweaver_core::{Args, Value};
+use logweaver_core::Value;
+use logweaver_redact::{Policy, Redacted};
 
 use crate::join::{Mark, Runs};
 use crate::sites;
@@ -39,12 +43,16 @@ pub struct Written {
 /// Writes `trace`'s nodes, read from `runs`, as Chrome trace event JSON (a bare array of events) to `out`, at most
 /// `cap` of them.
 ///
+/// `policy` replaces the private values: [`Policy::Shape`] for a file that others may read, [`Policy::Keep`] only for
+/// a reader who may see them.
+///
 /// # Errors
 ///
 /// When `out` fails to write.
 pub fn write<P: PieceSources>(
     trace: &Trace,
     runs: &Runs<P>,
+    policy: &Policy,
     cap: Count<units::Item, u32>,
     out: &mut impl Write,
 ) -> io::Result<Written> {
@@ -71,7 +79,7 @@ pub fn write<P: PieceSources>(
             write_metadata(out, &mut first, pid, tid, "thread_name", &thread_name(runs, &node.mark))?;
             written.events = written.events.saturating_add(1);
         }
-        write_node(out, &mut first, pid, tid, node)?;
+        write_node(out, &mut first, (pid, tid), node, policy)?;
         written.nodes = written.nodes.saturating_add(1);
         written.events = written.events.saturating_add(1);
 
@@ -141,8 +149,15 @@ fn write_metadata(
     out.write_all(b"}}")
 }
 
-/// `node`'s event: a complete event (`"X"`) for a span, an instant (`"i"`) for a mark.
-fn write_node(out: &mut impl Write, first: &mut bool, pid: usize, tid: u64, node: &Node) -> io::Result<()> {
+/// `node`'s event on process and thread `(pid, tid)`: a complete event (`"X"`) for a span, an instant (`"i"`) for a
+/// mark.
+fn write_node(
+    out: &mut impl Write,
+    first: &mut bool,
+    (pid, tid): (usize, u64),
+    node: &Node,
+    policy: &Policy,
+) -> io::Result<()> {
     comma(out, first)?;
     let instant = node.is_instant();
     out.write_all(if instant {
@@ -162,30 +177,30 @@ fn write_node(out: &mut impl Write, first: &mut bool, pid: usize, tid: u64, node
         out.write_all(b",\"cat\":")?;
         write_json_string(out, site.level.as_str())?;
     }
-    write_args(out, node)?;
+    write_args(out, node, policy)?;
     out.write_all(b"}")
 }
 
-/// `node`'s `"args"`: its callsite's fields named by their declared names, its message, the time it ran itself, its
+/// `node`'s `"args"`: its message and its callsite's fields as `policy` lets them through, the time it ran itself, its
 /// clock error, and the span it continues when none of the runs holds it.
-fn write_args(out: &mut impl Write, node: &Node) -> io::Result<()> {
+fn write_args(out: &mut impl Write, node: &Node, policy: &Policy) -> io::Result<()> {
     out.write_all(b",\"args\":{")?;
     let mut first = true;
     if let Some(site) = &node.site {
-        let message = sites::message(site, &node.mark.item.args);
-        if !message.is_empty() {
+        let seen = sites::redact(site, &node.mark.item.args, policy);
+        if !seen.message.is_empty() {
             comma(out, &mut first)?;
             out.write_all(b"\"message\":")?;
-            write_json_string(out, &message)?;
+            write_json_string(out, &seen.message)?;
         }
-        for arg in Args::new(&node.mark.item.args).map_while(Result::ok) {
-            let Some(field) = site.fields.get(usize::from(arg.field)) else {
-                continue;
-            };
+        for (name, value) in seen.fields {
             comma(out, &mut first)?;
-            write_json_string(out, &field.name)?;
+            write_json_string(out, name)?;
             out.write_all(b":")?;
-            write_value(out, arg.value)?;
+            match value {
+                Redacted::Kept(value) => write_value(out, value)?,
+                hidden => write_json_string(out, &hidden.to_string())?,
+            }
         }
     }
     if node.mark.item.args_lost {

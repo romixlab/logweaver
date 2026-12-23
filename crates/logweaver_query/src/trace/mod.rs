@@ -106,6 +106,9 @@ impl Node {
     }
 
     /// The value of its field `name`; `None` when its callsite has no such field or the mark did not set it.
+    ///
+    /// It is the raw value, a private one too: whoever shows it to others puts it through a
+    /// [`logweaver_redact::Policy`] first.
     #[must_use]
     pub fn field(&self, name: &str) -> Option<Value<'_>> {
         sites::field(self.site.as_ref()?, &self.mark.item.args, name)

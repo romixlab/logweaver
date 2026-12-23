@@ -10,6 +10,7 @@ use logweaver_core::Level;
 use logweaver_marks::{error, info, span, warn};
 use logweaver_query::join::Runs;
 use logweaver_query::overview::{Over, Problem, Profile, SiteChange};
+use logweaver_redact::Policy;
 
 use crate::{chain, child, text};
 
@@ -17,6 +18,10 @@ use crate::{chain, child, text};
 const RUN: &str = "LOGWEAVER_TEST_OVERVIEW_RUN";
 /// Set in the child of the run after: one step more, an instant renamed.
 const AFTER: &str = "LOGWEAVER_TEST_OVERVIEW_AFTER";
+/// The private value of a failed disk.
+const LABEL: &str = "north-archive";
+/// The secret value of a failed disk.
+const TOKEN: &str = "k3y-9f27";
 
 /// The child: a job of steps with a worker thread, two failed disks and a slow warning.
 #[test]
@@ -46,7 +51,13 @@ fn overview_child() {
         info!("gone");
     }
     for disk in ["sda", "sdb"] {
-        error!(name: "disk.failed", "disk {disk} failed", disk);
+        error!(
+            name: "disk.failed",
+            "disk {disk} of {label} failed with {token}",
+            disk,
+            label: str private = LABEL,
+            token: str secret = TOKEN
+        );
     }
     warn!("slow");
     logging.finish().unwrap();
@@ -121,7 +132,7 @@ fn spans_over_a_length_come_longest_first_without_instants() {
 #[test]
 fn errors_and_warnings_group_by_callsite_with_counts_and_times() {
     let root = tempfile::tempdir().unwrap();
-    let problems = Problem::read(&before(root.path()), UTC_CLOCK).unwrap();
+    let problems = Problem::read(&before(root.path()), UTC_CLOCK, &Policy::Keep).unwrap();
     let found: Vec<(Level, &str, u64, &str)> = problems
         .iter()
         .map(|p| (p.level, p.name.as_str(), p.count.get(), p.message.as_str()))
@@ -129,7 +140,12 @@ fn errors_and_warnings_group_by_callsite_with_counts_and_times() {
     assert_eq!(
         found,
         [
-            (Level::Error, "disk.failed", 2, "disk sda failed"),
+            (
+                Level::Error,
+                "disk.failed",
+                2,
+                "disk sda of north-archive failed with <secret>"
+            ),
             (Level::Warn, "slow", 1, "slow"),
         ],
         "errors first, info left out, the first's message"
@@ -141,6 +157,26 @@ fn errors_and_warnings_group_by_callsite_with_counts_and_times() {
     assert_eq!(slow.first, slow.last);
     // 2020-01-01 in nanoseconds since the Unix epoch: the times are dates
     assert!(failed.first.at.tick.0 > 1_577_836_800_000_000_000);
+}
+
+#[test]
+fn a_problems_message_hides_private_values_unless_they_are_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let runs = before(root.path());
+    let message = |policy| {
+        let problems = Problem::read(&runs, UTC_CLOCK, &policy).unwrap();
+        assert!(!format!("{problems:?}").contains(TOKEN), "a secret under {policy:?}");
+        problems.first().unwrap().message.clone()
+    };
+    assert_eq!(
+        message(Policy::Shape),
+        "disk <text, 3 bytes> of <text, 13 bytes> failed with <secret>"
+    );
+    assert_eq!(
+        message(Policy::Drop),
+        "disk {disk} of {label} failed with <secret>",
+        "a value left out"
+    );
 }
 
 #[test]

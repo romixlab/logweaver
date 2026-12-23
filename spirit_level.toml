@@ -45,6 +45,7 @@ allow = ["contract", "ring", "capture", "bridges", "collect", "query", "view", "
 
 [map.crates]
 logweaver_core = { layer = "contract", no_std = true, wasm = true }
+logweaver_answer = { layer = "contract" }
 logweaver_redact = { layer = "contract", no_std = true, wasm = true }
 logweaver_ring = { layer = "ring" }
 logweaver = { layer = "capture" }

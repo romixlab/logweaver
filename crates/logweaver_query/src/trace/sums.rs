@@ -27,6 +27,8 @@ impl Trace {
     ///
     /// A node without one of the fields takes the value of the nearest node above it that has it: the work of a job
     /// on several machines groups under the pass and machine its unit of work names.
+    ///
+    /// The values are raw, private ones too, as [`super::Node::field`] gives them.
     #[must_use]
     pub fn sums(&self, fields: &[&str]) -> Vec<Sum> {
         let mut values: Vec<Vec<Option<String>>> = Vec::with_capacity(self.nodes.len());

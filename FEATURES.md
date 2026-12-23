@@ -349,7 +349,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ QRY-2 error-overview
 - Errors and warnings grouped by call site and by kind, with counts and first and last times.
-- `overview::Problem::read` groups `Level::Error` and `Level::Warn` marks by level and callsite name. Each group has its count and the first's message with its arguments. First and last starts are on the clock the caller names (`UTC_CLOCK` dates them), with error bounds. Errors come first, then the most frequent.
+- `overview::Problem::read` groups `Level::Error` and `Level::Warn` marks by level and callsite name. Each group has its count and the first's message with its arguments, as the caller's `Policy` shows them. First and last starts are on the clock the caller names (`UTC_CLOCK` dates them), with error bounds. Errors come first, then the most frequent.
 - Where: `crates/logweaver_query/src/overview/problems.rs`; docs in `docs/queries.md`.
 - Tested: `crates/logweaver_query/tests/it/overview.rs` (two errors of one callsite and a warning, dated in UTC).
 
@@ -369,49 +369,58 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ QRY-6 chrome-trace-export
 - A trace's spans, instants and cause links as Chrome trace event JSON, which Perfetto and `chrome://tracing` open.
-- `chrome::write` writes one process per run, one thread per lane (a pseudo-thread per async span lane, past `ASYNC_TID_BASE`). A span is a complete event, an instant a point event; a node continued or caused from elsewhere gets a flow event pair. The pair links it to its parent. Bounded by `cap`, a `Count<Item, u32>` argument (`EVENTS_MAX` the suggested default).
+- `chrome::write` writes one process per run, one thread per lane (a pseudo-thread per async span lane, past `ASYNC_TID_BASE`). A span is a complete event, an instant a point event; a node continued or caused from elsewhere gets a flow event pair. The pair links it to its parent. A `Policy` decides which values it shows. Bounded by `cap`, a `Count<Item, u32>` argument (`EVENTS_MAX` the suggested default).
 - Where: `crates/logweaver_query/src/chrome.rs`.
 - Tested: `chrome::tests` (escaping, microsecond formatting, pseudo-thread ids), `crates/logweaver_query/tests/it/chrome.rs` (the trace of QRY-1's fixture, parsed back: nesting, flow pairs, the cap, a root's remote parent).
 
-### 📋 QRY-7 find-runs
+### ✅ QRY-7 find-runs
 - The logs under the standard places with a run that touches a window, those being written included. Only the pieces the window touches open. A folder that cannot be read is part of the answer.
-- Where: `crates/logweaver_query/src/find.rs`.
+- A source opens each run and piece once and keeps it for its next question; files are read side by side. A question about a month of ten programs takes about 2 s.
+- Where: `crates/logweaver_query/src/find.rs`, `opens.rs`.
+- Tested: `crates/logweaver_query/tests/it/find.rs`, `opens::tests`.
 
-### 📋 QRY-8 lines
+### ✅ QRY-8 lines
 - The records of a window as lines in time order over many programs. They filter by unit, level, target, field, text and trace. Repeats fold into one line with a count.
 - Limits: items given, records read, bytes of a text. What a limit cuts, the answer names.
 - Where: `crates/logweaver_query/src/runs.rs`, `filter.rs`, `fold.rs`.
+- Tested: `crates/logweaver_query/tests/it/lines.rs`, unit tests of `filter.rs`, `fold.rs` and `sites.rs`.
 
-### 📋 QRY-9 why
+### ✅ QRY-9 why
 - The failures of a window by kind. Each has its cause as the logs name it, and the lines of its trace in every program. Shared field values such as a request id join lines too.
 - A cause that no line names reads "not logged". A link by time alone is never a cause.
 - Where: `crates/logweaver_query/src/why.rs`.
+- Tested: `crates/logweaver_query/tests/it/why.rs`, `faults.rs` (whole faults over several programs), `why::tests`.
 
-### 📋 QRY-10 run-ends
+### ✅ QRY-10 run-ends
 - How each run ended: finished, killed or still running. Its last lines, what its threads logged and what was lost.
 - Where: `crates/logweaver_query/src/ends.rs`.
+- Tested: `crates/logweaver_query/tests/it/ends.rs`.
 
-### 🚧 QRY-11 travelling-answers
+### ✅ QRY-11 travelling-answers
 - A question and its answer are saved types of wire line w1, so a relay carries them between PCs. The side that answers decides what the asker may see.
-- Missing: `merge`, which puts the answers of several PCs together and names those that were silent.
+- `merge` puts the answers of several PCs together and names those that were silent.
 - Where: `crates/logweaver_answer`; `crates/logweaver_query/src/merge.rs`.
-- Tested: `crates/logweaver_answer/tests/it` (round trips, evolution).
+- Tested: `crates/logweaver_answer/tests/it` (round trips, evolution), `crates/logweaver_query/tests/it/merge.rs`.
 
-### 📋 QRY-12 journal-source
-- The systemd journal as a second source of lines, read in place through `journalctl`. Its texts carry no marks, so they count as private.
+### ✅ QRY-12 journal-source
+- The systemd journal as a second source of lines, read in place through `journalctl`. Its texts carry no marks, so they count as private; so do unit descriptions and the command name a process gives itself.
 - Where: `crates/logweaver_query/src/journal.rs`.
+- Tested: `crates/logweaver_query/tests/it/journal.rs`, unit tests.
 
-### 📋 QRY-13 changes-and-spread
+### ✅ QRY-13 changes-and-spread
 - What changed before a failure, from records of target `changed` and unit starts and stops. What else failed near its time in other programs.
 - Where: `crates/logweaver_query/src/changes.rs`, `beside.rs`.
+- Tested: `crates/logweaver_query/tests/it/why.rs`, `changes::tests`.
 
-### 📋 QRY-14 history-and-silence
+### ✅ QRY-14 history-and-silence
 - Since when a kind of failure occurs and how often, steadily or in bursts; "at least since" where the files begin. What logged regularly and stopped.
 - Where: `crates/logweaver_query/src/history.rs`, `quiet.rs`.
+- Tested: `crates/logweaver_query/tests/it/history.rs`, unit tests.
 
-### 📋 QRY-15 slow-requests
-- The slowest requests of a window and where their time went, the way between processes apart.
+### ✅ QRY-15 slow-requests
+- The slowest requests of a window and where their time went, the way between processes apart. A source without spans is not read.
 - Where: `crates/logweaver_query/src/slow.rs`.
+- Tested: `crates/logweaver_query/tests/it/slow.rs`.
 
 ## PROP: across processes and hosts
 

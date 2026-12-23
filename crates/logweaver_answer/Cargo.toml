@@ -1,0 +1,33 @@
+[package]
+name = "logweaver_answer"
+description = "Questions about logs and their answers as saved types, so one PC can ask another"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+# Wire version of the questions and answers: w1, off the design line, because PCs with different versions ask each
+# other. tests/it/evolution.rs checks the source against api_snapshots/
+[package.metadata.wire_weaver]
+wire = "w1.0"
+
+[dependencies]
+# Counts and durations with their units, in their wire form and as plain numbers in JSON
+exact_units = { workspace = true, features = ["std", "counting", "information", "time", "shrink_wrap", "serde"] }
+# Levels and trace ids as records hold them
+logweaver_core = { workspace = true, features = ["std"] }
+# An answer as JSON
+serde = { workspace = true, features = ["derive", "std"] }
+# The wire form of questions and answers
+shrink_wrap = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# tests/it/evolution.rs: the source against the snapshot in api_snapshots/
+logweaver_testkit = { workspace = true }
+
+[lints]
+workspace = true

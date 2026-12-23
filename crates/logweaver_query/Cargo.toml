@@ -10,6 +10,10 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 
+[features]
+# A source over lines in memory and lines made in one call, for tests
+fakes = []
+
 [dependencies]
 # The runs' chains, their tracks and the relations of their lanes
 eventfull_core = { workspace = true, features = ["std"] }
@@ -17,23 +21,30 @@ eventfull_store = { workspace = true }
 # Ticks and spans of a lane's clock
 eventfull_time = { workspace = true, features = ["std"] }
 # Durations and counts in the answers
-exact_units = { workspace = true, features = ["time", "counting"] }
+exact_units = { workspace = true, features = ["time", "counting", "information"] }
 # The labels and keys of a run's tracks
 logweaver = { workspace = true }
+# The questions and answers
+logweaver_answer = { workspace = true }
 # The saved marks and span ids
 logweaver_core = { workspace = true, features = ["std"] }
+# What an asker sees of a private or secret field
+logweaver_redact = { workspace = true }
 # The marks' encoding in item payloads
 shrink_wrap = { workspace = true, features = ["std"] }
+
 # Track definitions and keys
 ww_tape = { workspace = true, features = ["std"] }
+# The journal's entries, which journalctl writes as JSON
+serde_json = { workspace = true }
 
 [dev-dependencies]
+# The fakes, for the integration tests
+logweaver_query = { workspace = true, features = ["fakes"] }
 # The runs the tests join, written by child processes
 logweaver_marks = { workspace = true }
 logweaver_testkit = { workspace = true }
 tempfile = { workspace = true }
-# Parses the chrome module's JSON back, to check its nesting
-serde_json = { workspace = true }
 
 [lints]
 workspace = true

@@ -745,6 +745,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "logweaver_answer"
+version = "0.9.3"
+dependencies = [
+ "exact_units",
+ "logweaver_core",
+ "logweaver_testkit",
+ "serde",
+ "shrink_wrap",
+]
+
+[[package]]
 name = "logweaver_benchmarks"
 version = "0.9.3"
 dependencies = [
@@ -850,8 +861,11 @@ dependencies = [
  "eventfull_time",
  "exact_units",
  "logweaver",
+ "logweaver_answer",
  "logweaver_core",
  "logweaver_marks",
+ "logweaver_query",
+ "logweaver_redact",
  "logweaver_testkit",
  "serde_json",
  "shrink_wrap",

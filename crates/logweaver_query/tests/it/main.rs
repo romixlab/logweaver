@@ -5,13 +5,31 @@
 #[cfg(test)]
 mod chrome;
 #[cfg(test)]
+mod ends;
+#[cfg(test)]
+mod faults;
+#[cfg(test)]
+mod find;
+#[cfg(test)]
+mod history;
+#[cfg(test)]
 mod join;
+#[cfg(test)]
+mod journal;
 #[cfg(test)]
 mod lanes;
 #[cfg(test)]
+mod lines;
+#[cfg(test)]
+mod merge;
+#[cfg(test)]
 mod overview;
 #[cfg(test)]
+mod slow;
+#[cfg(test)]
 mod trace;
+#[cfg(test)]
+mod why;
 
 #[cfg(test)]
 use std::path::Path;
