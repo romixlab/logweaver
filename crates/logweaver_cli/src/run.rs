@@ -69,7 +69,7 @@ pub(crate) fn run_asked<C: Asks>(command: &C) -> Result<Exit, Failed> {
         args.from.root.clone()
     };
     let runs = RunSource::new(&host, roots);
-    let journal = JournalSource::new(&host, Journalctl).with_runs(&runs);
+    let journal = JournalSource::new(&host, Journalctl::All).with_runs(&runs);
     let mut sources: Vec<&dyn Source> = vec![&runs];
     if !args.from.no_journal {
         sources.push(&journal);

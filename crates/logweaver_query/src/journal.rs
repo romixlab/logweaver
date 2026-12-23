@@ -113,8 +113,31 @@ impl std::error::Error for ExportError {
 ///
 /// The names of units are given as matches (`_SYSTEMD_UNIT=backupd.service`), so none can become an option or a
 /// pattern.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Journalctl;
+///
+/// Two readers that split a PC's journal, one of the system's and one of each user's, give each entry once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Journalctl {
+    /// Every entry this process may read.
+    #[default]
+    All,
+    /// The entries of system units and the kernel.
+    System,
+    /// The entries of this process's own user.
+    User,
+}
+
+impl Journalctl {
+    /// The command, with the argument that picks this part.
+    fn command(self) -> Command {
+        let mut command = journalctl();
+        command.args(match self {
+            Self::All => None,
+            Self::System => Some("--system"),
+            Self::User => Some("--user"),
+        });
+        command
+    }
+}
 
 /// Units or targets named to `journalctl` at most; with more it gives every unit's entries, and the source picks.
 const NAMES_MAX: usize = 64;
@@ -148,14 +171,14 @@ const UNIT_ENDINGS: [&str; 11] = [
 impl Export for Journalctl {
     fn entries(&self, pick: Pick<'_>, each: &mut dyn FnMut(&str) -> ControlFlow<()>) -> Result<(), ExportError> {
         match arguments(pick) {
-            Some(args) => run(journalctl().args(args), each),
+            Some(args) => run(self.command().args(args), each),
             None => Ok(()),
         }
     }
 
     fn begins(&self) -> Result<Option<Utc>, ExportError> {
         let mut first = None;
-        run(&mut journalctl(), &mut |json| {
+        run(&mut self.command(), &mut |json| {
             first = Entry::read(json).map(|entry| entry.at);
             // A damaged entry does not date the journal: the next one does
             if first.is_some() {
@@ -1118,6 +1141,20 @@ mod tests {
 
     fn owned(names: &[&str]) -> Vec<String> {
         names.iter().map(|&name| name.to_owned()).collect()
+    }
+
+    #[test]
+    fn a_part_of_the_journal_is_picked_by_its_argument() {
+        let whose = |part: Journalctl| -> Vec<String> {
+            let command = part.command();
+            let args = command.get_args().filter_map(|arg| arg.to_str());
+            args.filter(|arg| ["--system", "--user"].contains(arg))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(whose(Journalctl::All), Vec::<String>::new());
+        assert_eq!(whose(Journalctl::System), ["--system"]);
+        assert_eq!(whose(Journalctl::User), ["--user"]);
     }
 
     #[test]

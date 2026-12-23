@@ -405,7 +405,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Tested: `crates/logweaver_answer/tests/it` (round trips, evolution), `crates/logweaver_query/tests/it/merge.rs`.
 
 ### ✅ QRY-12 journal-source
-- The systemd journal as a second source of lines, read in place through `journalctl`. Its texts carry no marks, so they count as private; so do unit descriptions and the command name a process gives itself.
+- The systemd journal as a second source of lines, read in place through `journalctl`. Its texts carry no marks, so they count as private; so do unit descriptions and the command name a process gives itself. `Journalctl` reads all of it, the system's part or the user's own.
 - Where: `crates/logweaver_query/src/journal.rs`.
 - Tested: `crates/logweaver_query/tests/it/journal.rs`, unit tests.
 

@@ -9,6 +9,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 ### Added
 - `tracing` spans continue the trace of a `traceparent` field, and `traced()` starts one at each root span (PROP-6).
 - `logweaver_words`: the command's questions from arguments and answers as text or JSON lines, as a library (QRY-4).
+- `Journalctl::System` and `Journalctl::User` read one part of the journal, so two readers give no entry twice (QRY-12).
+
+### Changed
+- `Journalctl` is an enum; `Journalctl::All` is the former `Journalctl` (QRY-12).
 
 ## [0.10.1] - 2026-12-23
 
