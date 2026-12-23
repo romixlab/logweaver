@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-24
+
 ### Added
 
 - `logweaver lanes` lists each run's lanes against the most it may have, with thread, first and last mark (QRY-16).
