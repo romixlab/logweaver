@@ -189,7 +189,9 @@ fn the_run_carries_the_bundle_of_its_types() {
     let read = finish(memory_writer(Settings::default()));
     let bundles = &read.r.described().bundles;
     assert!(
-        bundles.iter().any(|b| b.as_slice() == logweaver_core::SOURCE_API_HASH),
+        bundles
+            .iter()
+            .any(|b| b.0.as_slice() == logweaver_core::SOURCE_API_HASH),
         "the bundle of logweaver_core, so the run decodes without logweaver's crates: {bundles:?}"
     );
 }

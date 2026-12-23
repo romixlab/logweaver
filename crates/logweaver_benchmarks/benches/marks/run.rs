@@ -57,9 +57,7 @@ pub fn into_run(settings: &Settings) -> io::Result<Option<IntoRun>> {
 }
 
 fn measure(settings: &Settings) -> io::Result<Option<IntoRun>> {
-    let bound = MemoryBound {
-        bytes_max: settings.run_max.get(),
-    };
+    let bound = MemoryBound::dropping(settings.run_max.get());
     let run = memory_run(bound, logweaver::run_options(options())).map_err(io::Error::other)?;
     let mut writer = Writer::new(run, logweaver::Settings::default()).map_err(io::Error::other)?;
     let records = settings

@@ -256,7 +256,7 @@ mod tests {
         }
         sampler.seal().unwrap();
         drop(sampler);
-        let reader = ChainReader::open_as(run.memory_chain().unwrap(), ReadMode::Prefix, run.owner()).unwrap();
+        let reader = ChainReader::open_as(run.memory_chain().unwrap().unwrap(), ReadMode::Prefix, run.owner()).unwrap();
         let (id, _) = reader
             .tracks()
             .find(|(_, d)| d.is_some_and(|d| d.label == "resident_bytes"))

@@ -23,7 +23,7 @@ fn the_log_calls_of_a_dependency_reach_the_run() {
     Drain::new().drain(&mut writer);
     assert!(writer.failure().is_none(), "{:?}", writer.failure());
     let run = writer.finish().unwrap();
-    let r = ChainReader::open_as(run.memory_chain().unwrap(), ReadMode::Prefix, run.owner()).unwrap();
+    let r = ChainReader::open_as(run.memory_chain().unwrap().unwrap(), ReadMode::Prefix, run.owner()).unwrap();
     run.close(CloseAs::Closed).unwrap();
 
     let tracks: Vec<_> = r.tracks().filter_map(|(id, def)| Some((id, def?.clone()))).collect();
