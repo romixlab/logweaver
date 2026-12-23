@@ -8,13 +8,15 @@
 mod error;
 mod instance;
 mod logging;
+mod passed;
 mod producer;
+mod rolls;
 
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU32};
 use std::path::{Path, PathBuf};
 
 use eventfull_core::{Actor, ActorId, RunRecordOwned};
-use eventfull_store::{ProjectLayout, ProjectOptions, RunFile, RunOptions, StoreError};
+use eventfull_store::{Outlasts, ProjectLayout, ProjectOptions, RunOptions, StoreError};
 use exact_units::{Bytes, Millis, Secs};
 use logweaver_core::Instance;
 use logweaver_marks::{Draining, Filter};
@@ -29,7 +31,10 @@ use crate::{Cutting, Echo, PrivacyRules, Settings, Writer};
 pub use error::{FinishError, StartError};
 pub use instance::{INSTANCE_ID_BYTES_MAX, INSTANCES_MAX_DEFAULT};
 pub use logging::{Logging, drop_failures, take_drop_failure};
+use passed::PASSED_MAX;
+pub use passed::{PassedOver, PassedWhy};
 pub use producer::Producer;
+pub use rolls::UNIT_RUNS_MAX;
 
 /// The [`Producer`] of the calling crate: its binary's name, else its package's, and its package's version.
 ///
@@ -131,6 +136,10 @@ enum FilterFrom {
 /// ([`Self::instance`]), `logs/app-id`, then `logs/app-id_1` and on. The run records which ([`Instance`]), and
 /// [`Logging::path`] names the project taken.
 ///
+/// A program in its standard place ([`Setup::unit`]) may run for one log line, thousands of times a day. Its project
+/// takes [`UNIT_RUNS_MAX`] runs; the next start begins `log+1` beside it ([`Self::runs_max`]). A run in progress keeps
+/// its project.
+///
 /// [`Setup::new`] fills in the defaults; each method replaces one.
 ///
 /// | Part | Default |
@@ -142,13 +151,15 @@ enum FilterFrom {
 /// | keep | [`Keep::default`]: every piece |
 /// | privacy | what each callsite marks, no rule by field name: [`Self::privacy`] |
 /// | echo | none: [`Self::echo`] writes records as text lines to stdout |
+/// | runs per project | no limit; [`UNIT_RUNS_MAX`] for a unit |
+/// | outlasts | as the run's options say, a power failure; the process alone for a unit: [`Self::outlasts`] |
 /// | instances | none named, [`INSTANCES_MAX_DEFAULT`] projects tried |
 /// | project | piece files, actor 0, the machine's host name, wall times as read |
 /// | run | [`RunOptions::live`] with no cut of its own, and [`crate::run_options`] on top |
 pub struct Setup {
     path: PathBuf,
-    /// Whether the start makes the folder the project lies in: a standard place is made at a program's first start.
-    makes_folder: bool,
+    /// Whether the project lies in its unit's folder: a start makes the folder, and a trim counts all projects in it.
+    in_unit: bool,
     producer: Producer,
     filter: FilterFrom,
     drain_every: Millis<u64>,
@@ -156,6 +167,8 @@ pub struct Setup {
     cutting: Cutting,
     instance: Option<String>,
     instances_max: NonZeroU16,
+    runs_max: Option<NonZeroU32>,
+    outlasts: Option<Outlasts>,
     project: ProjectOptions,
     run: RunOptions,
     probe: Option<Box<dyn Probe>>,
@@ -173,6 +186,8 @@ impl std::fmt::Debug for Setup {
             .field("settings", &self.settings)
             .field("instance", &self.instance)
             .field("instances_max", &self.instances_max)
+            .field("runs_max", &self.runs_max)
+            .field("outlasts", &self.outlasts)
             .field("sampled", &self.probe.is_some())
             .field("privacy", &self.privacy)
             .field("echo", &self.echo)
@@ -198,7 +213,7 @@ impl Setup {
         run.cut = CutPolicy::default();
         Self {
             path: path.into(),
-            makes_folder: false,
+            in_unit: false,
             producer,
             filter: FilterFrom::Env(Filter::OFF),
             drain_every: DRAIN_EVERY_DEFAULT,
@@ -206,6 +221,8 @@ impl Setup {
             cutting: Cutting::default(),
             instance: None,
             instances_max: INSTANCES_MAX_DEFAULT,
+            runs_max: None,
+            outlasts: None,
             project,
             run,
             probe: None,
@@ -215,7 +232,10 @@ impl Setup {
     }
 
     /// A setup of a run by `producer` in the standard place of the program named `unit`, as `env` gives it
-    /// ([`Env::project`]), so a reader finds its log by the name alone. It keeps [`UNIT_KEEP`].
+    /// ([`Env::project`]), so a reader finds its log by the name alone.
+    ///
+    /// It keeps [`UNIT_KEEP`], counted over all projects of the unit. Its project takes [`UNIT_RUNS_MAX`] runs
+    /// ([`Self::runs_max`]), and its runs end without waiting for the disk ([`Self::outlasts`]).
     ///
     /// The start makes the unit's folder when it is missing, open to its user alone.
     ///
@@ -226,7 +246,9 @@ impl Setup {
     /// When `unit` names no folder alone, or the environment gives no place.
     pub fn unit(unit: &str, producer: Producer, env: &Env) -> Result<Self, PlaceError> {
         let mut setup = Self::new(env.project(unit)?, producer).keep(UNIT_KEEP);
-        setup.makes_folder = true;
+        setup.in_unit = true;
+        setup.runs_max = Some(UNIT_RUNS_MAX);
+        setup.outlasts = Some(Outlasts::Process);
         Ok(setup)
     }
 
@@ -240,10 +262,32 @@ impl Setup {
         self
     }
 
-    /// Tries at most `max` projects at the start, the first included; when other processes hold them all, the start
-    /// is refused ([`StartError::Held`]).
+    /// Takes the next project at the start until other processes hold `max` of them, the first included; the start is
+    /// then refused ([`StartError::Held`]).
+    ///
+    /// A project passed over for what it holds ([`PassedOver`]) is not counted.
     pub fn instances_max(mut self, max: NonZeroU16) -> Self {
         self.instances_max = max;
+        self
+    }
+
+    /// Begins the next project once one holds `max` runs, `None` for never: `path+1`, `path+2` and on, each beside the
+    /// one before, for a program that starts often. A start reads what the runs before it left in its project, so its
+    /// time grows with them.
+    ///
+    /// The keep rule counts all projects of a unit ([`Self::unit`]), and only the one written of a project at a path of
+    /// your own.
+    pub fn runs_max(mut self, max: Option<NonZeroU32>) -> Self {
+        self.runs_max = max;
+        self
+    }
+
+    /// What the run's end waits for, in place of what [`Self::run_options`] says.
+    ///
+    /// With [`Outlasts::Process`] it does not wait for the disk, which takes most of a short run's time. A power
+    /// failure may then take the newest runs; a record at the error level is waited for all the same.
+    pub fn outlasts(mut self, outlasts: Outlasts) -> Self {
+        self.outlasts = Some(outlasts);
         self
     }
 
@@ -252,7 +296,8 @@ impl Setup {
         self.cut_rule(cut)
     }
 
-    /// Keeps the pieces `keep` keeps: the writer trims the oldest others at its start and after each cut.
+    /// Keeps the pieces `keep` keeps: the writer trims the oldest others after each cut, and as it begins the next
+    /// project of a unit.
     pub fn keep(self, keep: Keep) -> Self {
         self.keep_rule(keep)
     }
@@ -336,15 +381,18 @@ impl Setup {
     }
 
     /// Opens the application's project, or creates it, begins a run in it, puts the filter in force and starts the
-    /// drain thread; the writer trims the oldest pieces the keep rule lets go.
+    /// drain thread.
     ///
     /// The marks are the process's: one guard at a time. A start while another guard lives is refused.
+    ///
+    /// A project that cannot be opened for what it holds, and one that a build with another file format began, is left
+    /// as it is, and the next one is taken: [`Logging::passed_over`].
     ///
     /// # Errors
     ///
     /// When a guard lives already, the filter, the producer's version or the instance id does not parse, other
-    /// processes hold every project tried, a project cannot be opened or written, the writer cannot begin, or the
-    /// thread cannot be started. Nothing is left running then, and the filter in force before stays.
+    /// processes hold every project tried, the system refuses to open or write a project, the writer cannot begin, or
+    /// the thread cannot be started. Nothing is left running then, and the filter in force before stays.
     pub fn start(self) -> Result<Logging, StartError> {
         let claim = logging::Claim::take()?;
         let filter = match self.filter {
@@ -356,36 +404,42 @@ impl Setup {
             instance::check_id(id)?;
         }
         let mut record = self.producer.record()?;
-        let options = crate::run_options(self.run);
+        let mut options = crate::run_options(self.run);
+        if let Some(outlasts) = self.outlasts {
+            options.outlasts = outlasts;
+        }
+        let syncs_errors = options.outlasts == Outlasts::Process;
         let mut project = self.project.clone();
         project.label = self.cutting.label_now();
         if let Some(wall) = self.cutting.wall_clock() {
             project.wall = wall;
         }
-        if self.makes_folder {
+        if self.in_unit {
             make_folder(&self.path)?;
         }
-        let mut taken = None;
-        for (fallback, path) in instance::candidates(&self.path, id, self.instances_max) {
-            record.application = Some(instance_item(Instance { id, fallback })?);
-            match open_run(&path, project.clone(), &record, options.clone()) {
-                Ok(run) => {
-                    taken = Some(run);
-                    break;
-                }
-                Err(e) if instance::held(&e) => {}
-                Err(e) => return Err(e.into()),
+        let place = Place {
+            path: &self.path,
+            id,
+            instances_max: self.instances_max,
+            runs_max: self.runs_max,
+        };
+        let (rolls::Begun { run, created }, passed) = place.begin(&project, &mut record, &options)?;
+        let path = run.path().map(PathBuf::from);
+        let mut cutting = self.cutting;
+        if self.in_unit
+            && let Some(path) = &path
+        {
+            cutting = cutting.unit(path.clone());
+            if created {
+                cutting = cutting.trim_first();
             }
         }
-        let Some(run) = taken else {
-            return Err(StartError::Held {
-                tried: self.instances_max,
-            });
-        };
-        let path = run.path().map(PathBuf::from);
         let mut writer = Writer::new(run, self.settings)?
             .privacy(self.privacy)
-            .cutting(self.cutting)?;
+            .cutting(cutting)?;
+        if syncs_errors {
+            writer = writer.sync_errors();
+        }
         if let Some(probe) = self.probe {
             writer = writer.sample(probe)?;
         }
@@ -397,7 +451,16 @@ impl Setup {
         let before = logweaver_marks::filter();
         logweaver_marks::set_filter(filter);
         match Draining::start(writer, self.drain_every) {
-            Ok(draining) => Ok(Logging::new(draining, (path, trimmer, unmatched), claim)),
+            Ok(draining) => {
+                passed.iter().for_each(PassedOver::log);
+                let told = logging::Told {
+                    path,
+                    passed,
+                    trimmer,
+                    unmatched,
+                };
+                Ok(Logging::new(draining, told, claim))
+            }
             Err(e) => {
                 logweaver_marks::set_filter(before);
                 Err(StartError::Drain(e))
@@ -423,14 +486,67 @@ fn make_folder(path: &Path) -> Result<(), StoreError> {
     })
 }
 
-/// Opens the project at `path`, or creates it, and begins the run of `record` in it.
-fn open_run(
-    path: &Path,
-    project: ProjectOptions,
-    record: &RunRecordOwned,
-    options: RunOptions,
-) -> Result<RunFile, StoreError> {
-    RunFile::open(path, project, record, options)
+/// Where a start looks for its project.
+struct Place<'a> {
+    path: &'a Path,
+    id: Option<&'a str>,
+    instances_max: NonZeroU16,
+    runs_max: Option<NonZeroU32>,
+}
+
+impl Place<'_> {
+    /// Begins the run of `record` in the first project that no other process holds and this build can go on in, and
+    /// the projects passed over for what they hold. The record's application item says how many lie before it.
+    fn begin(
+        &self,
+        project: &ProjectOptions,
+        record: &mut RunRecordOwned,
+        options: &RunOptions,
+    ) -> Result<(rolls::Begun, Vec<PassedOver>), StartError> {
+        let names = match self.runs_max {
+            Some(_) => rolls::names(self.path)?,
+            None => Vec::new(),
+        };
+        let project = &options.project(project.clone());
+        let mut passed = Vec::new();
+        let mut held = 0_u16;
+        let tries_max = self.instances_max.get().saturating_add(PASSED_MAX);
+        for (fallback, path) in instance::candidates(self.path, self.id, tries_max) {
+            record.application = Some(instance_item(Instance { id: self.id, fallback })?);
+            let wanted = rolls::Wanted {
+                record,
+                project,
+                run: options,
+                runs_max: self.runs_max,
+            };
+            let begun = if self.runs_max.is_some() {
+                rolls::begin(&path, &names, &wanted, &mut passed)?
+            } else {
+                match rolls::look(&path, &wanted)? {
+                    rolls::Look::Begun(begun) => Some(begun),
+                    rolls::Look::Passed(project) => {
+                        passed.push(project);
+                        continue;
+                    }
+                    rolls::Look::Held | rolls::Look::Full => None,
+                }
+            };
+            if let Some(begun) = begun {
+                return Ok((begun, passed));
+            }
+            held = held.saturating_add(1);
+            if held >= self.instances_max.get() {
+                break;
+            }
+        }
+        Err(if passed.is_empty() {
+            StartError::Held {
+                tried: self.instances_max,
+            }
+        } else {
+            StartError::NoneOpened { held, passed }
+        })
+    }
 }
 
 /// `instance` as the run record's application item.

@@ -257,8 +257,8 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - An application's runs go into its one project, a folder of piece files, a piece per local day by default; each piece decodes alone. Cut by calendar period (hour, day, week, month; local, UTC or fixed zone), bytes or age; any trigger cuts.
 - Pieces are trimmed by a keep time, total bytes or count, oldest first. `Setup::cut`, `keep`, `cut_rule` and `keep_rule` set the policies; the defaults are a local day, 64 MiB and keep everything.
 - `Setup::start` opens the project when it exists, else creates it, and begins a new run: starts in one day write their runs into one piece. A run a killed process left open is recovered at the next start.
-- Instances: without an instance id a start takes the first project no other process holds (`app`, `app_1`, `app_2`, ...); with `Setup::instance(id)` its own (`app-id`), numbered on a clash. `instances_max` (16) bounds the projects tried; `Logging::path()` names the one taken. The run record's application item is a `logweaver_core::Instance`: the id and the projects passed over.
-- The writer cuts at the first drain where the rule is due. It seals its lanes, cuts with the period's label (`00000003-2026-12-13.wwt`) and writes a map segment to UTC. It trims at start, after each cut and on `Logging::trim()`. A failed delete takes the piece off the project all the same (eventfull's `Trimmed::left`). It is counted (`Logging::trim_failures`, the first error kept), the project writes on, and the next trim deletes the file.
+- Instances: without an instance id a start takes the first project no other process holds (`app`, `app_1`, `app_2`, ...); with `Setup::instance(id)` its own (`app-id`), numbered on a clash. `instances_max` (16) bounds the projects held by others that a start tries; `Logging::path()` names the one taken. The run record's application item is a `logweaver_core::Instance`: the id and the projects passed over.
+- The writer cuts at the first drain where the rule is due. It seals its lanes, cuts with the period's label (`00000003-2026-12-13.wwt`) and writes a map segment to UTC. It trims after each cut and on `Logging::trim()`. A failed delete takes the piece off the project all the same (eventfull's `Trimmed::left`). It is counted (`Logging::trim_failures`, the first error kept), the project writes on, and the next trim deletes the file.
 - Decisions take time as a `Now` from a `NowSource` (`Setup::now`): wall time, host clock and zone. `Cut` cuts when `now` lies in a later period than the piece's first record, so a clock set back never cuts twice for one label. `Keep` never takes the piece being written. The calendar is `jiff`.
 - The project's entries are dated by that `Now` too, so a piece's start is its cut's time. Every cut is the writer's: the store's own cut by size is off.
 - Built for pieces that decode alone: callsites on a keyed state track, the filter and boosts in force on state tracks.
@@ -306,6 +306,8 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver/src/places.rs`; `Setup::unit` and `make_folder` in `setup/mod.rs`.
 - Tested: `places::tests`, `crates/logweaver/tests/it/places.rs`.
 
+- A program that runs for one line: CAP-36.
+
 ### ✅ CAP-32 echo-repeats
 - `Echo::repeats` writes the first lines of a callsite in each period, then one line with the count of the rest. The run keeps every record.
 - Where: `crates/logweaver/src/repeats.rs`; `count_line` in `echo.rs`.
@@ -323,6 +325,24 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Limit: a span's values keep 128 bytes in its mark.
 - Where: `crates/logweaver_marks/src/mark.rs`; `layer.rs` and `recorder.rs` of `logweaver_tracing`.
 - Tested: `an_info_event_keeps_every_field_when_the_layer_is_told_to` in `crates/logweaver_tracing/tests/it/layer.rs`.
+
+### ✅ CAP-36 short-runs
+- A unit's project takes `UNIT_RUNS_MAX` (16) runs; the next start begins `log+1` beside it. `+N` follows a full project, `_N` belongs to a process that ran at the same time. `Setup::runs_max` changes it or turns it off.
+- A start counts the runs under the project's lock, so starts at once never overfill one. A project damaged at its end by a power failure is left readable, and the next is begun.
+- A start reads no old piece and trims only when it began a project. The keep rule counts all projects of the unit by the names, sizes and times of their files, and removes whole ones. None is opened; one that a process holds stays.
+- A unit's run ends without waiting for the disk (`Setup::outlasts`). A record at the error level waits at the next seal.
+- Built on eventfull's CORE-218 to CORE-220 and ww_tape's FMT-29.
+- Where: `crates/logweaver/src/setup/rolls.rs`, `others.rs`, `cutting.rs` (`trim_once`), `writer.rs` (`sync_errors`).
+- Tested: `crates/logweaver/tests/it/rolls.rs`, with processes at once, a lost page and the bytes of a run after 100 others. Cost: BENCH-5.
+
+### ✅ CAP-37 passed-over-projects
+- A start leaves a project it cannot open for what it holds, and takes the next. So it does with one that a build with another file format began. An error of the system stays an error.
+- The format is what the first piece states: the wires of `eventfull_core` and `ww_tape`. It is read from the piece's first 64 KiB before the project is opened. A format change that bumps neither wire is not seen.
+- `Logging::passed_over` gives each project with its reason; the log begins with a record `log.passed_over` for each. `StartError::NoneOpened` after 64.
+- Builds of two formats that take turns in a unit each go on in their own newest project.
+- A trim reads another project of the unit before it removes it. One it cannot read stays and is told: `TrimError::Unread`.
+- Where: `crates/logweaver/src/setup/passed.rs`, `rolls.rs`, `others.rs` (`remove`).
+- Tested: `crates/logweaver/tests/it/project.rs` and `rolls.rs`, with a project written by eventfull 0.130 (`tests/it/data`).
 
 ## RING: application to collector
 
@@ -533,6 +553,14 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Pinned to the performance cores, `layer()`'s `info_span!` off missed once in 9 runs, at 2.22 ns, with the floors at their usual values (CAP-19). The off path is `tracing`'s level check alone.
 - On two clusters, a run's time varies by about 10 ns with where its threads run. Pinned to one cluster it varies by 0.3 ns.
 - Where: the `off` measurements of `crates/logweaver_benchmarks/benches`; the `marks` bench's 2 ns limit likely too.
+
+### 🚧 BENCH-5 one-line-run
+- `--bench start`: a program that runs for one line in its standard place, after 10, 500 and 5,000 runs. It measures whole projects, so the start that makes one counts. Goal: under 10 ms and 10 KB a run, the same at each count.
+- On a laptop's btrfs disk at load 9: p50 5.5 ms after 10 runs and 7.3 ms after 5,000. p99 is 18 to 24 ms. A run adds 30.7 KB at each count.
+- Before CAP-36 it grew: 127 to 146 ms and 272 KB a run after 50 runs.
+- By the runs a project takes, at load 18: 8 gives a p50 of 6.7 ms and 41 KB. 16 gives 9.1 to 9.4 ms and 31 KB. 24 gives 13 to 18 ms and 28 KB. 64 gives 22 ms and 25 KB. On a quieter PC, 32 gives 8.5 ms.
+- Left: a run adds 20.5 KB, of which 9 KB index, 4.7 KB close and 6.7 KB records. A new project adds 147 KB more, its types' schemas. The bench's limit is 32 KiB until these shrink.
+- Where: `crates/logweaver_benchmarks/benches/start/main.rs`.
 
 ## BUILD: build and tooling
 

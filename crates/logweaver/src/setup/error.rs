@@ -7,6 +7,7 @@ use eventfull_store::StoreError;
 use exact_units::{Count, units};
 use logweaver_marks::FilterError;
 
+use super::PassedOver;
 use crate::WriteError;
 
 /// Why [`crate::Setup::start`] started nothing.
@@ -25,6 +26,13 @@ pub enum StartError {
         /// The projects tried.
         tried: NonZeroU16,
     },
+    /// Every project the start tried is held by another process or cannot be gone on in ([`PassedOver`]).
+    NoneOpened {
+        /// Those other processes hold.
+        held: u16,
+        /// Those passed over for what they hold, in the order tried.
+        passed: Vec<PassedOver>,
+    },
     /// The project could not be opened or created, or the run not begun in it.
     Store(StoreError),
     /// The writer could not begin its run or its sampler.
@@ -41,6 +49,11 @@ impl fmt::Display for StartError {
             Self::Version(text) => write!(f, "the producer's version `{text}` is not a semantic version"),
             Self::Instance(id) => write!(f, "the instance id `{id}` does not name a file alone"),
             Self::Held { tried } => write!(f, "other processes hold all {tried} projects tried"),
+            Self::NoneOpened { held, passed } => write!(
+                f,
+                "no log project could be opened: other processes hold {held}, and {} were passed over",
+                passed.len()
+            ),
             Self::Store(_) => f.write_str("the run's project could not be opened"),
             Self::Write(_) => f.write_str("the writer could not begin"),
             Self::Drain(_) => f.write_str("the drain thread could not be started"),
@@ -53,6 +66,9 @@ impl std::error::Error for StartError {
         match self {
             Self::Filter(e) => Some(e),
             Self::Store(e) => Some(e),
+            Self::NoneOpened { passed, .. } => passed
+                .first()
+                .map(|first| -> &(dyn std::error::Error + 'static) { first }),
             Self::Write(e) => Some(e),
             Self::Drain(e) => Some(e),
             Self::Running | Self::Version(_) | Self::Instance(_) | Self::Held { .. } => None,

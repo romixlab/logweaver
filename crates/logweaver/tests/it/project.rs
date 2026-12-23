@@ -7,7 +7,7 @@ use std::process::{Child, Stdio};
 
 use eventfull_core::{Actor, ActorId};
 use eventfull_store::{ProjectFile, ProjectLayout, ProjectOptions};
-use logweaver::{Logging, Producer, Setup};
+use logweaver::{Logging, PassedWhy, Producer, Setup};
 use logweaver_core::InstanceOwned;
 use logweaver_marks::{Filter, Level, info};
 use shrink_wrap::prelude::*;
@@ -123,6 +123,165 @@ fn a_start_with_every_project_held_is_refused() {
     for project in held {
         project.close().unwrap();
     }
+}
+
+/// The piece files of the project at `path` with their bytes, by name.
+fn files(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files: Vec<_> = std::fs::read_dir(path)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .map(|file| (file.clone(), std::fs::read(&file).unwrap()))
+        .collect();
+    files.sort();
+    files
+}
+
+/// Makes the project at `path` with one run, then damages its head, which no open repairs. Its files as they are then.
+fn damaged(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    app(path).start().unwrap().finish().unwrap();
+    let (file, mut bytes) = files(path).pop().unwrap();
+    bytes.iter_mut().take(64).for_each(|byte| *byte ^= 0xff);
+    std::fs::write(file, bytes).unwrap();
+    files(path)
+}
+
+/// Puts a project at `path` as logweaver 0.9.3 with eventfull 0.130 wrote it: one closed run of one mark, of
+/// `eventfull_core` w4.15. Its files.
+fn of_an_older_build(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    std::fs::create_dir(path).unwrap();
+    std::fs::write(
+        path.join("00000000-2026-12-23.wwt"),
+        include_bytes!("data/project-eventfull-0.130.wwt"),
+    )
+    .unwrap();
+    files(path)
+}
+
+#[test]
+fn a_project_that_cannot_be_read_is_left_and_the_log_goes_into_the_next_one() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("app");
+    let before = damaged(&path);
+    let next = root.path().join("app_1");
+    // the second start tries the first project again and continues the numbered one
+    for runs in 1..=2 {
+        let logging = app(&path).start().unwrap();
+        assert_eq!(logging.path(), Some(next.as_path()));
+        assert_eq!(logging.passed_over().len(), 1, "{:?}", logging.passed_over());
+        let passed = logging.passed_over().first().unwrap();
+        assert_eq!(passed.path, path);
+        assert!(matches!(passed.why, PassedWhy::Unreadable(_)), "{passed:?}");
+        assert!(passed.to_string().contains(path.to_str().unwrap()), "{passed}");
+        info!("project.mark");
+        logging.finish().unwrap();
+        assert_eq!(ProjectFile::read_state(&next).unwrap().runs.len(), runs);
+        assert_eq!(files(&path), before, "left as it is");
+    }
+    assert_eq!(
+        instances(&next),
+        [1, 1].map(|fallback| InstanceOwned { id: None, fallback })
+    );
+    let (_, marks) = crate::common::read_file(&next);
+    assert_eq!(
+        marks,
+        ["log.passed_over", "project.mark"],
+        "the log begins with the warning"
+    );
+}
+
+#[test]
+fn a_project_of_an_older_format_is_left_to_the_build_that_began_it() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("app");
+    let before = of_an_older_build(&path);
+    assert_eq!(
+        ProjectFile::read_state(&path).unwrap().runs.len(),
+        1,
+        "this build reads it"
+    );
+    let next = root.path().join("app_1");
+    for runs in 1..=2 {
+        let logging = app(&path).start().unwrap();
+        assert_eq!(logging.path(), Some(next.as_path()));
+        assert_eq!(logging.passed_over().len(), 1, "{:?}", logging.passed_over());
+        let passed = logging.passed_over().first().unwrap();
+        assert!(
+            matches!(&passed.why, PassedWhy::OtherFormat { krate: "eventfull_core", project, writes }
+                if project.to_string() == "w4.15" && *writes == eventfull_core::VERSION),
+            "{passed:?}"
+        );
+        logging.finish().unwrap();
+        assert_eq!(
+            ProjectFile::read_state(&next).unwrap().runs.len(),
+            runs,
+            "its own is gone on in"
+        );
+        assert_eq!(files(&path), before, "not a byte is added");
+    }
+}
+
+#[test]
+fn a_start_goes_on_in_a_project_of_its_own_format_and_passes_none_over() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("app");
+    for _ in 0..2 {
+        let logging = app(&path).start().unwrap();
+        assert_eq!(logging.path(), Some(path.as_path()));
+        assert!(logging.passed_over().is_empty(), "{:?}", logging.passed_over());
+        logging.finish().unwrap();
+    }
+    let held = hold(&path);
+    let logging = app(&path).start().unwrap();
+    assert!(logging.passed_over().is_empty(), "a held project is no failure");
+    logging.finish().unwrap();
+    held.close().unwrap();
+}
+
+/// Projects that cannot be read take nothing off the number of those other processes may hold, but have a bound.
+#[test]
+fn a_start_says_which_projects_it_passed_over_when_none_opens() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("app");
+    std::fs::write(&path, b"").unwrap();
+    let held = hold(&root.path().join("app_1"));
+    let max = std::num::NonZeroU16::MIN;
+    let refused = app(&path).instances_max(max).start();
+    assert!(
+        matches!(&refused, Err(logweaver::StartError::NoneOpened { held: 1, passed })
+            if passed.iter().map(|p| &p.path).eq([&path])),
+        "{refused:?}"
+    );
+    held.close().unwrap();
+    app(&path).instances_max(max).start().unwrap().finish().unwrap();
+
+    for n in 1..100 {
+        let file = root.path().join(format!("all_{n}"));
+        std::fs::write(file, b"").unwrap();
+    }
+    std::fs::write(root.path().join("all"), b"").unwrap();
+    let refused = app(&root.path().join("all")).start();
+    assert!(
+        matches!(&refused, Err(logweaver::StartError::NoneOpened { held: 0, passed }) if passed.len() < 100),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn an_error_of_the_disk_is_no_reason_to_take_the_next_project() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("file");
+    std::fs::write(&file, b"").unwrap();
+    // no folder can be made under a file
+    let refused = app(&file.join("app")).start();
+    assert!(matches!(refused, Err(logweaver::StartError::Store(_))), "{refused:?}");
+
+    // a project its user may not write
+    let path = root.path().join("app");
+    app(&path).start().unwrap().finish().unwrap();
+    let (piece, _) = files(&path).pop().unwrap();
+    std::fs::set_permissions(piece, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+    let refused = app(&path).start();
+    assert!(matches!(refused, Err(logweaver::StartError::Store(_))), "{refused:?}");
 }
 
 /// The child: starts logging into the project `ROLE` names, prints the project taken, marks and drains, and waits

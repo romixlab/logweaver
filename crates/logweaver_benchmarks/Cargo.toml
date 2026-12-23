@@ -57,5 +57,10 @@ harness = false
 name = "tracing_floor"
 harness = false
 
+# A run of one line over a project of many runs: its time and the bytes it adds (BENCH-5)
+[[bench]]
+name = "start"
+harness = false
+
 [lints]
 workspace = true
