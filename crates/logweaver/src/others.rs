@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use eventfull_store::StoreError;
+use eventfull_store::{ProjectFile, StoreError};
 use exact_units::Bytes;
 use jiff::Timestamp;
 use ww_tape_fs::{FileSink, FsError, chain::piece_files};
@@ -23,7 +23,7 @@ pub(crate) struct Other {
     pub(crate) piece: Piece,
 }
 
-/// The projects beside `own` in its unit's folder, the longest unwritten first. None of their files is opened.
+/// The projects beside `own` in its unit's folder, the longest unwritten first. None of their files is opened to list them.
 pub(crate) fn others(own: &Path) -> Result<Vec<Other>, StoreError> {
     let Some(folder) = own.parent() else {
         return Ok(Vec::new());
@@ -74,23 +74,39 @@ fn other(path: PathBuf) -> Result<Option<Other>, StoreError> {
     }))
 }
 
+/// What became of a project that a trim let go.
+#[derive(Debug)]
+pub(crate) enum Removed {
+    /// It went, with so many piece files: none while a process writes it, or when one wrote it since it was listed.
+    Files(usize),
+    /// It stays: this build cannot read it, so it cannot tell what would be lost.
+    Unread(StoreError),
+}
+
 impl Other {
-    /// Removes the project: how many piece files went. None go while a process writes it, or when one wrote it since
-    /// it was listed.
+    /// The project's folder.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Removes the project, unless this build cannot read it (CAP-37).
     ///
     /// The oldest go first, so a removal cut short leaves a project that reads. The newest one's lock is held until
     /// the folder is gone: a start that opened the file before looks for the folder once it has the lock.
-    pub(crate) fn remove(&self) -> Result<usize, StoreError> {
+    pub(crate) fn remove(&self) -> Result<Removed, StoreError> {
         let Some(newest) = self.files.last() else {
-            return Ok(0);
+            return Ok(Removed::Files(0));
         };
         let lock = match FileSink::reopen(newest) {
             Ok(Some(lock)) => lock,
-            Ok(None) | Err(FsError::Locked(_)) => return Ok(0),
-            Err(e) => return Err(StoreError::Read(Box::new(e))),
+            Ok(None) | Err(FsError::Locked(_)) => return Ok(Removed::Files(0)),
+            Err(e) => return Ok(Removed::Unread(StoreError::Read(Box::new(e)))),
         };
         if size_and_time(newest)?.is_none_or(|(_, at)| at != self.written) {
-            return Ok(0);
+            return Ok(Removed::Files(0));
+        }
+        if let Err(e) = ProjectFile::read_state(&self.path) {
+            return Ok(Removed::Unread(e));
         }
         let mut removed = 0_usize;
         for file in &self.files {
@@ -99,7 +115,7 @@ impl Other {
         }
         std::fs::remove_dir_all(&self.path).map_err(failed(&self.path))?;
         drop(lock);
-        Ok(removed)
+        Ok(Removed::Files(removed))
     }
 }
 

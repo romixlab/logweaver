@@ -10,11 +10,12 @@
 //!
 //! | Name | The project |
 //! |---|---|
-//! | `log_1`, `log_2` | of a process that ran while others wrote the ones before ([`crate::Setup::instances_max`]) |
+//! | `log_1`, `log_2` | of a process that ran while others wrote the ones before ([`crate::Setup::instances_max`]), or that left those ([`crate::PassedOver`]) |
 //! | `log-ID` | of the instance `ID` ([`crate::Setup::instance`]) |
-//! | `log+1`, `log_1+1`, `log-ID+1` | begun after the one before was full ([`crate::Setup::runs_max`]) |
+//! | `log+1`, `log_1+1`, `log-ID+1` | begun after the one before was full ([`crate::Setup::runs_max`]), or left for what it holds ([`crate::PassedOver`]) |
 //!
-//! So `log` and `log_1` may hold runs of one moment, and `log+1` only runs later than those of `log`.
+//! So `log` and `log_1` may hold runs of one moment. `log+1` holds only runs later than those of `log`, unless builds of
+//! different file formats take turns: each goes on in its own.
 
 use std::ffi::OsString;
 use std::fmt;

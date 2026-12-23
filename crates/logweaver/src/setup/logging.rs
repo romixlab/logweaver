@@ -8,7 +8,7 @@ use eventfull_store::{CloseAs, RunClosed};
 use exact_units::{Count, units};
 use logweaver_marks::Draining;
 
-use super::{FinishError, StartError};
+use super::{FinishError, PassedOver, StartError};
 use crate::privacy::Unmatched;
 use crate::{TrimError, Trimmer, Writer};
 
@@ -51,30 +51,40 @@ impl Drop for Claim {
 #[derive(Debug)]
 pub struct Logging {
     draining: Option<Draining<Writer>>,
-    path: Option<PathBuf>,
-    trimmer: Option<Trimmer>,
-    unmatched: Unmatched,
+    told: Told,
     _claim: Claim,
 }
 
+/// What the guard tells of its start and of its writer.
+#[derive(Debug)]
+pub(super) struct Told {
+    pub(super) path: Option<PathBuf>,
+    pub(super) passed: Vec<PassedOver>,
+    pub(super) trimmer: Option<Trimmer>,
+    pub(super) unmatched: Unmatched,
+}
+
 impl Logging {
-    pub(super) fn new(
-        draining: Draining<Writer>,
-        (path, trimmer, unmatched): (Option<PathBuf>, Option<Trimmer>, Unmatched),
-        claim: Claim,
-    ) -> Self {
+    pub(super) fn new(draining: Draining<Writer>, told: Told, claim: Claim) -> Self {
         Self {
             draining: Some(draining),
-            path,
-            trimmer,
-            unmatched,
+            told,
             _claim: claim,
         }
     }
 
-    /// The project the run is written into: the first that no other process held.
+    /// The project the run is written into: the first that no other process held and this build can go on in.
     pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
+        self.told.path.as_deref()
+    }
+
+    /// The projects the start passed over for what they hold, in the order tried: none in most starts.
+    ///
+    /// Each is left as it is, and the log begins with a record `log.passed_over` for it: a warning when the project
+    /// cannot be opened, else at the info level. The filter may leave these records out. The next start tries them
+    /// again. Projects held by other processes are not among them.
+    pub fn passed_over(&self) -> &[PassedOver] {
+        &self.told.passed
     }
 
     /// The names of the [`Setup::privacy`](super::Setup::privacy) rules that matched no field yet, in order.
@@ -82,7 +92,7 @@ impl Logging {
     /// Such a rule hides nothing: its name is misspelt, its field was renamed, or no call that has the field was
     /// recorded and drained yet. Ask late, such as before [`Self::finish`].
     pub fn unmatched_rules(&self) -> Vec<String> {
-        self.unmatched.names()
+        self.told.unmatched.names()
     }
 
     /// Trims the project's oldest pieces that the keep rule lets go, at the next drain, and waits for it: how many
@@ -93,17 +103,17 @@ impl Logging {
     /// When the store failed in the trim, or left files of the pieces it took off ([`TrimError::Left`]); either is
     /// counted in [`Self::trim_failures`] too.
     pub fn trim(&self) -> Result<usize, TrimError> {
-        self.trimmer.as_ref().ok_or(TrimError::Stopped)?.trim()
+        self.told.trimmer.as_ref().ok_or(TrimError::Stopped)?.trim()
     }
 
     /// Trims that failed since the start; the pieces each left are tried again at the next trim.
     pub fn trim_failures(&self) -> Count<units::Event, u64> {
-        self.trimmer.as_ref().map_or(Count::new(0), Trimmer::failures)
+        self.told.trimmer.as_ref().map_or(Count::new(0), Trimmer::failures)
     }
 
     /// Takes the first error of the writer's own trims, after its cuts and as it begins a project, if any not taken yet.
-    pub fn take_trim_failure(&self) -> Option<eventfull_store::StoreError> {
-        self.trimmer.as_ref().and_then(Trimmer::take_failure)
+    pub fn take_trim_failure(&self) -> Option<TrimError> {
+        self.told.trimmer.as_ref().and_then(Trimmer::take_failure)
     }
 
     /// Stops the drain thread after a last drain, then finishes and closes the run.

@@ -1,6 +1,5 @@
-//! Which project of the application a start takes: the first that no other process holds.
+//! Which project of the application a start takes: the first that no other process holds and this build can go on in.
 
-use std::error::Error;
 use std::ffi::OsString;
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
@@ -9,9 +8,10 @@ use eventfull_store::StoreError;
 use ww_tape_fs::FsError;
 
 use super::StartError;
+use super::passed::caused;
 
-/// The projects a start tries at most unless [`Setup::instances_max`](crate::Setup::instances_max) says otherwise:
-/// the first and 15 numbered ones.
+/// The projects held by other processes that a start tries at most, unless
+/// [`Setup::instances_max`](crate::Setup::instances_max) says otherwise.
 pub const INSTANCES_MAX_DEFAULT: NonZeroU16 = NonZeroU16::MIN.saturating_add(15);
 
 /// Bytes an instance id ([`Setup::instance`](crate::Setup::instance)) holds at most.
@@ -22,9 +22,9 @@ pub const INSTANCE_ID_BYTES_MAX: usize = 64;
 pub(crate) fn candidates<'a>(
     base: &'a Path,
     id: Option<&'a str>,
-    max: NonZeroU16,
+    max: u16,
 ) -> impl Iterator<Item = (u16, PathBuf)> + 'a {
-    (0..max.get()).map(move |n| {
+    (0..max).map(move |n| {
         let mut name = base.file_name().map(OsString::from).unwrap_or_default();
         if let Some(id) = id {
             name.push("-");
@@ -53,14 +53,9 @@ pub(crate) fn check_id(id: &str) -> Result<(), StartError> {
 
 /// Whether `error` says another writer holds the project: its file's lock is taken.
 pub(crate) fn held(error: &StoreError) -> bool {
-    let mut cause: Option<&(dyn Error + 'static)> = Some(error);
-    while let Some(e) = cause {
-        if matches!(e.downcast_ref::<FsError>(), Some(FsError::Locked(_))) {
-            return true;
-        }
-        cause = e.source();
-    }
-    false
+    caused(error, |e| {
+        matches!(e.downcast_ref::<FsError>(), Some(FsError::Locked(_)))
+    })
 }
 
 #[cfg(test)]
@@ -68,7 +63,6 @@ mod tests {
     use super::*;
 
     fn names(base: &str, id: Option<&str>, max: u16) -> Vec<(u16, PathBuf)> {
-        let max = NonZeroU16::new(max).unwrap_or(NonZeroU16::MIN);
         candidates(Path::new(base), id, max).collect()
     }
 

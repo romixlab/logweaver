@@ -10,7 +10,7 @@ use exact_units::{Bytes, Count, Seq, units};
 use jiff::Timestamp;
 
 use crate::WriteError;
-use crate::others::{Other, others};
+use crate::others::{Other, Removed, others};
 /// A piece's number in its project: its place in the chain of pieces.
 type PieceSeq = Seq<units::Segment, u64>;
 
@@ -127,12 +127,12 @@ type TrimAsked = mpsc::SyncSender<Result<usize, TrimError>>;
 #[derive(Debug, Default)]
 struct Trims {
     failures: AtomicU64,
-    first: Mutex<Option<StoreError>>,
+    first: Mutex<Option<TrimError>>,
 }
 
 impl Trims {
     /// A trim failed: counted, and `error` kept when it is the first kept.
-    fn failed(&self, error: Option<StoreError>) {
+    fn failed(&self, error: Option<TrimError>) {
         self.failures.fetch_add(1, Ordering::Relaxed);
         if let Some(e) = error {
             self.first
@@ -165,6 +165,18 @@ pub enum TrimError {
         /// Why the first file left was not deleted.
         error: StoreError,
     },
+    /// The trim let go projects of the unit that this build cannot read, and left them as they are: a newer build may
+    /// read them. It is counted in [`Trimmer::failures`] too.
+    Unread {
+        /// The pieces that went, of the other projects.
+        removed: usize,
+        /// How many projects it left.
+        left: usize,
+        /// The first of them.
+        path: PathBuf,
+        /// Why that one does not read.
+        error: Box<StoreError>,
+    },
 }
 
 impl std::fmt::Display for TrimError {
@@ -178,6 +190,11 @@ impl std::fmt::Display for TrimError {
                     "the trim took {removed} pieces off the project but left files it could not delete"
                 )
             }
+            Self::Unread { left, path, .. } => write!(
+                f,
+                "the trim left {left} old log projects that this build cannot read, the first {}",
+                path.display()
+            ),
         }
     }
 }
@@ -187,6 +204,7 @@ impl std::error::Error for TrimError {
         match self {
             Self::Stopped => None,
             Self::Store(e) | Self::Left { error: e, .. } => Some(e),
+            Self::Unread { error, .. } => Some(&**error),
         }
     }
 }
@@ -214,7 +232,7 @@ impl Trimmer {
 
     /// Takes the first error of the writer's own trims, after its cuts and as it begins a project, if any not taken yet. A trim
     /// asked for ([`Self::trim`]) returns its error instead.
-    pub fn take_failure(&self) -> Option<StoreError> {
+    pub fn take_failure(&self) -> Option<TrimError> {
         self.trims.first.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 }
@@ -315,15 +333,15 @@ impl Cuts {
     fn note(&self, trimmed: Result<usize, TrimError>) -> usize {
         match trimmed {
             Ok(removed) => removed,
-            Err(TrimError::Left { removed, error }) => {
+            Err(TrimError::Stopped) => 0,
+            Err(error) => {
+                let removed = match &error {
+                    TrimError::Left { removed, .. } | TrimError::Unread { removed, .. } => *removed,
+                    TrimError::Store(_) | TrimError::Stopped => 0,
+                };
                 self.trims.failed(Some(error));
                 removed
             }
-            Err(TrimError::Store(error)) => {
-                self.trims.failed(Some(error));
-                0
-            }
-            Err(TrimError::Stopped) => 0,
         }
     }
 
@@ -352,11 +370,27 @@ impl Cuts {
         let all_gone = pieces_to_trim(&*self.rules.keep, &all, now);
         let gone = own.iter().take(all_gone).filter(|own| **own).count();
         let mut removed = 0_usize;
+        let mut unread = 0_usize;
+        let mut first = None;
         for other in beside.iter().take(all_gone.saturating_sub(gone)) {
-            removed = removed.saturating_add(other.remove().map_err(TrimError::Store)?);
+            match other.remove().map_err(TrimError::Store)? {
+                Removed::Files(files) => removed = removed.saturating_add(files),
+                Removed::Unread(error) => {
+                    unread = unread.saturating_add(1);
+                    first.get_or_insert_with(|| (other.path().to_owned(), error));
+                }
+            }
         }
-        let trimmed = self.trim_own(project, &listed, gone)?;
-        Ok(trimmed.saturating_add(removed))
+        removed = removed.saturating_add(self.trim_own(project, &listed, gone)?);
+        match first {
+            None => Ok(removed),
+            Some((path, error)) => Err(TrimError::Unread {
+                removed,
+                left: unread,
+                path,
+                error: Box::new(error),
+            }),
+        }
     }
 
     /// Takes the `gone` oldest of the pieces `listed` off `project`, and deletes the files an earlier trim left.

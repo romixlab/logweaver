@@ -257,7 +257,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - An application's runs go into its one project, a folder of piece files, a piece per local day by default; each piece decodes alone. Cut by calendar period (hour, day, week, month; local, UTC or fixed zone), bytes or age; any trigger cuts.
 - Pieces are trimmed by a keep time, total bytes or count, oldest first. `Setup::cut`, `keep`, `cut_rule` and `keep_rule` set the policies; the defaults are a local day, 64 MiB and keep everything.
 - `Setup::start` opens the project when it exists, else creates it, and begins a new run: starts in one day write their runs into one piece. A run a killed process left open is recovered at the next start.
-- Instances: without an instance id a start takes the first project no other process holds (`app`, `app_1`, `app_2`, ...); with `Setup::instance(id)` its own (`app-id`), numbered on a clash. `instances_max` (16) bounds the projects tried; `Logging::path()` names the one taken. The run record's application item is a `logweaver_core::Instance`: the id and the projects passed over.
+- Instances: without an instance id a start takes the first project no other process holds (`app`, `app_1`, `app_2`, ...); with `Setup::instance(id)` its own (`app-id`), numbered on a clash. `instances_max` (16) bounds the projects held by others that a start tries; `Logging::path()` names the one taken. The run record's application item is a `logweaver_core::Instance`: the id and the projects passed over.
 - The writer cuts at the first drain where the rule is due. It seals its lanes, cuts with the period's label (`00000003-2026-12-13.wwt`) and writes a map segment to UTC. It trims after each cut and on `Logging::trim()`. A failed delete takes the piece off the project all the same (eventfull's `Trimmed::left`). It is counted (`Logging::trim_failures`, the first error kept), the project writes on, and the next trim deletes the file.
 - Decisions take time as a `Now` from a `NowSource` (`Setup::now`): wall time, host clock and zone. `Cut` cuts when `now` lies in a later period than the piece's first record, so a clock set back never cuts twice for one label. `Keep` never takes the piece being written. The calendar is `jiff`.
 - The project's entries are dated by that `Now` too, so a piece's start is its cut's time. Every cut is the writer's: the store's own cut by size is off.
@@ -334,6 +334,15 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Built on eventfull's CORE-218 to CORE-220 and ww_tape's FMT-29.
 - Where: `crates/logweaver/src/setup/rolls.rs`, `others.rs`, `cutting.rs` (`trim_once`), `writer.rs` (`sync_errors`).
 - Tested: `crates/logweaver/tests/it/rolls.rs`, with processes at once, a lost page and the bytes of a run after 100 others. Cost: BENCH-5.
+
+### ✅ CAP-37 passed-over-projects
+- A start leaves a project it cannot open for what it holds, and takes the next. So it does with one that a build with another file format began. An error of the system stays an error.
+- The format is what the first piece states: the wires of `eventfull_core` and `ww_tape`. It is read from the piece's first 64 KiB before the project is opened. A format change that bumps neither wire is not seen.
+- `Logging::passed_over` gives each project with its reason; the log begins with a record `log.passed_over` for each. `StartError::NoneOpened` after 64.
+- Builds of two formats that take turns in a unit each go on in their own newest project.
+- A trim reads another project of the unit before it removes it. One it cannot read stays and is told: `TrimError::Unread`.
+- Where: `crates/logweaver/src/setup/passed.rs`, `rolls.rs`, `others.rs` (`remove`).
+- Tested: `crates/logweaver/tests/it/project.rs` and `rolls.rs`, with a project written by eventfull 0.130 (`tests/it/data`).
 
 ## RING: application to collector
 

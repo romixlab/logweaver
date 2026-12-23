@@ -11,7 +11,7 @@ use eventfull_store::ProjectFile;
 use exact_units::Secs;
 use logweaver::files::Keep;
 use logweaver::places::{Env, is_project};
-use logweaver::{Producer, Setup};
+use logweaver::{Producer, Setup, TrimError};
 use logweaver_marks::{Filter, Level, info};
 
 use crate::common::{TestNow, read_file};
@@ -193,6 +193,8 @@ fn a_trim_counts_all_projects_of_a_unit_and_opens_none_of_the_others() {
         "a folder without a piece is passed over"
     );
     assert_eq!(logging.trim_failures().get(), 0, "{:?}", logging.take_trim_failure());
+    let passed: Vec<_> = logging.passed_over().iter().map(|p| p.path.clone()).collect();
+    assert_eq!(passed, [folder(state.path()).join("log+3")], "and told");
     logging.finish().unwrap();
     assert_eq!(projects(state.path()), ["log+2", "log+3", "log+4", "log_1"]);
     assert!(folder(state.path()).join("notes").exists(), "no project of the unit");
@@ -214,6 +216,66 @@ fn a_project_another_process_writes_is_not_removed() {
     assert_eq!(logging.trim().unwrap(), 1, "free, and forty days old");
     logging.finish().unwrap();
     assert_eq!(projects(state.path()), ["log_1"]);
+}
+
+/// A project this build cannot read may read in a newer one: its age is no reason to remove it.
+#[test]
+fn a_trim_leaves_an_old_project_it_cannot_read_and_names_it() {
+    let state = tempfile::tempdir().unwrap();
+    for _ in 0..3 * RUNS_MAX {
+        one_line(hook(state.path()));
+    }
+    let (unread, old) = ("log", "log+1");
+    let file = files(state.path(), unread).pop().unwrap();
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes.iter_mut().take(64).for_each(|b| *b ^= 0xff);
+    std::fs::write(&file, &bytes).unwrap();
+    for name in [unread, old] {
+        for file in files(state.path(), name) {
+            let opened = std::fs::File::options().write(true).open(&file).unwrap();
+            opened.set_modified(SystemTime::now() - DAY * 40).unwrap();
+        }
+    }
+    // the next is begun, with a trim
+    let logging = hook(state.path()).start().unwrap();
+    assert_eq!(
+        projects(state.path()),
+        ["log", "log+2", "log+3"],
+        "the old one that reads went"
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    assert_eq!(logging.trim_failures().get(), 1);
+    let told = logging.take_trim_failure().unwrap();
+    assert!(matches!(&told, TrimError::Unread { left: 1, .. }), "{told:?}");
+    let path = folder(state.path()).join(unread);
+    assert!(told.to_string().contains(path.to_str().unwrap()), "{told}");
+    logging.finish().unwrap();
+}
+
+/// Two builds of different formats log into one unit in turn: each goes on in its own project.
+#[test]
+fn a_project_of_another_format_is_left_and_the_one_before_it_gone_on_in() {
+    let state = tempfile::tempdir().unwrap();
+    let older = |name: &str| {
+        let path = folder(state.path()).join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        let file = path.join("00000000-2026-12-23.wwt");
+        std::fs::write(&file, include_bytes!("data/project-eventfull-0.130.wwt")).unwrap();
+        std::fs::read(file).unwrap()
+    };
+    let bytes = older("log");
+    let logging = hook(state.path()).start().unwrap();
+    assert_eq!(logging.path().unwrap().file_name().unwrap(), "log+1");
+    assert_eq!(logging.passed_over().len(), 1);
+    logging.finish().unwrap();
+    older("log+2");
+    assert_eq!(one_line(hook(state.path())), "log+1", "its own has room");
+    assert_eq!(one_line(hook(state.path())), "log+1");
+    assert_eq!(one_line(hook(state.path())), "log+3", "its own is full");
+    for name in ["log", "log+2"] {
+        let file = files(state.path(), name).pop().unwrap();
+        assert_eq!(std::fs::read(file).unwrap(), bytes, "{name}");
+    }
 }
 
 /// A start in a project of old pieces lists none of them: their files can't be read, and it says nothing.
@@ -265,7 +327,12 @@ fn a_page_lost_in_a_power_failure_stops_no_start() {
 
         let taken = one_line(hook(state.path()));
         let (_, marks) = read_file(&folder(state.path()).join(&taken));
-        assert_eq!(marks, ["rolls.line"], "page {lost} of {pages}: {taken}");
+        let told: &[&str] = if taken == "log" { &[] } else { &["log.passed_over"] };
+        assert_eq!(
+            marks,
+            [told, &["rolls.line"]].concat(),
+            "page {lost} of {pages}: {taken}"
+        );
         let first = ProjectFile::read_state(&path);
         assert!(
             first.is_ok_and(|s| !s.runs.is_empty()),

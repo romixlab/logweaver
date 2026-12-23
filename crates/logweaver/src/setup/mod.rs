@@ -8,6 +8,7 @@
 mod error;
 mod instance;
 mod logging;
+mod passed;
 mod producer;
 mod rolls;
 
@@ -15,7 +16,7 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::path::{Path, PathBuf};
 
 use eventfull_core::{Actor, ActorId, RunRecordOwned};
-use eventfull_store::{Outlasts, ProjectLayout, ProjectOptions, RunFile, RunOptions, StoreError};
+use eventfull_store::{Outlasts, ProjectLayout, ProjectOptions, RunOptions, StoreError};
 use exact_units::{Bytes, Millis, Secs};
 use logweaver_core::Instance;
 use logweaver_marks::{Draining, Filter};
@@ -30,6 +31,8 @@ use crate::{Cutting, Echo, PrivacyRules, Settings, Writer};
 pub use error::{FinishError, StartError};
 pub use instance::{INSTANCE_ID_BYTES_MAX, INSTANCES_MAX_DEFAULT};
 pub use logging::{Logging, drop_failures, take_drop_failure};
+use passed::PASSED_MAX;
+pub use passed::{PassedOver, PassedWhy};
 pub use producer::Producer;
 pub use rolls::UNIT_RUNS_MAX;
 
@@ -259,8 +262,10 @@ impl Setup {
         self
     }
 
-    /// Tries at most `max` projects at the start, the first included; when other processes hold them all, the start
-    /// is refused ([`StartError::Held`]).
+    /// Takes the next project at the start until other processes hold `max` of them, the first included; the start is
+    /// then refused ([`StartError::Held`]).
+    ///
+    /// A project passed over for what it holds ([`PassedOver`]) is not counted.
     pub fn instances_max(mut self, max: NonZeroU16) -> Self {
         self.instances_max = max;
         self
@@ -380,11 +385,14 @@ impl Setup {
     ///
     /// The marks are the process's: one guard at a time. A start while another guard lives is refused.
     ///
+    /// A project that cannot be opened for what it holds, and one that a build with another file format began, is left
+    /// as it is, and the next one is taken: [`Logging::passed_over`].
+    ///
     /// # Errors
     ///
     /// When a guard lives already, the filter, the producer's version or the instance id does not parse, other
-    /// processes hold every project tried, a project cannot be opened or written, the writer cannot begin, or the
-    /// thread cannot be started. Nothing is left running then, and the filter in force before stays.
+    /// processes hold every project tried, the system refuses to open or write a project, the writer cannot begin, or
+    /// the thread cannot be started. Nothing is left running then, and the filter in force before stays.
     pub fn start(self) -> Result<Logging, StartError> {
         let claim = logging::Claim::take()?;
         let filter = match self.filter {
@@ -415,7 +423,7 @@ impl Setup {
             instances_max: self.instances_max,
             runs_max: self.runs_max,
         };
-        let (run, created) = place.begin(&project, &mut record, &options)?;
+        let (rolls::Begun { run, created }, passed) = place.begin(&project, &mut record, &options)?;
         let path = run.path().map(PathBuf::from);
         let mut cutting = self.cutting;
         if self.in_unit
@@ -443,7 +451,16 @@ impl Setup {
         let before = logweaver_marks::filter();
         logweaver_marks::set_filter(filter);
         match Draining::start(writer, self.drain_every) {
-            Ok(draining) => Ok(Logging::new(draining, (path, trimmer, unmatched), claim)),
+            Ok(draining) => {
+                passed.iter().for_each(PassedOver::log);
+                let told = logging::Told {
+                    path,
+                    passed,
+                    trimmer,
+                    unmatched,
+                };
+                Ok(Logging::new(draining, told, claim))
+            }
             Err(e) => {
                 logweaver_marks::set_filter(before);
                 Err(StartError::Drain(e))
@@ -478,39 +495,56 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
-    /// Begins the run of `record` in the first project no other process holds, and whether the start created it. The
-    /// record's application item says how many were held.
+    /// Begins the run of `record` in the first project that no other process holds and this build can go on in, and
+    /// the projects passed over for what they hold. The record's application item says how many lie before it.
     fn begin(
         &self,
         project: &ProjectOptions,
         record: &mut RunRecordOwned,
         options: &RunOptions,
-    ) -> Result<(RunFile, bool), StartError> {
+    ) -> Result<(rolls::Begun, Vec<PassedOver>), StartError> {
         let names = match self.runs_max {
             Some(_) => rolls::names(self.path)?,
             None => Vec::new(),
         };
-        for (fallback, path) in instance::candidates(self.path, self.id, self.instances_max) {
+        let project = &options.project(project.clone());
+        let mut passed = Vec::new();
+        let mut held = 0_u16;
+        let tries_max = self.instances_max.get().saturating_add(PASSED_MAX);
+        for (fallback, path) in instance::candidates(self.path, self.id, tries_max) {
             record.application = Some(instance_item(Instance { id: self.id, fallback })?);
-            let Some(runs_max) = self.runs_max else {
-                match RunFile::open(&path, project.clone(), record, options.clone()) {
-                    Ok(run) => return Ok((run, false)),
-                    Err(e) if instance::held(&e) => continue,
-                    Err(e) => return Err(e.into()),
-                }
-            };
             let wanted = rolls::Wanted {
                 record,
-                project: &options.project(project.clone()),
+                project,
                 run: options,
-                runs_max,
+                runs_max: self.runs_max,
             };
-            if let Some(begun) = rolls::begin(&path, &names, &wanted)? {
-                return Ok((begun.run, begun.created));
+            let begun = if self.runs_max.is_some() {
+                rolls::begin(&path, &names, &wanted, &mut passed)?
+            } else {
+                match rolls::look(&path, &wanted)? {
+                    rolls::Look::Begun(begun) => Some(begun),
+                    rolls::Look::Passed(project) => {
+                        passed.push(project);
+                        continue;
+                    }
+                    rolls::Look::Held | rolls::Look::Full => None,
+                }
+            };
+            if let Some(begun) = begun {
+                return Ok((begun, passed));
+            }
+            held = held.saturating_add(1);
+            if held >= self.instances_max.get() {
+                break;
             }
         }
-        Err(StartError::Held {
-            tried: self.instances_max,
+        Err(if passed.is_empty() {
+            StartError::Held {
+                tried: self.instances_max,
+            }
+        } else {
+            StartError::NoneOpened { held, passed }
         })
     }
 }

@@ -6,6 +6,9 @@
 //!
 //! The runs are counted while the project's lock is held, so no project takes more than its share, whatever other
 //! starts do meanwhile.
+//!
+//! A project of another file format is left to the build that writes it (CAP-37). Two builds that take turns each go on
+//! in their own newest project.
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -17,6 +20,7 @@ use eventfull_core::RunRecordOwned;
 use eventfull_store::{ProjectFile, ProjectOptions, RunFile, RunOptions, StoreError};
 
 use super::instance::held;
+use super::passed::{PassedOver, caused, lies_in_the_project, other_format};
 
 /// The runs a unit's project takes before the next is begun, unless [`Setup::runs_max`](crate::Setup::runs_max) says
 /// otherwise.
@@ -26,13 +30,14 @@ use super::instance::held;
 /// 147 KB, which its runs share.
 pub const UNIT_RUNS_MAX: NonZeroU32 = NonZeroU32::MIN.saturating_add(15);
 
-/// Projects of one name a start tries at most: the newest, then those that other starts fill or damage took meanwhile.
+/// Projects of one name a start tries at most: the newest and those of other formats before it, and as many new ones
+/// that other starts fill or damage takes meanwhile.
 const TRIES_MAX: usize = 16;
 
 /// Parts a project's name from its number among those begun one after another.
 const ROLL: char = '+';
 
-/// A run begun in a unit's project.
+/// A run begun in a project.
 pub(super) struct Begun {
     pub(super) run: RunFile,
     /// Whether this start created the project.
@@ -40,13 +45,15 @@ pub(super) struct Begun {
 }
 
 /// What a start finds at one project's path.
-enum Look {
+pub(super) enum Look {
     /// Room for a run, which is begun.
     Begun(Begun),
     /// Another process writes it.
     Held,
-    /// It takes no more runs: full, damaged, or left by a start that stopped before it had a piece.
-    Done,
+    /// It takes no more runs, or it was removed meanwhile.
+    Full,
+    /// It is left as it is.
+    Passed(PassedOver),
 }
 
 /// The run a start begins.
@@ -54,21 +61,43 @@ pub(super) struct Wanted<'a> {
     pub(super) record: &'a RunRecordOwned,
     pub(super) project: &'a ProjectOptions,
     pub(super) run: &'a RunOptions,
-    /// The runs a project takes.
-    pub(super) runs_max: NonZeroU32,
+    /// The runs a project takes; `None` for no limit.
+    pub(super) runs_max: Option<NonZeroU32>,
 }
 
 /// Begins `wanted` in the newest of `names`' projects of the name `first` while it takes runs, else in a new one after
-/// it. `None` when another process holds it.
+/// it. `None` when another process holds it. The projects left for what they hold are added to `passed`.
 ///
 /// `names` are the folders there when the start began.
-pub(super) fn begin(first: &Path, names: &[OsString], wanted: &Wanted<'_>) -> Result<Option<Begun>, StoreError> {
-    let newest = names.iter().filter_map(|name| roll_of(name, first)).max().unwrap_or(0);
-    for roll in (newest..=u32::MAX).take(TRIES_MAX) {
+pub(super) fn begin(
+    first: &Path,
+    names: &[OsString],
+    wanted: &Wanted<'_>,
+    passed: &mut Vec<PassedOver>,
+) -> Result<Option<Begun>, StoreError> {
+    let mut rolls: Vec<u32> = names.iter().filter_map(|name| roll_of(name, first)).collect();
+    rolls.sort_unstable_by(|a, b| b.cmp(a));
+    for roll in rolls.iter().take(TRIES_MAX) {
+        match go_on(&rolled(first, *roll), wanted)? {
+            Look::Begun(begun) => return Ok(Some(begun)),
+            Look::Held => return Ok(None),
+            Look::Full => break,
+            Look::Passed(project) => {
+                let look_before = project.is_of_format();
+                passed.push(project);
+                if !look_before {
+                    break;
+                }
+            }
+        }
+    }
+    let next = rolls.first().map_or(0, |newest| newest.saturating_add(1));
+    for roll in (next..=u32::MAX).take(TRIES_MAX) {
         match look(&rolled(first, roll), wanted)? {
             Look::Begun(begun) => return Ok(Some(begun)),
             Look::Held => return Ok(None),
-            Look::Done => {}
+            Look::Full => {}
+            Look::Passed(project) => passed.push(project),
         }
     }
     Ok(None)
@@ -115,7 +144,7 @@ fn roll_of(name: &OsString, first: &Path) -> Option<u32> {
 }
 
 /// Begins `wanted` in the project at `path`, created when there is none.
-fn look(path: &Path, wanted: &Wanted<'_>) -> Result<Look, StoreError> {
+pub(super) fn look(path: &Path, wanted: &Wanted<'_>) -> Result<Look, StoreError> {
     let there = path.try_exists().map_err(|error| StoreError::Io {
         what: "look for a project",
         path: path.to_owned(),
@@ -133,52 +162,39 @@ fn look(path: &Path, wanted: &Wanted<'_>) -> Result<Look, StoreError> {
             Err(e) => return Err(e),
         }
     }
-    match go_on(path, wanted) {
+    go_on(path, wanted)
+}
+
+/// Begins `wanted` in the project there is at `path`.
+fn go_on(path: &Path, wanted: &Wanted<'_>) -> Result<Look, StoreError> {
+    if let Some(passed) = other_format(path) {
+        return Ok(Look::Passed(passed));
+    }
+    match open(path, wanted) {
         Ok(Some(run)) => Ok(Look::Begun(Begun { run, created: false })),
-        Ok(None) => Ok(Look::Done),
+        Ok(None) => Ok(Look::Full),
         Err(e) if held(&e) => Ok(Look::Held),
-        Err(e) if takes_no_more(&e) => Ok(Look::Done),
+        Err(e) if lies_in_the_project(&e) => Ok(Look::Passed(PassedOver::unreadable(path, e))),
         Err(e) => Err(e),
     }
 }
 
-/// Begins `wanted` in the project there is at `path`; `None` when it is full.
-fn go_on(path: &Path, wanted: &Wanted<'_>) -> Result<Option<RunFile>, StoreError> {
+/// Opens the project at `path` and begins `wanted` in it; `None` when it is full or gone.
+fn open(path: &Path, wanted: &Wanted<'_>) -> Result<Option<RunFile>, StoreError> {
     let project = ProjectFile::open(path, wanted.project.clone())?;
     let runs = u32::try_from(project.runs_len()).unwrap_or(u32::MAX);
+    let full = wanted.runs_max.is_some_and(|max| runs >= max.get());
     // Another process's trim removes its files while a start waits for their lock
-    if runs >= wanted.runs_max.get() || !path.try_exists().unwrap_or(true) {
+    if full || !path.try_exists().unwrap_or(true) {
         project.close()?;
         return Ok(None);
     }
     RunFile::begin(project, wanted.record, wanted.run.clone()).map(Some)
 }
 
-/// Whether `error` lies in what the project holds, so the next one can be written: a power failure took a page of it,
-/// it has no piece, or a newer program wrote it. An error of the system itself, such as a missing right or a full disk,
-/// would meet the next project too.
-fn takes_no_more(error: &StoreError) -> bool {
-    !caused(error, |e| {
-        e.downcast_ref::<std::io::Error>()
-            .is_some_and(|e| !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::UnexpectedEof))
-    })
-}
-
 /// Whether `error` is the system's error `kind`.
 fn is_io(error: &(dyn Error + 'static), kind: ErrorKind) -> bool {
     error.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == kind)
-}
-
-/// Whether `is` holds for `error` or one of its causes.
-fn caused(error: &StoreError, is: impl Fn(&(dyn Error + 'static)) -> bool) -> bool {
-    let mut next: Option<&(dyn Error + 'static)> = Some(error);
-    while let Some(cause) = next {
-        if is(cause) {
-            return true;
-        }
-        next = cause.source();
-    }
-    false
 }
 
 #[cfg(test)]
