@@ -15,6 +15,7 @@ cargo bench -p logweaver_benchmarks --bench marks
 | `tracing_layer` | The same spans, frames and allocations for its layer, `layer()`, on a Registry with the marks' layer alone. Its limits are the subscriber's. |
 | `log` | Quill's message through `log::info!` and `logweaver_log`, formatted and as key-values, next to `info!` and `tracing`'s `info!` on the subscriber. The four run in one process, so a loaded machine slows each alike. |
 | `tracing_floor` | An `info_span!` in `tracing` stacks that record nothing, beside the subscriber and both forms of the layer. Its lines have no limit. |
+| `start` | A program that runs for one line in its standard place: its time and the bytes it adds after 10 to 5,000 runs. |
 
 The limited benches time:
 

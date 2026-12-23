@@ -42,6 +42,9 @@ mod project;
 #[cfg(test)]
 mod repeats;
 #[cfg(test)]
+#[cfg(unix)]
+mod rolls;
+#[cfg(test)]
 mod sample;
 #[cfg(test)]
 mod setup;

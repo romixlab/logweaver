@@ -68,7 +68,7 @@ let setup = logweaver::setup!("logs/app").keep(Keep {
 });
 ```
 
-The writer trims when logging starts, after each cut, and when the application calls `Logging::trim`. An age is checked on both the wall clock and the host clock, so a wall clock stepped forward does not delete pieces early. Only pieces at the front are trimmed: an old piece behind a newer one waits for it.
+The writer trims after each cut and when the application calls `Logging::trim`. A start trims nothing, unless it begins the next project of a unit (below). An age is checked on both the wall clock and the host clock, so a wall clock stepped forward does not delete pieces early. Only pieces at the front are trimmed: an old piece behind a newer one waits for it.
 
 ## Rules of your own
 
@@ -101,6 +101,25 @@ Only one process writes a project at a time. A second process of the same applic
 When processes have names of their own, such as a worker of a pool, give each one an instance id with `Setup::instance`. A restart of that instance continues its own project. The run records the instance id and how many projects were passed over.
 
 An instance id holds letters, digits, `.`, `_`, and `-`, at most 64 bytes. The start refuses any other id.
+
+## Programs that run for one line
+
+A program such as a git hook starts thousands of times a day and logs a line or two. A start reads what earlier runs left in its project, so its time grows with their number. `Setup::unit`, which logs into the program's standard folder, therefore begins the next project once one holds 16 runs (`UNIT_RUNS_MAX`). `Setup::runs_max` sets another number or none, also for a project at a path of your own.
+
+The name says why a project exists:
+
+| Name | The project |
+|---|---|
+| `log` | The unit's first. |
+| `log+1`, `log+2` | Begun after the one before was full. Its runs all began later. |
+| `log_1`, `log_2` | Of a process that ran while others held the projects before. Its runs may overlap theirs. |
+| `log_1+1` | The second project of such a process, begun after `log_1` was full. |
+
+A run in progress keeps its project, whatever other starts do. A long-running program is cut at midnight and by size as before.
+
+The keep policy counts all projects of the unit together. Another project counts as one piece: it goes whole, by the time its newest file was written and by the size of its files. None of them is opened for that, and one that a process holds stays.
+
+Such a run also ends without waiting for the disk (`Setup::outlasts`). It survives a crash of the program. A power failure may take the newest runs, but the project still opens, or the next start begins another. A run that logged an error waits for the disk.
 
 ## When a delete fails
 

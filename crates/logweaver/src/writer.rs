@@ -7,7 +7,8 @@ use eventfull_time::MapSegment;
 use exact_units::{Bytes, Count, Millis, Nanos, Seq, units};
 use logweaver_core::{BoostEnd, CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem, SpanId, SpanTrace};
 use logweaver_marks::{
-    BoostChange, Callsite, CallsiteId, FilterChange, Mark, MarkId, OverBudget, Records, Sink, ThreadEnded, ThreadInfo,
+    BoostChange, Callsite, CallsiteId, FilterChange, Level, Mark, MarkId, OverBudget, Records, Sink, ThreadEnded,
+    ThreadInfo,
 };
 use shrink_wrap::prelude::*;
 use ww_tape::TrackRepeat;
@@ -113,8 +114,8 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 ///
 /// Given a [`Cutting`] ([`Self::cutting`]), the writer cuts its project, kept in piece files, at the first drain at
 /// which the cut rule is due: it seals every track, cuts with the rule's label, writes a segment of the map to UTC
-/// into the new piece and trims the oldest pieces the keep rule lets go. It trims at its start too, and when a
-/// [`Trimmer`] asks. A trim that fails never fails the writer: it is counted ([`Trimmer::failures`]).
+/// into the new piece and trims the oldest pieces the keep rule lets go. It trims when a [`Trimmer`] asks
+/// too. A trim that fails never fails the writer: it is counted ([`Trimmer::failures`]).
 ///
 /// What a crash loses:
 /// - of the process: the records not drained yet, and those in chunks not sealed yet ([`Settings::seal_every`])
@@ -147,6 +148,10 @@ pub struct Writer {
     peers: Peers,
     trips_lost_written: u64,
     failure: Option<WriteError>,
+    /// The error callsites, whose records the disk must hold: `None` when a close waits for the disk anyway.
+    errors: Option<BTreeSet<CallsiteId>>,
+    /// A record of an error was written that the disk may not hold yet.
+    error_unsynced: bool,
 }
 
 impl std::fmt::Debug for Writer {
@@ -178,25 +183,63 @@ struct Own {
 }
 
 impl Own {
-    /// The tracks added to `run`, whose host and marks' clocks are numbered `host` and `marks`; the map to UTC gets
-    /// its first segment from `epoch`'s host tick on. The limits saved are those of `settings`.
+    /// The tracks added to `run` in one step, whose host and marks' clocks are numbered `host` and `marks`; the map to
+    /// UTC gets its first segment from `epoch`'s host tick on. The limits saved are those of `settings`.
     fn new(
         run: &mut RunFile,
         (host, marks): (u32, u32),
         (epoch, settings): (Epoch, Settings),
     ) -> Result<Self, WriteError> {
-        let wall = wall(run, host, epoch)?;
-        let mut add = |label, repeat, path| instants(run, marks, (label, repeat), path);
+        const STREAM: TrackRepeat = TrackRepeat::Stream;
+        let first = run.next_track_number()?;
+        let mut defs = vec![eventfull_store::map_track_def(
+            first,
+            host,
+            clock::host_clock_key(),
+            clock::UTC_CLOCK,
+        )];
+        for (number, (label, repeat, path)) in (first.saturating_add(1)..).zip([
+            (tracks::CALLSITES, TrackRepeat::KEYED, "CallsiteDef"),
+            (tracks::LOSSES, STREAM, "Loss"),
+            (tracks::FILTERS, STREAM, "FilterChange"),
+            (tracks::FILTER_IN_FORCE, TrackRepeat::STATE, "FilterChange"),
+            (tracks::BOOSTS, STREAM, "BoostChange"),
+            (tracks::BOOSTS_IN_FORCE, TrackRepeat::KEYED, "BoostChange"),
+            (tracks::OPEN_SPANS, TrackRepeat::KEYED, "OpenSpanItem"),
+            (tracks::SPAN_IDS, TrackRepeat::STATE, "SpanIds"),
+            (tracks::LIMITS, TrackRepeat::STATE, "WriterLimits"),
+        ]) {
+            defs.push(tracks::instants((number, marks), (label, repeat), path));
+        }
+        let added: [EventsWriter; 10] = run
+            .add_events_tracks(&defs)?
+            .try_into()
+            .map_err(|_other_count| WriteError::Broken)?;
+        let [
+            mut wall,
+            callsites,
+            losses,
+            filters,
+            filter_in_force,
+            boosts,
+            boosts_in_force,
+            open_spans,
+            mut span_ids,
+            mut limits,
+        ] = added;
+        push_segment(&mut wall, &Wall::read()?.segment(epoch.host)?)?;
+        push_span_ids(&mut span_ids)?;
+        push_limits(&mut limits, settings)?;
         Ok(Self {
-            callsites: add(tracks::CALLSITES, TrackRepeat::KEYED, "CallsiteDef")?,
-            losses: add(tracks::LOSSES, TrackRepeat::Stream, "Loss")?,
-            filters: add(tracks::FILTERS, TrackRepeat::Stream, "FilterChange")?,
-            filter_in_force: add(tracks::FILTER_IN_FORCE, TrackRepeat::STATE, "FilterChange")?,
-            boosts: add(tracks::BOOSTS, TrackRepeat::Stream, "BoostChange")?,
-            boosts_in_force: add(tracks::BOOSTS_IN_FORCE, TrackRepeat::KEYED, "BoostChange")?,
-            open_spans: add(tracks::OPEN_SPANS, TrackRepeat::KEYED, "OpenSpanItem")?,
-            span_ids: span_ids(add(tracks::SPAN_IDS, TrackRepeat::STATE, "SpanIds")?)?,
-            limits: limits(add(tracks::LIMITS, TrackRepeat::STATE, "WriterLimits")?, settings)?,
+            callsites,
+            losses,
+            filters,
+            filter_in_force,
+            boosts,
+            boosts_in_force,
+            open_spans,
+            span_ids,
+            limits,
             wall,
         })
     }
@@ -253,11 +296,20 @@ impl Writer {
             peers: Peers::default(),
             trips_lost_written: 0,
             failure: None,
+            errors: None,
+            error_unsynced: false,
         })
     }
 
-    /// Cuts the run's project into pieces and trims the oldest as `rules` say, from the next drain on; trims once
-    /// now. The project must be kept in piece files ([`eventfull_store::ProjectLayout::Pieces`]).
+    /// Waits for the disk at the next seal after a record at the error level, and at the end: for a run that
+    /// [outlasts the process](eventfull_store::Outlasts::Process) alone, so a power failure takes no error. Call it
+    /// before the first drain.
+    pub fn sync_errors(mut self) -> Self {
+        self.errors = Some(BTreeSet::new());
+        self
+    }
+
+    /// Cuts the run's project into pieces and trims the oldest as `rules` say, from the next drain on. The project must be kept in piece files ([`eventfull_store::ProjectLayout::Pieces`]).
     ///
     /// # Errors
     ///
@@ -372,7 +424,12 @@ impl Writer {
         if let Some(sampler) = &mut self.sampler {
             sampler.seal()?;
         }
-        self.run.project().flush()?;
+        if self.error_unsynced {
+            self.run.project().sync()?;
+            self.error_unsynced = false;
+        } else {
+            self.run.project().flush()?;
+        }
         if let Some(cuts) = &mut self.cuts {
             cuts.measure()?;
         }
@@ -620,6 +677,8 @@ impl Writer {
             item,
             lost,
             failure,
+            errors,
+            error_unsynced,
             ..
         } = self;
         let names_kept = *lanes < settings.lanes_max.div_ceil(NAMED_PART);
@@ -631,6 +690,7 @@ impl Writer {
             }
         };
         for mark in records.by_ref() {
+            *error_unsynced |= errors.as_ref().is_some_and(|of| of.contains(&mark.callsite));
             let written = match mark.async_end {
                 None => write_mark(
                     (run, &mut *item, &mut *privacy),
@@ -722,31 +782,21 @@ pub(crate) fn span_relations(id: MarkId, trace: Option<SpanTrace>) -> [u64; 2] {
     ]
 }
 
-/// `track`, the state track [`tracks::SPAN_IDS`], with the key of this process put on it.
-fn span_ids(mut track: EventsWriter) -> Result<EventsWriter, WriteError> {
+/// Puts the process's span ids on `track`, the state track [`tracks::SPAN_IDS`].
+fn push_span_ids(track: &mut EventsWriter) -> Result<(), WriteError> {
     let at = Epoch::marks_now()?;
     track.push(at, at, 0, &logweaver_marks::trace::span_ids().to_ww_bytes_owned()?)?;
-    Ok(track)
+    Ok(())
 }
 
-/// The track of the map from the host clock, numbered `host`, to UTC, added to `run`: its first segment begins at the host
-/// tick of `epoch`.
-fn wall(run: &mut RunFile, host: u32, epoch: Epoch) -> Result<EventsWriter, WriteError> {
-    let number = run.next_track_number()?;
-    let def = eventfull_store::map_track_def(number, host, clock::host_clock_key(), clock::UTC_CLOCK);
-    let mut track = run.add_events_track(&def)?;
-    push_segment(&mut track, &Wall::read()?.segment(epoch.host)?)?;
-    Ok(track)
-}
-
-/// `track`, the state track [`tracks::LIMITS`], with the limits of `settings` put on it.
-fn limits(mut track: EventsWriter, settings: Settings) -> Result<EventsWriter, WriteError> {
+/// Puts the limits of `settings` on `track`, the state track [`tracks::LIMITS`].
+fn push_limits(track: &mut EventsWriter, settings: Settings) -> Result<(), WriteError> {
     let at = Epoch::marks_now()?;
     let limits = logweaver_core::WriterLimits {
         lanes_max: Count::new(settings.lanes_max),
     };
     track.push(at, at, 0, &limits.to_ww_bytes_owned()?)?;
-    Ok(track)
+    Ok(())
 }
 
 /// `at`, ns of the marks' clock, as a tick of it.
@@ -792,13 +842,6 @@ fn clock_number(run: &mut RunFile, clock: &eventfull_time::Clock) -> Result<u32,
     }
 }
 
-/// A new track of instants on clock `marks`, labelled `label` and repeating as `repeat` says, of the
-/// `logweaver_core` type at `path`.
-fn instants(run: &mut RunFile, marks: u32, label: (&str, TrackRepeat), path: &str) -> Result<EventsWriter, WriteError> {
-    let number = run.next_track_number()?;
-    Ok(run.add_events_track(&tracks::instants((number, marks), label, path))?)
-}
-
 fn arg_kind(kind: logweaver_marks::ArgKind) -> logweaver_core::ArgKind {
     use logweaver_core::ArgKind as K;
     use logweaver_marks::ArgKind as M;
@@ -817,6 +860,11 @@ impl Sink for Writer {
     fn callsite(&mut self, id: CallsiteId, callsite: &'static Callsite) {
         if let Some(echo) = &mut self.echo {
             echo.callsite(id, callsite);
+        }
+        if callsite.level() == Level::Error
+            && let Some(errors) = &mut self.errors
+        {
+            errors.insert(id);
         }
         if let Err(e) = self.write_callsite(id, callsite) {
             self.fail(e, 0);
@@ -902,5 +950,34 @@ impl Sink for Writer {
         if let Err(e) = self.cut_due() {
             self.fail(e, 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eventfull_store::MemoryBound;
+    use logweaver_marks::{Drain, Filter, error, info, set_filter};
+
+    use super::*;
+
+    #[test]
+    fn an_error_waits_for_the_disk_at_the_next_seal_and_no_other_line_does() {
+        set_filter(Filter::up_to(Level::Info));
+        let run =
+            logweaver_testkit::run::memory_run(MemoryBound::default(), run_options(logweaver_testkit::run::options()))
+                .unwrap();
+        let mut writer = Writer::new(run, Settings::default()).unwrap().sync_errors();
+        let mut drain = Drain::new();
+        info!("sync.info");
+        drain.drain(&mut writer);
+        assert!(!writer.error_unsynced, "an info waits for nothing");
+        for _ in 0..2 {
+            error!("sync.error");
+            drain.drain(&mut writer);
+            assert!(writer.error_unsynced, "the disk does not hold it yet");
+            writer.seal().unwrap();
+            assert!(!writer.error_unsynced, "the seal waited for the disk");
+        }
+        assert!(writer.failure().is_none(), "{:?}", writer.failure());
     }
 }

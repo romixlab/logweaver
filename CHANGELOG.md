@@ -12,11 +12,20 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - A run saves its writer's `lanes_max`: `WriterLimits`, track `logweaver.limits`; wire revision w1.7 (QRY-16).
 - `Wanted::Lanes` and `RunInfo::lanes`; wire revision w1.1 of `logweaver_answer` (QRY-16).
 
+- `Setup::runs_max`, `Setup::outlasts`, `Writer::sync_errors` and `places::is_project`, for programs that run for one line (CAP-36).
+- The bench `start` measures a program that runs for one line: its time and the bytes it adds (BENCH-5).
+
 ### Changed
+- **Breaking:** files hold ww_tape's short closes: programs on 0.11 and older don't read all of them (CAP-36).
+- `Setup::unit` begins the next project, `log+1`, after 16 runs; its keep rule counts all of them (CAP-36).
+- A unit's run ends without waiting for the disk, unless it logged an error (CAP-36).
+- A start no longer trims, except as it begins a unit's next project (CAP-22, CAP-36).
 - **Breaking:** `Trace::sums` takes a `Policy`, which hides private values in the keys of its groups (QRY-1).
 - `just install` installs the `logweaver` command as a binkeep set where binkeep is, with a rollback (BUILD-4).
 
 ### Fixed
+- A run of one line costs the same after thousands of runs: about 7 ms and 31 KB (CAP-36).
+- A unit's project damaged by a power failure no longer refuses the next start (CAP-36).
 - JSON answers escape U+200E, U+200F, U+061C, U+2028 and U+2029 of the logs (QRY-4).
 
 ## [0.11.0] - 2026-12-23

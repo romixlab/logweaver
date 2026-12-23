@@ -101,7 +101,7 @@ impl Logging {
         self.trimmer.as_ref().map_or(Count::new(0), Trimmer::failures)
     }
 
-    /// Takes the first error of the writer's own trims, at its start and after its cuts, if any not taken yet.
+    /// Takes the first error of the writer's own trims, after its cuts and as it begins a project, if any not taken yet.
     pub fn take_trim_failure(&self) -> Option<eventfull_store::StoreError> {
         self.trimmer.as_ref().and_then(Trimmer::take_failure)
     }
