@@ -19,7 +19,7 @@ pub(crate) struct When {
 
 /// A time or a duration that was not understood.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum WhenError {
+pub enum WhenError {
     /// The text is no time; the option it was given to, and the text.
     Time(&'static str, String),
     /// The text is no duration; the option and the text.

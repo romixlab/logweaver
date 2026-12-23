@@ -915,9 +915,9 @@ dependencies = [
  "logweaver",
  "logweaver_answer",
  "logweaver_cli_args",
- "logweaver_core",
  "logweaver_marks",
  "logweaver_query",
+ "logweaver_words",
  "rustix",
  "serde_json",
  "tempfile",
@@ -1100,6 +1100,20 @@ dependencies = [
  "tracing",
  "tracing-core",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "logweaver_words"
+version = "0.10.1"
+dependencies = [
+ "exact_units",
+ "jiff",
+ "logweaver_answer",
+ "logweaver_cli_args",
+ "logweaver_core",
+ "logweaver_query",
+ "serde_json",
+ "vc_ui",
 ]
 
 [[package]]

@@ -1,0 +1,34 @@
+[package]
+name = "logweaver_words"
+description = "Questions about logs read from command arguments, and their answers written as text or JSON lines"
+readme = "README.md"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+# Durations and counts shown
+exact_units = { workspace = true, features = ["time", "counting", "information", "dimensionless"] }
+# Times read and shown in the local zone
+jiff = { workspace = true, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+logweaver_answer = { workspace = true }
+logweaver_cli_args = { workspace = true }
+# Levels and trace ids of a filter
+logweaver_core = { workspace = true, features = ["std"] }
+# The names of an answer's lists
+logweaver_query = { workspace = true }
+# Answers as JSON lines
+serde_json = { workspace = true }
+# Colour and widths of the text
+vc_ui = { workspace = true }
+
+[dev-dependencies]
+# Lines made in one call
+logweaver_query = { workspace = true, features = ["fakes"] }
+
+[lints]
+workspace = true

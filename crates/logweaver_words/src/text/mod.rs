@@ -17,13 +17,13 @@ mod why;
 
 /// How the text looks.
 #[derive(Clone, Debug)]
-pub(crate) struct Style {
+pub struct Style {
     /// Colour, or none.
-    pub(crate) paint: Paint,
+    pub paint: Paint,
     /// The zone times are shown in.
-    pub(crate) zone: TimeZone,
+    pub zone: TimeZone,
     /// The columns of the terminal; `None` when it writes to none, so no line is broken.
-    pub(crate) width: Option<usize>,
+    pub width: Option<usize>,
 }
 
 /// Writes `answer` to `question` as text, the conclusion first.
@@ -33,7 +33,7 @@ pub(crate) struct Style {
 /// limit cut names `--all`. A link by time alone reads "at the same time", never as a cause. Text from the logs is
 /// escaped before it reaches a terminal ([`vc_ui::escape`]). When a hidden value is among it, the last line names
 /// `--private`.
-pub(crate) fn write(out: &mut dyn Write, question: &Question, answer: &Answer, style: &Style) -> io::Result<()> {
+pub fn write(out: &mut dyn Write, question: &Question, answer: &Answer, style: &Style) -> io::Result<()> {
     let mut page = Page::new(out, question, answer, style);
     match question.wanted {
         Wanted::Why => why::why(&mut page, answer),

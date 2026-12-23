@@ -42,7 +42,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 | `logweaver_answer` | Questions about logs and their answers, as types that travel between PCs. |
 | `logweaver_redact` | Private values replaced for a reader or an export: dropped, hashed or shown as a shape. |
 | `logweaver_query` | Queries over runs for people and agents. |
-| `logweaver_cli_args`, `logweaver_cli` | The `logweaver` command and its arguments. |
+| `logweaver_cli_args`, `logweaver_words`, `logweaver_cli` | The `logweaver` command, its arguments, and the words of its questions and answers. |
 | `logweaver_compile_fail` | Tests only: the calls the logging macros refuse, with their errors. |
 | `logweaver_testkit` | Tests only: an allocator that counts each thread's allocations; later a fixed clock and run builders. |
 | `logweaver_benchmarks` | Per-call latency, measured as Quill's logger benchmarks do. |
@@ -363,7 +363,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - The `logweaver` command: `why`, `lines`, `errors`, `trace`, `runs`, `changes`, `history`, `quiet` and `slow`, as text or JSON lines. It reads this PC's logs. Private values show as their shape without `--private`.
 - On a terminal a slow question counts its seconds; an answer with a hidden cause says that `--private` shows it.
 - Not planned now: an MCP server. Agents use the command.
-- Where: `crates/logweaver_cli` (`waiting.rs` counts the seconds), `crates/logweaver_cli_args`.
+- Where: `crates/logweaver_cli` (`waiting.rs` counts the seconds), `crates/logweaver_cli_args`, `crates/logweaver_words` (questions from arguments, answers as text or JSON lines).
 - Tested: `crates/logweaver_cli/tests/it/start.rs`, `ask.rs`, `crates/logweaver_query/tests/it/slow.rs`, unit tests.
 
 ### 💡 QRY-5 text-search
