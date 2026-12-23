@@ -9,7 +9,8 @@ use logweaver_answer::Answer;
 /// First an object with `"list": "answer"`, the PCs, the window and the sight. Then one object for each item of each
 /// list, in the answer's order, its fields beside `"list"`, the name of its list.
 ///
-/// Control and direction characters of the logs are written as `\u` escapes, so the output is safe on a terminal.
+/// Control and direction characters of the logs and the line and paragraph separators are written as `\u` escapes: the
+/// output is safe on a terminal, and a reader that splits text at any of Unicode's line ends gets whole objects.
 pub fn write(out: &mut dyn Write, answer: &Answer) -> io::Result<()> {
     let hosts = serde_json::to_string(&answer.hosts)?;
     let window = serde_json::to_string(&answer.window)?;
@@ -50,7 +51,11 @@ fn item(out: &mut dyn Write, name: &str, json: &str) -> io::Result<()> {
 fn harmless(json: &str) -> String {
     let mut out = String::with_capacity(json.len());
     for c in json.chars() {
-        if c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+        let is_line_or_direction = matches!(
+            c,
+            '\u{61c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        );
+        if c.is_control() || is_line_or_direction {
             let escaped = format!("\\u{:04x}", u32::from(c));
             out.push_str(&escaped);
         } else {
@@ -136,5 +141,40 @@ mod tests {
         assert_eq!(text.lines().count(), 2);
         assert!(!text.contains(['\u{1b}', '\u{9b}', '\u{202e}']), "{text:?}");
         assert_eq!(first(&objects, "lines").pointer("/message").unwrap(), evil);
+    }
+
+    /// Asserts that `c` in a message is written as `escaped` and reads back.
+    fn is_escaped(c: char, escaped: &str) {
+        let message = format!("a{c}b");
+        let mut answer = Answer::empty("north", WINDOW, Sight::Plain);
+        answer.lines = vec![line(11, "backupd", Level::Info, &message)];
+        let (text, objects) = written(&answer);
+        assert!(!text.contains(c) && text.contains(&format!("a{escaped}b")), "{text:?}");
+        assert_eq!(first(&objects, "lines").pointer("/message").unwrap(), &message);
+    }
+
+    #[test]
+    fn a_left_to_right_mark_is_escaped() {
+        is_escaped('\u{200e}', "\\u200e");
+    }
+
+    #[test]
+    fn a_right_to_left_mark_is_escaped() {
+        is_escaped('\u{200f}', "\\u200f");
+    }
+
+    #[test]
+    fn an_arabic_letter_mark_is_escaped() {
+        is_escaped('\u{61c}', "\\u061c");
+    }
+
+    #[test]
+    fn a_line_separator_is_escaped() {
+        is_escaped('\u{2028}', "\\u2028");
+    }
+
+    #[test]
+    fn a_paragraph_separator_is_escaped() {
+        is_escaped('\u{2029}', "\\u2029");
     }
 }
