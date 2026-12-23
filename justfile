@@ -22,7 +22,7 @@ test-all: check
 
 # cargo check what tests don't build: the contract without std, for the browser and for a bare-metal target
 check:
-    RUSTFLAGS="-D warnings" cargo check -p logweaver_core -p logweaver_redact --target wasm32-unknown-unknown
+    RUSTFLAGS="-D warnings" cargo check -p logweaver_core -p logweaver_redact -p logweaver_marks --target wasm32-unknown-unknown
     RUSTFLAGS="-D warnings" cargo check -p logweaver_core -p logweaver_redact --target thumbv7em-none-eabihf
 
 # Checks only, never edits: formatting, typos, clippy, rustdoc and every lint of spirit_level.toml

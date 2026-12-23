@@ -6,6 +6,9 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Fixed
+- A mark in a browser page reads the page's clock instead of panicking (CAP-9).
+
 ### Added
 - `logweaver lanes` lists each run's lanes against the most it may have, with thread, first and last mark (QRY-16).
 - `--root` also reads a folder that holds the piece files of one program, copied from another PC (QRY-7).

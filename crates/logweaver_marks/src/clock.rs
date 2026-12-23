@@ -1,9 +1,13 @@
 //! The marks' clock: ns since an epoch read once per process.
 
 use std::sync::OnceLock;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use std::time::Instant;
 
 use exact_units::Nanos;
+// a browser page, where std has no clock
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+use web_time::Instant;
 
 /// The instant the marks' times count from: read at the first call, which turning marks on makes.
 ///

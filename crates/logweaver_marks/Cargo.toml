@@ -19,6 +19,10 @@ logweaver_macros = { workspace = true }
 # The future that carries an async span: pinned without unsafe code
 pin-project-lite = { workspace = true }
 
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+# The marks' clock in a browser page, where std has none
+web-time = { workspace = true }
+
 [dev-dependencies]
 logweaver_marks = { workspace = true, features = ["fakes"] }
 logweaver_testkit = { workspace = true }
