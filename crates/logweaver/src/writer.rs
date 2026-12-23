@@ -258,10 +258,7 @@ impl Writer {
     ///
     /// When the project's pieces cannot be listed: it is in one file or in memory.
     pub fn cutting(mut self, rules: Cutting) -> Result<Self, WriteError> {
-        let mut cuts = Cuts::new(rules, self.run.project())?;
-        let now = cuts.now();
-        cuts.trim(self.run.project(), &now);
-        self.cuts = Some(cuts);
+        self.cuts = Some(Cuts::new(rules, self.run.project())?);
         Ok(self)
     }
 
