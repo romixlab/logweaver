@@ -14,6 +14,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Changed
 - **Breaking:** `Trace::sums` takes a `Policy`, which hides private values in the keys of its groups (QRY-1).
+- `just install` installs the `logweaver` command as a binkeep set where binkeep is, with a rollback (BUILD-4).
 
 ### Fixed
 - JSON answers escape U+200E, U+200F, U+061C, U+2028 and U+2029 of the logs (QRY-4).

@@ -548,6 +548,10 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - `logweaver_marks` offers 64 public items per 1000 code lines, past spirit_level's 50; an exception holds it there until 2027-06-30. Move what only the macros' expansion names behind one hidden module, or out of the crate.
 - Where: `[[exceptions]]` of `pub-surface` in `spirit_level.toml`.
 
+### ✅ BUILD-4 installed-set
+- `just install` installs the `logweaver` command as a binkeep set in the user's scope, which keeps earlier releases for a rollback. A PC without binkeep gets it by `cargo install`.
+- Where: `deploy/binkeep.toml`, `install` in `justfile`.
+
 ## Dropped and superseded
 
 - CAP-24 failed-delete-stops-writes: fixed before a release by eventfull 0.96.0 and ww_tape 0.29.0; folded into CAP-22.

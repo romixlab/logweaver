@@ -1,0 +1,7 @@
+# logweaver's binkeep set, in a user's scope: `just install` puts this file as the drop-in logweaver.toml
+# (`binkeep list put logweaver`) and installs the set from target/deploy. No --self-check, so binkeep's check runs
+# `--version`.
+
+[[set.logweaver.bin]]
+name = "logweaver"
+kind = "cli"
