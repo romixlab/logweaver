@@ -6,6 +6,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-24
+
 ### Changed
 
 - A filter holds up to 256 directives and 12 KiB of text, instead of 64 and 4 KiB (CORE-4).

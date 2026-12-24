@@ -1,0 +1,324 @@
+// logweaver_answer 0.12.1 traits and types, saved by `ww api save`.
+// Do not edit, bump the crate version and save a new snapshot instead.
+// shrink_wrap sha256: ba666de98bc9bd11e90381a3cdcb7760defa88b196e1601a065f1d8207b2e37c
+(magic: 2837124336, ww_self_version: (major: 0, minor: 17, patch: 0), root: (docs: [
+    "Questions about logs and their answers, as types that travel between PCs.",
+    "",
+    "A [`Question`] is a window, what it is about ([`About`]) and what is wanted ([`Wanted`]). An [`Answer`] holds what",
+    "was found and its [`Gap`]s: what could not be read, what was cut and what is not known. A relay sends both as they",
+    "are; the types carry their wire form (`shrink_wrap`) and write themselves as JSON (`serde`).",
+    "",
+    "# Private values",
+    "",
+    "A question never says what its asker may see: whoever answers decides that ([`Sight`]), and the answer states it.",
+    "A value the asker may not see is replaced by its shape before it enters a [`Line`], so an answer holds no private",
+    "value that was not granted. A filter matches what the asker may see, never what is hidden from them.",
+    "",
+    "# Evolution",
+    "",
+    "The types are on wire line `w1`: fields are appended with a default and variants appended, so PCs with different",
+    "versions understand each other.",
+], crate_idx: 0, trait_name: "logweaver_answer", items: [], compact_id: None, meta: None), types: [
+    SkippedFullVersion(crate_idx: 1, type_name: "Fixed", signature: [
+        244,
+        201,
+        75,
+        251,
+        204,
+        140,
+        90,
+        75,
+        106,
+        240,
+        174,
+        92,
+        64,
+        247,
+        118,
+        202,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "Unbounded", signature: [
+        16,
+        246,
+        101,
+        129,
+        127,
+        35,
+        67,
+        173,
+        135,
+        78,
+        192,
+        216,
+        76,
+        87,
+        116,
+        214,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "prefix::One", signature: [
+        222,
+        78,
+        125,
+        35,
+        12,
+        36,
+        248,
+        157,
+        61,
+        166,
+        103,
+        253,
+        227,
+        246,
+        39,
+        16,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Byte", signature: [
+        80,
+        149,
+        124,
+        219,
+        251,
+        95,
+        168,
+        196,
+        77,
+        128,
+        211,
+        216,
+        53,
+        191,
+        180,
+        57,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Item", signature: [
+        87,
+        115,
+        162,
+        90,
+        156,
+        63,
+        4,
+        198,
+        231,
+        221,
+        207,
+        177,
+        221,
+        252,
+        90,
+        2,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Line", signature: [
+        73,
+        209,
+        45,
+        151,
+        55,
+        148,
+        179,
+        140,
+        191,
+        202,
+        158,
+        42,
+        155,
+        52,
+        152,
+        163,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Record", signature: [
+        121,
+        199,
+        214,
+        237,
+        111,
+        88,
+        229,
+        232,
+        4,
+        193,
+        245,
+        233,
+        83,
+        252,
+        208,
+        163,
+    ]),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "Errors close together.",
+    ], ident: "Burst", generics: [], fields: Named([
+        (ident: Some("first"), default: None, since: None, ty: OutOfLine(type_idx: 8), docs: [
+            "The first.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("last"), default: None, since: None, ty: OutOfLine(type_idx: 8), docs: [
+            "The last.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("count"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+            Type(OutOfLine(type_idx: 5)),
+            Type(OutOfLine(type_idx: 2)),
+            Type(NumericAny(Base(U64))),
+            Type(OutOfLine(type_idx: 1)),
+        ]), docs: [
+            "How many.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: Sized(size_bits: 0), crate_idx: 0, docs: [
+        "A point in UTC: nanoseconds since the Unix epoch, as the ticks of logweaver\'s UTC clock.",
+    ], ident: "Utc", generics: [], fields: Unnamed([
+        (ident: None, default: None, since: None, ty: NumericAny(Base(I64)), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "How much a question reads and gives at most. What a limit cuts is named in the answer ([`crate::Gap::Cut`]).",
+    ], ident: "Limits", generics: [], fields: Named([
+        (ident: Some("given_max"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+            Type(OutOfLine(type_idx: 4)),
+            Type(OutOfLine(type_idx: 2)),
+            Type(NumericAny(Base(U32))),
+            Type(OutOfLine(type_idx: 1)),
+        ]), docs: [
+            "Items of each list of the answer.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("read_max"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+            Type(OutOfLine(type_idx: 6)),
+            Type(OutOfLine(type_idx: 2)),
+            Type(NumericAny(Base(U64))),
+            Type(OutOfLine(type_idx: 1)),
+        ]), docs: [
+            "Records looked at in one pass over one source, those the filter refuses too.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("text_max"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+            Type(OutOfLine(type_idx: 3)),
+            Type(OutOfLine(type_idx: 2)),
+            Type(NumericAny(Base(U32))),
+            Type(OutOfLine(type_idx: 1)),
+        ]), docs: [
+            "Bytes of one text of the answer; a longer one ends in `…`.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "Which lines come first.",
+    ], ident: "Order", generics: [], variants: [
+        (docs: [
+            "The oldest.",
+        ], ident: "Oldest", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "The newest.",
+        ], ident: "Newest", fields: Unit, discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "Lines of one kind folded into their first.",
+    ], ident: "Repeats", generics: [], fields: Named([
+        (ident: Some("count"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+            Type(OutOfLine(type_idx: 5)),
+            Type(OutOfLine(type_idx: 2)),
+            Type(NumericAny(Base(U64))),
+            Type(OutOfLine(type_idx: 1)),
+        ]), docs: [
+            "How many lines, the first included.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("last"), default: None, since: None, ty: OutOfLine(type_idx: 8), docs: [
+            "When the last one was.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "How a run ended.",
+    ], ident: "RunEnd", generics: [], variants: [
+        (docs: [
+            "The program ended its log.",
+        ], ident: "Finished", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "The log stops without an end: the process was killed or crashed, or the PC went down.",
+        ], ident: "Killed", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "A process still writes it.",
+        ], ident: "Running", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "What the asker may see. Whoever answers decides it; a question cannot ask for it.",
+    ], ident: "Sight", generics: [], variants: [
+        (docs: [
+            "Plain values only; a private one is shown as its shape.",
+        ], ident: "Plain", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "Private values too. A secret is never written, so it is never seen.",
+        ], ident: "Private", fields: Unit, discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "When something began, as far as the files kept go back.",
+    ], ident: "Since", generics: [], variants: [
+        (docs: [
+            "It began then: the files before hold none.",
+        ], ident: "Exactly", fields: Unnamed([
+            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 8), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 0, since: None),
+        (docs: [
+            "It began then or earlier: the files begin there.",
+        ], ident: "AtLeast", fields: Unnamed([
+            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 8), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "The kinds of source.",
+    ], ident: "SourceKind", generics: [], variants: [
+        (docs: [
+            "A program\'s run, written by logweaver.",
+        ], ident: "Run", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "The systemd journal.",
+        ], ident: "Journal", fields: Unit, discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "What a question wants.",
+    ], ident: "Wanted", generics: [], variants: [
+        (docs: [
+            "Everything about the failures of the window: cause, trace, changes before, what else failed, since when.",
+        ], ident: "Why", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "The lines themselves.",
+        ], ident: "Lines", fields: Named([
+            (ident: Some("order"), default: None, since: None, ty: OutOfLine(type_idx: 10), docs: [
+                "Which come first, and so which are left when the answer is cut.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("fold"), default: None, since: None, ty: Bool, docs: [
+                "Repeats of a line follow as a count ([`crate::Line::repeats`]).",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 1, since: None),
+        (docs: [
+            "The failures by kind with their causes.",
+        ], ident: "Errors", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "The runs that touch the window and how they ended.",
+        ], ident: "Runs", fields: Unit, discriminant: 3, since: None),
+        (docs: [
+            "What changed: installs, settings, units started and stopped.",
+        ], ident: "Changes", fields: Unit, discriminant: 4, since: None),
+        (docs: [
+            "Since when and how often each kind of failure occurs.",
+        ], ident: "History", fields: Unit, discriminant: 5, since: None),
+        (docs: [
+            "What logged regularly and stopped.",
+        ], ident: "Quiet", fields: Unit, discriminant: 6, since: None),
+        (docs: [
+            "The slowest requests and where their time went.",
+        ], ident: "Slow", fields: Unit, discriminant: 7, since: None),
+        (docs: [
+            "The runs that touch the window, each with the lanes it uses ([`crate::RunInfo::lanes`]).",
+        ], ident: "Lanes", fields: Unit, discriminant: 8, since: Some((line: 1, revision: 1))),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "A stretch of UTC, from its first point up to but without its last.",
+    ], ident: "Window", generics: [], fields: Named([
+        (ident: Some("from"), default: None, since: None, ty: OutOfLine(type_idx: 8), docs: [
+            "Its first point.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("to"), default: None, since: None, ty: OutOfLine(type_idx: 8), docs: [
+            "The point it ends before.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+], traits: [], ext_crates: [
+    (crate_id: "logweaver_answer", version: (major: 0, minor: 12, patch: 1, pre: None, build: None)),
+    (crate_id: "exact_units", version: (major: 0, minor: 2, patch: 0, pre: None, build: None)),
+], root_omitted: None, wire: Some((line: 1, revision: 1)), ext_wire: Some([
+    Some((line: 1, revision: 1)),
+]), settings: None, moved_types: None, detail: None, short_name: None, bus: None)
