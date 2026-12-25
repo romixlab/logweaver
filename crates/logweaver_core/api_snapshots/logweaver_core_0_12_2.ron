@@ -1,0 +1,818 @@
+// logweaver_core 0.12.2 traits and types, saved by `ww api save`.
+// Do not edit, bump the crate version and save a new snapshot instead.
+// shrink_wrap sha256: d5f404344b4ec6ced73fc6b0dee30777ae74759a9a51bf6b0f91fcd5d4544454
+(magic: 2837124336, ww_self_version: (major: 0, minor: 17, patch: 0), root: (docs: [
+    "The contract of logweaver.",
+    "",
+    "Every party that writes or reads logweaver records links this crate: the capture crates, the collector, the",
+    "query crate and viewers. It holds the saved types only: callsite definitions (level, target, place, message and",
+    "the types of its fields), the record that refers to a callsite, levels, and the trace ids a span carries across",
+    "processes. It does no I/O and builds without `std`, for `wasm32-unknown-unknown` and bare-metal targets.",
+    "",
+    "# Saved data",
+    "",
+    "A run holds a [`CallsiteDef`] for each callsite before its first [`Record`]. A record names its callsite by",
+    "[`CallsiteId`], its times are [`Tick`]s of the run\'s clock, and its arguments stay as the capture encoded them, a",
+    "tag byte and a value each ([`Args`]).",
+    "A callsite\'s message is read back in [`pieces`], to put together with a record\'s arguments.",
+    "",
+    "The types are saved data in the wire form of `shrink_wrap`, on the wire line `w1` that `Cargo.toml` declares: runs",
+    "store them in files, so they left the design line before the first run was written. They change only as the",
+    "evolution rules of `wire_weaver` allow: fields appended with a default, variants appended, nothing renamed,",
+    "retyped, reordered or removed without a new wire line. A test checks the source against the newest snapshot in",
+    "`api_snapshots/`, which each release saves.",
+    "",
+    "# Features",
+    "",
+    "- `std`: the owned forms of the types (`CallsiteDefOwned`, `RecordOwned`), for readers that keep what they read.",
+], crate_idx: 0, trait_name: "logweaver_core", items: [], compact_id: None, meta: None), types: [
+    SkippedFullVersion(crate_idx: 1, type_name: "Fixed", signature: [
+        244,
+        201,
+        75,
+        251,
+        204,
+        140,
+        90,
+        75,
+        106,
+        240,
+        174,
+        92,
+        64,
+        247,
+        118,
+        202,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "Seq", signature: [
+        229,
+        203,
+        183,
+        140,
+        247,
+        148,
+        67,
+        241,
+        221,
+        213,
+        175,
+        229,
+        174,
+        8,
+        42,
+        255,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "Unbounded", signature: [
+        16,
+        246,
+        101,
+        129,
+        127,
+        35,
+        67,
+        173,
+        135,
+        78,
+        192,
+        216,
+        76,
+        87,
+        116,
+        214,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "prefix::Nano", signature: [
+        176,
+        241,
+        175,
+        75,
+        220,
+        81,
+        43,
+        161,
+        112,
+        102,
+        218,
+        65,
+        249,
+        134,
+        231,
+        186,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "prefix::One", signature: [
+        222,
+        78,
+        125,
+        35,
+        12,
+        36,
+        248,
+        157,
+        61,
+        166,
+        103,
+        253,
+        227,
+        246,
+        39,
+        16,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Byte", signature: [
+        80,
+        149,
+        124,
+        219,
+        251,
+        95,
+        168,
+        196,
+        77,
+        128,
+        211,
+        216,
+        53,
+        191,
+        180,
+        57,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Event", signature: [
+        169,
+        68,
+        200,
+        54,
+        200,
+        168,
+        6,
+        224,
+        136,
+        200,
+        68,
+        163,
+        148,
+        159,
+        45,
+        110,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Item", signature: [
+        87,
+        115,
+        162,
+        90,
+        156,
+        63,
+        4,
+        198,
+        231,
+        221,
+        207,
+        177,
+        221,
+        252,
+        90,
+        2,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Line", signature: [
+        73,
+        209,
+        45,
+        151,
+        55,
+        148,
+        179,
+        140,
+        191,
+        202,
+        158,
+        42,
+        155,
+        52,
+        152,
+        163,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Record", signature: [
+        121,
+        199,
+        214,
+        237,
+        111,
+        88,
+        229,
+        232,
+        4,
+        193,
+        245,
+        233,
+        83,
+        252,
+        208,
+        163,
+    ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::Second", signature: [
+        73,
+        130,
+        106,
+        152,
+        92,
+        191,
+        141,
+        233,
+        13,
+        72,
+        200,
+        43,
+        18,
+        27,
+        2,
+        194,
+    ]),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "The kind of value a field holds.",
+    ], ident: "ArgKind", generics: [], variants: [
+        (docs: [
+            "An unsigned integer.",
+        ], ident: "U64", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "A signed integer.",
+        ], ident: "I64", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "A floating-point number.",
+        ], ident: "F64", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "True or false.",
+        ], ident: "Bool", fields: Unit, discriminant: 3, since: None),
+        (docs: [
+            "Text.",
+        ], ident: "Str", fields: Unit, discriminant: 4, since: None),
+        (docs: [
+            "Bytes.",
+        ], ident: "Bytes", fields: Unit, discriminant: 5, since: None),
+        (docs: [
+            "Any of the above, known only from each argument\'s tag: a field of a `tracing` callsite.",
+        ], ident: "Any", fields: Unit, discriminant: 6, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "How an async span came to its end.",
+    ], ident: "AsyncEnd", generics: [], variants: [
+        (docs: [
+            "Its work said it was done.",
+        ], ident: "Ended", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "Its guard was dropped before that: a future was cancelled, the code returned early or panicked.",
+        ], ident: "Dropped", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "It had no end: it was still open when the run was finished.",
+        ], ident: "Open", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "An async span as an item of one of the run\'s async lanes.",
+        "",
+        "Such a span belongs to no thread: it may start on one and end on another, so it lies on a lane of its own and not",
+        "among a thread\'s spans. The item\'s start and end are the span\'s.",
+    ], ident: "AsyncMarkItem", generics: [], fields: Named([
+        (ident: Some("thread"), default: None, since: None, ty: OutOfLine(type_idx: 14), docs: [
+            "The thread that opened it: with the mark\'s number, its [`crate::MarkId`].",
+        ], slot: None, series_opaque: false),
+        (ident: Some("end"), default: None, since: None, ty: OutOfLine(type_idx: 12), docs: [
+            "How it came to its end.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("mark"), default: None, since: None, ty: OutOfLine(type_idx: 15), docs: [
+            "Its callsite, number, cause and arguments.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: UnsizedFinalStructure, crate_idx: 0, docs: [
+        "A thread\'s number in a run, from 1.",
+    ], ident: "ThreadId", generics: [], fields: Unnamed([
+        (ident: None, default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: Some((transparent: true, marker: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "A record as an item of the events track of its thread at its depth: what the track and the item\'s ends leave out.",
+        "",
+        "A run holds one events track per thread and depth. The item\'s start and end are the record\'s, the track\'s",
+        "dimensions name its thread and depth, and this payload holds the rest ([`MarkItem::record`]).",
+    ], ident: "MarkItem", generics: [], fields: Named([
+        (ident: Some("callsite"), default: None, since: None, ty: OutOfLine(type_idx: 16), docs: [
+            "Its callsite, whose definition the run\'s callsite track holds.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("seq"), default: None, since: None, ty: Instance(type_idx: 1, args: [
+            Type(OutOfLine(type_idx: 6)),
+            Type(NumericAny(Base(U64))),
+        ]), docs: [
+            "Its number on its thread, from 0 in the order its marks started; [`MarkId::seq`] of a cause names it.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("cause"), default: None, since: None, ty: Option(some_ty: OutOfLine(type_idx: 17)), docs: [
+            "The record of another thread that caused it, if it names one.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("args_lost"), default: None, since: None, ty: Bool, docs: [
+            "An argument did not fit into the capture\'s buffer and was left out.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("args"), default: None, since: None, ty: Vec(NumericAny(Base(U8))), docs: [
+            "Its arguments, encoded as [`crate::Args`] reads them.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("trace"), default: Some(Bool(false)), since: Some((line: 1, revision: 5)), ty: Option(some_ty: OutOfLine(type_idx: 18)), docs: [
+            "The trace it names, as [`Record::trace`].",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: UnsizedFinalStructure, crate_idx: 0, docs: [
+        "A callsite\'s number in a run, from 1 in the order of first records; a record names its callsite by it.",
+    ], ident: "CallsiteId", generics: [], fields: Unnamed([
+        (ident: None, default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: Some((transparent: true, marker: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Sized(size_bits: 0), crate_idx: 0, docs: [
+        "A record\'s identity in its run: its thread and its number there.",
+    ], ident: "MarkId", generics: [], fields: Named([
+        (ident: Some("thread"), default: None, since: None, ty: OutOfLine(type_idx: 14), docs: [
+            "The thread that made it.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("seq"), default: None, since: None, ty: Instance(type_idx: 1, args: [
+            Type(OutOfLine(type_idx: 6)),
+            Type(NumericAny(Base(U64))),
+        ]), docs: [
+            "Its number on that thread, from 0 in the order its marks started.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "The trace a span names, saved on it: the span starts the trace in its process, or continues it from the span of",
+        "another thread or process that handed on its context.",
+    ], ident: "SpanTrace", generics: [], fields: Named([
+        (ident: Some("trace_id"), default: None, since: None, ty: OutOfLine(type_idx: 19), docs: [
+            "The trace it belongs to.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("parent"), default: None, since: None, ty: Option(some_ty: OutOfLine(type_idx: 20)), docs: [
+            "The span it continues, which handed on the context; `None` for a trace that starts at it.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("flags"), default: None, since: None, ty: OutOfLine(type_idx: 21), docs: [
+            "The trace\'s flags, as the context it continues carried them.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 2, type_name: "TraceId", signature: [
+        24,
+        78,
+        42,
+        37,
+        226,
+        102,
+        86,
+        50,
+        219,
+        109,
+        205,
+        226,
+        165,
+        6,
+        253,
+        218,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "SpanId", signature: [
+        186,
+        200,
+        133,
+        14,
+        219,
+        122,
+        77,
+        238,
+        161,
+        103,
+        136,
+        165,
+        32,
+        211,
+        17,
+        133,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "TraceFlags", signature: [
+        171,
+        210,
+        0,
+        64,
+        189,
+        81,
+        211,
+        55,
+        228,
+        180,
+        230,
+        121,
+        236,
+        137,
+        207,
+        193,
+    ]),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "A level boost put in force or ended, as an instant of the run\'s boost track at the time it changed.",
+        "",
+        "A boost raises the filter for a time: everywhere, or inside the spans of one name and their children, on the",
+        "thread that opened each. While it is in force, a target\'s level is the finer of the filter\'s and the boost\'s. The",
+        "first changes a run holds are the boosts in force at the writer\'s first drain, so their numbers may be past 1.",
+    ], ident: "BoostChange", generics: [], variants: [
+        (docs: [
+            "A boost put in force; its number names it in its end.",
+        ], ident: "Start", fields: Named([
+            (ident: Some("seq"), default: None, since: None, ty: Instance(type_idx: 1, args: [
+                Type(OutOfLine(type_idx: 6)),
+                Type(NumericAny(Base(U64))),
+            ]), docs: [
+                "Its number in the process, from 1, counted with the ends: a gap means changes the capture lost.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("filter"), default: None, since: None, ty: String, docs: [
+                "The raise, as directives that parse back to it: `ww_tape::read=trace`.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("span"), default: None, since: None, ty: String, docs: [
+                "The name of the spans it is in force inside; empty when it is in force everywhere.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("lasting"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+                Type(OutOfLine(type_idx: 10)),
+                Type(OutOfLine(type_idx: 3)),
+                Type(NumericAny(Base(U64))),
+                Type(OutOfLine(type_idx: 2)),
+            ]), docs: [
+                "How long it is in force from this change on, unless ended before.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("origin"), default: None, since: None, ty: OutOfLine(type_idx: 23), docs: [
+                "Who put it in force.",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 0, since: None),
+        (docs: [
+            "A boost ended: the filter without it is in force again.",
+        ], ident: "End", fields: Named([
+            (ident: Some("seq"), default: None, since: None, ty: Instance(type_idx: 1, args: [
+                Type(OutOfLine(type_idx: 6)),
+                Type(NumericAny(Base(U64))),
+            ]), docs: [
+                "Its number in the process, counted with the starts.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("boost"), default: None, since: None, ty: Instance(type_idx: 1, args: [
+                Type(OutOfLine(type_idx: 6)),
+                Type(NumericAny(Base(U64))),
+            ]), docs: [
+                "The number of the boost\'s start.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("why"), default: None, since: None, ty: OutOfLine(type_idx: 24), docs: [
+                "Why it ended.",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Sized(size_bits: 0), repr: BitAligned(4), crate_idx: 0, docs: [
+        "Who replaced the filter.",
+    ], ident: "FilterOrigin", generics: [], variants: [
+        (docs: [
+            "A call in the process: its start, or the application\'s own settings.",
+        ], ident: "Call", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "A tool or an agent from outside the process.",
+        ], ident: "Remote", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "An origin the writer did not know.",
+        ], ident: "Other", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Off))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "Why a boost ended.",
+    ], ident: "BoostEnd", generics: [], variants: [
+        (docs: [
+            "Its time ran out.",
+        ], ident: "Lapsed", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "A call ended it before its time: in the process, or from outside it.",
+        ], ident: "Ended", fields: Named([
+            (ident: Some("origin"), default: None, since: None, ty: OutOfLine(type_idx: 23), docs: [
+                "Who ended it.",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "A callsite\'s definition: its name, kind, level, place, message and fields.",
+        "",
+        "A run holds the definition of each callsite before its first record, so a reader needs no binary to name a record",
+        "and its arguments.",
+    ], ident: "CallsiteDef", generics: [], fields: Named([
+        (ident: Some("id"), default: None, since: None, ty: OutOfLine(type_idx: 16), docs: [
+            "Its number, which its records name.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("name"), default: None, since: None, ty: String, docs: [
+            "Its name, dotted with the area first: `store.read`.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("kind"), default: None, since: None, ty: OutOfLine(type_idx: 26), docs: [
+            "Whether its records are spans or instants.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("level"), default: None, since: None, ty: OutOfLine(type_idx: 27), docs: [
+            "Its level.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("target"), default: None, since: None, ty: String, docs: [
+            "The module it is declared in, as `module_path!()` gives it; empty when not known.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("file"), default: None, since: None, ty: String, docs: [
+            "The file it is declared in, as `file!()` gives it; empty when not known.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("line"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [
+            "The line it is declared at; 0 when not known.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("message"), default: None, since: None, ty: String, docs: [
+            "Its message: text with the fields\' names in braces, put together when a record is read; empty when none.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("fields"), default: None, since: None, ty: MaxLen(max_len: Fixed(32), ty: Vec(OutOfLine(type_idx: 28))), docs: [
+            "Its fields, by the index an argument\'s tag holds; at most [`FIELDS_MAX`].",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "Whether a callsite\'s records have a duration.",
+    ], ident: "MarkKind", generics: [], variants: [
+        (docs: [
+            "From a start to an end: on one thread, or an async span\'s on any.",
+        ], ident: "Span", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "One point in time: its start and end are the same.",
+        ], ident: "Instant", fields: Unit, discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Sized(size_bits: 0), repr: BitAligned(3), crate_idx: 0, docs: [
+        "A record\'s level: an error matters most, a trace least.",
+        "",
+        "Levels order from [`Level::Error`] up to [`Level::Trace`], so a filter that keeps a level keeps every level below it:",
+        "`level <= max`. Saved in 3 bits, [`Level::Error`] as 0 to [`Level::Trace`] as 4; the set is complete, so no level is",
+        "ever added. A filter holds its [`Level::rank`], where 0 means no level.",
+    ], ident: "Level", generics: [], variants: [
+        (docs: [
+            "Something failed and was not handled.",
+        ], ident: "Error", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "Something went wrong and was handled, or will fail later.",
+        ], ident: "Warn", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "A step a person reading the run wants to see.",
+        ], ident: "Info", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "Detail for whoever debugs the code.",
+        ], ident: "Debug", fields: Unit, discriminant: 3, since: None),
+        (docs: [
+            "The finest detail: every call, every span of a hot path.",
+        ], ident: "Trace", fields: Unit, discriminant: 4, since: None),
+    ], path: None, instance_of: None, future_version: Some(Off))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "A field of a callsite: the name of one argument and the kind of its value.",
+    ], ident: "FieldDef", generics: [], fields: Named([
+        (ident: Some("name"), default: None, since: None, ty: String, docs: [
+            "Its name, a Rust identifier as the code writes it.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("kind"), default: None, since: None, ty: OutOfLine(type_idx: 11), docs: [
+            "The kind of its values.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("privacy"), default: Some(Bool(false)), since: Some((line: 1, revision: 6)), ty: OutOfLine(type_idx: 29), docs: [
+            "Who may see its values.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "Who may see the values of a field, as its callsite declares it.",
+        "",
+        "```",
+        "use logweaver_core::{Privacy, Value};",
+        "",
+        "assert_eq!(Privacy::Unmarked.of(Value::U64(7)), Privacy::Plain);",
+        "assert_eq!(Privacy::Unmarked.of(Value::Str(\"a name\")), Privacy::Private);",
+        "```",
+    ], ident: "Privacy", generics: [], variants: [
+        (docs: [
+            "The callsite does not say: a number or a bool is plain, text and bytes are private ([`Privacy::of`]).",
+            "",
+            "A forgotten mark so hides too much, never too little.",
+        ], ident: "Unmarked", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "Anyone who reads the log: a count, a choice, an id.",
+        ], ident: "Plain", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "Readers allowed to see private values; others see its [`Shape`]: a name, a path, free text.",
+        ], ident: "Private", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "Nobody: no value of it is ever written.",
+        ], ident: "Secret", fields: Unit, discriminant: 3, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "A replace of the filter, as an instant of the run\'s filter track at the time it was put in force.",
+        "",
+        "The first one a run holds is the filter in force at the writer\'s first drain, so its number may be past 1. A run",
+        "holds none when the filter was never set.",
+    ], ident: "FilterChange", generics: [], fields: Named([
+        (ident: Some("seq"), default: None, since: None, ty: Instance(type_idx: 1, args: [
+            Type(OutOfLine(type_idx: 6)),
+            Type(NumericAny(Base(U64))),
+        ]), docs: [
+            "Its number in the process, from 1: a gap between two changes of a run means changes the capture lost.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("filter"), default: None, since: None, ty: String, docs: [
+            "The filter put in force, as directives that parse back to it: `info,store=trace`.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("origin"), default: None, since: None, ty: OutOfLine(type_idx: 23), docs: [
+            "Who put it in force.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "Which project of its application a run was started in: the run record\'s application item.",
+        "",
+        "An application writes one project per instance. Without an instance id, a start takes the first project no other",
+        "process holds: the application\'s own, then the ones numbered `_1`, `_2` and on. With an id, it takes that",
+        "instance\'s project, and a numbered one only when another process holds it. A project that cannot be opened, or that a",
+        "build with another file format began, is passed over too.",
+    ], ident: "Instance", generics: [], fields: Named([
+        (ident: Some("id"), default: None, since: None, ty: Option(some_ty: String), docs: [
+            "The instance id the application named; `None` for none.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("fallback"), default: None, since: None, ty: NumericAny(Base(U16)), docs: [
+            "The projects passed over, held by other processes or left for what they hold: 0 when the run is in the first one tried.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: BitAligned(4), crate_idx: 0, docs: [
+        "What the capture lost, as an instant of the run\'s loss track at the drain that saw it.",
+        "",
+        "A thread with no records and no [`Loss::Thread`] was quiet; one with a [`Loss::Thread`] lost records in the gap",
+        "before its next record.",
+    ], ident: "Loss", generics: [], variants: [
+        (docs: [
+            "Records a thread dropped on a full buffer since the drain before.",
+        ], ident: "Thread", fields: Named([
+            (ident: Some("thread"), default: None, since: None, ty: OutOfLine(type_idx: 14), docs: [
+                "The thread, as its track\'s dimension names it.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("dropped"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+                Type(OutOfLine(type_idx: 9)),
+                Type(OutOfLine(type_idx: 4)),
+                Type(NumericAny(Base(U64))),
+                Type(OutOfLine(type_idx: 2)),
+            ]), docs: [
+                "Records dropped.",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 0, since: None),
+        (docs: [
+            "What the marks of the process lost since it started; written when it changed.",
+        ], ident: "Marks", fields: Named([
+            (ident: Some("dropped"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+                Type(OutOfLine(type_idx: 9)),
+                Type(OutOfLine(type_idx: 4)),
+                Type(NumericAny(Base(U64))),
+                Type(OutOfLine(type_idx: 2)),
+            ]), docs: [
+                "Records dropped on a full buffer, or made after their thread\'s buffer was gone.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("args_lost"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+                Type(OutOfLine(type_idx: 7)),
+                Type(OutOfLine(type_idx: 4)),
+                Type(NumericAny(Base(U64))),
+                Type(OutOfLine(type_idx: 2)),
+            ]), docs: [
+                "Arguments left out of their record.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("unregistered"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+                Type(OutOfLine(type_idx: 9)),
+                Type(OutOfLine(type_idx: 4)),
+                Type(NumericAny(Base(U64))),
+                Type(OutOfLine(type_idx: 2)),
+            ]), docs: [
+                "Records not made because too many callsites were registered before theirs.",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 1, since: None),
+        (docs: [
+            "Records the writer took but could not write since it started: no track left for them, or the store refused",
+            "them; written when it changed.",
+        ], ident: "Writer", fields: Named([
+            (ident: Some("records"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+                Type(OutOfLine(type_idx: 9)),
+                Type(OutOfLine(type_idx: 4)),
+                Type(NumericAny(Base(U64))),
+                Type(OutOfLine(type_idx: 2)),
+            ]), docs: [
+                "Records not written.",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 2, since: None),
+        (docs: [
+            "Records of a target dropped past its byte budget since the drain before, on every thread.",
+        ], ident: "Target", fields: Named([
+            (ident: Some("target"), default: None, since: None, ty: String, docs: [
+                "The target, as its callsites\' definitions name it; `*` for the targets past the capture\'s limit, which",
+                "share a budget.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("dropped"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+                Type(OutOfLine(type_idx: 9)),
+                Type(OutOfLine(type_idx: 4)),
+                Type(NumericAny(Base(U64))),
+                Type(OutOfLine(type_idx: 2)),
+            ]), docs: [
+                "Records dropped.",
+            ], slot: None, series_opaque: false),
+            (ident: Some("bytes"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+                Type(OutOfLine(type_idx: 5)),
+                Type(OutOfLine(type_idx: 4)),
+                Type(NumericAny(Base(U64))),
+                Type(OutOfLine(type_idx: 2)),
+            ]), docs: [
+                "Bytes the records dropped would have taken in the capture\'s buffers.",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 3, since: Some((line: 1, revision: 1))),
+        (docs: [
+            "Lines the echo did not write since it started: its queue was full, or its output refused them; written when",
+            "it changed.",
+        ], ident: "Echo", fields: Named([
+            (ident: Some("lines"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+                Type(OutOfLine(type_idx: 8)),
+                Type(OutOfLine(type_idx: 4)),
+                Type(NumericAny(Base(U64))),
+                Type(OutOfLine(type_idx: 2)),
+            ]), docs: [
+                "Lines not written.",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 4, since: Some((line: 1, revision: 4))),
+        (docs: [
+            "Round trips to peers the writer did not write since it started: its queue was full, the run held as many",
+            "peers\' maps as it may, or the trip\'s times went back; written when it changed.",
+        ], ident: "RoundTrips", fields: Named([
+            (ident: Some("trips"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+                Type(OutOfLine(type_idx: 6)),
+                Type(OutOfLine(type_idx: 4)),
+                Type(NumericAny(Base(U64))),
+                Type(OutOfLine(type_idx: 2)),
+            ]), docs: [
+                "Round trips not written.",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 5, since: Some((line: 1, revision: 5))),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "An async span that is still open, as the value of its key on the run\'s track of open spans.",
+        "",
+        "The key is deleted when the span ends. After a crash of the process, the keys left name the work it was waiting",
+        "for.",
+    ], ident: "OpenSpanItem", generics: [], fields: Named([
+        (ident: Some("start"), default: None, since: None, ty: OutOfLine(type_idx: 34), docs: [
+            "When it started, in ticks of the clock its async lane will be on.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("thread"), default: None, since: None, ty: OutOfLine(type_idx: 14), docs: [
+            "The thread that opened it.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("mark"), default: None, since: None, ty: OutOfLine(type_idx: 15), docs: [
+            "Its callsite, number and cause, and the arguments it was opened with.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: UnsizedFinalStructure, crate_idx: 0, docs: [
+        "A point on the run\'s clock, counted in its ticks; the run names the clock and its rate.",
+    ], ident: "Tick", generics: [], fields: Unnamed([
+        (ident: None, default: None, since: None, ty: NumericAny(Base(U64)), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: Some((transparent: true, marker: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "One span or instant of one thread.",
+        "",
+        "Its arguments stay as the capture encoded them: [`Record::args`] reads them without the callsite\'s definition.",
+    ], ident: "Record", generics: [], fields: Named([
+        (ident: Some("callsite"), default: None, since: None, ty: OutOfLine(type_idx: 16), docs: [
+            "Its callsite, whose definition the run holds before this record.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("start"), default: None, since: None, ty: OutOfLine(type_idx: 34), docs: [
+            "When it started; an instant\'s time.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("end"), default: None, since: None, ty: OutOfLine(type_idx: 34), docs: [
+            "When it ended; an instant\'s time.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("id"), default: None, since: None, ty: OutOfLine(type_idx: 17), docs: [
+            "Its thread and its number there.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("depth"), default: None, since: None, ty: NumericAny(Base(U16)), docs: [
+            "How many spans of its thread were open around it.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("cause"), default: None, since: None, ty: Option(some_ty: OutOfLine(type_idx: 17)), docs: [
+            "The record of another thread that caused it, if it names one.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("args_lost"), default: None, since: None, ty: Bool, docs: [
+            "An argument did not fit into the capture\'s buffer and was left out.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("args"), default: None, since: None, ty: Vec(NumericAny(Base(U8))), docs: [
+            "Its arguments, encoded as [`Args`] reads them.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("trace"), default: Some(Bool(false)), since: Some((line: 1, revision: 5)), ty: Option(some_ty: OutOfLine(type_idx: 18)), docs: [
+            "The trace it names: it starts one in its process or continues one handed on to it. The spans nested in it",
+            "and those it caused belong to that trace too.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "How the marks of a process give their span ids, saved once on each piece of its run.",
+        "",
+        "The span id of mark `m` is `m.to_bits() ^ key`. One process has one key, picked at random when it starts, so the",
+        "span ids of two processes differ although their mark ids repeat.",
+    ], ident: "SpanIds", generics: [], fields: Named([
+        (ident: Some("key"), default: None, since: None, ty: NumericAny(Base(U64)), docs: [
+            "What the packed mark id is XORed with.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "The limits of the writer of a run, saved once on each piece of it.",
+        "",
+        "A reader tells from them whether the run was full: a record that needs a lane past the limit is lost.",
+    ], ident: "WriterLimits", generics: [], fields: Named([
+        (ident: Some("lanes_max"), default: None, since: None, ty: Instance(type_idx: 0, args: [
+            Type(OutOfLine(type_idx: 7)),
+            Type(OutOfLine(type_idx: 4)),
+            Type(NumericAny(Base(U32))),
+            Type(OutOfLine(type_idx: 2)),
+        ]), docs: [
+            "Lanes, of all threads and depths and of async spans, the run holds at most.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+], traits: [], ext_crates: [
+    (crate_id: "logweaver_core", version: (major: 0, minor: 12, patch: 2, pre: None, build: None)),
+    (crate_id: "exact_units", version: (major: 0, minor: 2, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_trace_context", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+], root_omitted: None, wire: Some((line: 1, revision: 7)), ext_wire: Some([
+    Some((line: 1, revision: 7)),
+]), settings: None, moved_types: None, detail: None, short_name: None, bus: None)
