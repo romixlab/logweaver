@@ -207,7 +207,7 @@ fn a_project_of_an_older_format_is_left_to_the_build_that_began_it() {
         let passed = logging.passed_over().first().unwrap();
         assert!(
             matches!(&passed.why, PassedWhy::OtherFormat { krate: "eventfull_core", project, writes }
-                if project.to_string() == "w4.15" && *writes == eventfull_core::VERSION),
+                if project.to_string() == "w4.15" && Some(*writes) == eventfull_core::type_ref("").wire),
             "{passed:?}"
         );
         logging.finish().unwrap();

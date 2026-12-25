@@ -6,6 +6,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Fixed
+
+- A restart goes on in its own log when eventfull states an older format than its newest (CAP-37).
+
 ## [0.12.1] - 2026-12-24
 
 ### Changed

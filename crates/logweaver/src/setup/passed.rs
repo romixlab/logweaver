@@ -42,7 +42,7 @@ pub enum PassedWhy {
         krate: &'static str,
         /// The version of them the project was begun with.
         project: WireVersion,
-        /// The version this build writes.
+        /// The version this build states in a project it begins.
         writes: WireVersion,
     },
 }
@@ -105,13 +105,15 @@ impl PassedOver {
 /// `None` for one of this build's format, and for one whose start says nothing: its open says what it is.
 pub(super) fn other_format(path: &Path) -> Option<PassedOver> {
     let stated = Stated::read(path)?;
-    let (ours, tape) = (eventfull_core::VERSION, ww_tape::WIRE);
+    let tape = ww_tape::WIRE;
+    // What this build states in a project it begins: older than its own version while the project holds no blobs
+    let ours = eventfull_core::type_ref("").wire.unwrap_or(eventfull_core::VERSION);
     let differs = |krate, project, writes| PassedOver {
         path: path.to_owned(),
         why: PassedWhy::OtherFormat { krate, project, writes },
     };
     // The open refuses what this build does not read, and says it better
-    if !eventfull_core::reads_wire(ours, Some(stated.contract)) || stated.tape.line.0 > tape.line.0 {
+    if !eventfull_core::reads_wire(eventfull_core::VERSION, Some(stated.contract)) || stated.tape.line.0 > tape.line.0 {
         None
     } else if stated.contract != ours {
         Some(differs("eventfull_core", stated.contract, ours))
