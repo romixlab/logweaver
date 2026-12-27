@@ -8,7 +8,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Changed
 
-- **Breaking:** takes exact_units 0.3.1, wire_weaver 0.27.0 and ww_tape 0.35; a program that names one needs the same (BUILD-2).
+- **Breaking:** takes exact_units 0.3.1, wire_weaver 0.27.0 and ww_tape 0.35, as its users must (BUILD-2).
 - Files are of ww_tape 0.35; runs written by logweaver 0.12 open as before (CAP-36).
 
 ## [0.12.2] - 2026-12-25
