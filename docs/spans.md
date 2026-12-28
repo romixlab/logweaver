@@ -36,6 +36,10 @@ logweaver_marks::end_span!(chunk, decode_ns, infer_ns);
 
 While the span is open, `Marker::field` sets such a field through the guard, by its name. The span writes its record when it ends, at `end_span!` or when the guard drops, so the record holds every field set until then. A field that the code never sets is absent from the record. Set each field once: the record keeps both values of a field set twice.
 
+### Long waits
+
+`since` takes the start of a wait, and `end_past` records it as a span once it lasted long enough. The thread must be blocked: a wait with a mark inside is refused and counted.
+
 ## Async spans
 
 An async span measures work that waits and that no single thread owns. A tool call that waits minutes for an approval is an example. The guard, `AsyncSpan`, may be held over `.await`, moved to another thread, and ended there.

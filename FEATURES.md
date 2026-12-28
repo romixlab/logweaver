@@ -347,6 +347,13 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver/src/setup/passed.rs`, `rolls.rs`, `others.rs` (`remove`).
 - Tested: `crates/logweaver/tests/it/project.rs` and `rolls.rs`, with a project written by eventfull 0.130 (`tests/it/data`).
 
+### ✅ CAP-39 spans-known-at-their-end
+- `since` takes the start of a stretch in which the thread is blocked. `Since::end` records it once, as a span, when it is over; `Since::end_past` only when it lasted long enough. Dropped, it records nothing. A wait for a lock is the case it is for.
+- The start is read by the call itself, on the marks' clock, after the thread is registered. The guard stays on its thread.
+- A stretch in which its thread made a mark or ended a span would overlap that span. It is refused and counted in `Counts::overlapped`, by the thread's mark number and depth at both ends, so other marks cost nothing more.
+- Where: `crates/logweaver_marks/src/since.rs`; `docs/spans.md`.
+- Tested: `crates/logweaver_marks/tests/it/since.rs`. BENCH-1 on a server CPU (EPYC Genoa), loaded: off 0.4 to 0.5 ns. On, net of the clock: 29 ns, 4 threads 32 to 33 ns.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring
@@ -511,6 +518,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - `marks` (`cargo bench -p logweaver_benchmarks --bench marks`): a mark off, a span on 1 and 4 threads, `span!` with a field off and on, and records lost.
   - `marks` also: `async_span!` with a field set at its end, off and on 1 and 4 threads (CAP-25).
   - `marks` also: `span!` with a field set at its end by `end_span!`, off and on 1 and 4 threads (CAP-27).
+  - `marks` also: `since` ended with a field, off and on 1 and 4 threads (CAP-39).
   - `marks` also: Quill's message through `info!` (a string, an integer, a double), off and on 1 and 4 threads; a frame's share of 1/60 s.
   - `marks` also: a warm frame's allocations, and a record into the run with the bytes it holds.
   - `tracing` (`--bench tracing`): an `info_span!` through `logweaver_tracing`, off and on 1 and 4 threads.
@@ -564,6 +572,11 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - By the runs a project takes, at load 18: 8 gives a p50 of 6.7 ms and 41 KB. 16 gives 9.1 to 9.4 ms and 31 KB. 24 gives 13 to 18 ms and 28 KB. 64 gives 22 ms and 25 KB. On a quieter PC, 32 gives 8.5 ms.
 - Left: a run adds 20.5 KB, of which 9 KB index, 4.7 KB close and 6.7 KB records. A new project adds 147 KB more, its types' schemas. The bench's limit is 32 KiB until these shrink.
 - Where: `crates/logweaver_benchmarks/benches/start/main.rs`.
+
+### 🐛 BENCH-7 ended-span-off
+- `span!` ended by `end_span!` misses the 2 ns limit of a mark that is off. On a server CPU (EPYC Genoa) it takes 7.5 to 8.5 ns, and the other forms take 0.2 to 0.9 ns.
+- `end_span!` takes the guard by value. The likely cause is the copy of the guard; not confirmed. A span whose field is set through its guard and that ends by its drop is not affected.
+- Where: `span! ended with a field, off` of `crates/logweaver_benchmarks/benches/marks`; `end_span!` in `crates/logweaver_macros/src/expand.rs`.
 
 ## BUILD: build and tooling
 

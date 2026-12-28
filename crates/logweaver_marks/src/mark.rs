@@ -63,6 +63,12 @@ impl Open {
     /// registered. A span that opens boosts is recorded, and enters them on the thread unless it is an async span.
     #[inline]
     pub(crate) fn new(callsite: &'static Callsite, nest: Nest) -> Option<Self> {
+        Self::begun(callsite, nest, now)
+    }
+
+    /// The same with its start read by `start`, called last.
+    #[inline]
+    pub(crate) fn begun(callsite: &'static Callsite, nest: Nest, start: impl FnOnce() -> Nanos<u64>) -> Option<Self> {
         let interest = callsite.interest();
         match interest {
             Interest::On | Interest::Boosted => {}
@@ -98,7 +104,7 @@ impl Open {
             args: ArgBuf::new(nest != Nest::Async && matches!(callsite.level(), Level::Error | Level::Warn)),
             opener: None,
             traced: false,
-            start: now(),
+            start: start(),
         })
     }
 
@@ -588,7 +594,12 @@ fn open_span(callsite: &'static Callsite) -> Span {
 /// Ends and records an open span.
 #[inline(never)]
 fn close_span(open: &Open) {
-    let end = now();
+    close_span_at(open, now());
+}
+
+/// Records an open span ended at `end`, read just before.
+#[inline]
+pub(crate) fn close_span_at(open: &Open, end: Nanos<u64>) {
     thread::leave(open.depth);
     if let Some(before) = open.boosts_before {
         thread::leave_boosts(before);

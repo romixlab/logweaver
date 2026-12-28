@@ -13,6 +13,7 @@ mod filter;
 mod macros;
 mod marks;
 mod privacy;
+mod since;
 mod span_end;
 mod trace;
 mod warm;
