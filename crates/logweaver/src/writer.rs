@@ -1,8 +1,10 @@
 //! The in-process writer: drained records into a run of an eventfull store.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
-use eventfull_store::{EventsWriter, RunFile, RunOptions};
+use eventfull_core::RunRecordOwned;
+use eventfull_store::{EventsWriter, RunFile, RunOptions, RunWriter, Store};
 use eventfull_time::MapSegment;
 use exact_units::{Bytes, Count, Millis, Nanos, Seq, units};
 use logweaver_core::{BoostEnd, CallsiteDef, FieldDef, FilterOrigin, Loss, MarkItem, SpanId, SpanTrace};
@@ -19,6 +21,7 @@ use crate::cutting::{Cuts, Cutting, Trimmer};
 use crate::echo::{Echo, Echoing};
 use crate::lanes::{Set, ThreadLanes};
 use crate::peers::Peers;
+use crate::place::{Place, StoreRun};
 use crate::privacy::{Privacies, PrivacyRules, Unmatched, WrittenArgs};
 use crate::sample::{Probe, Sampler};
 use crate::{WriteError, tracks};
@@ -112,10 +115,12 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 /// The state tracks are carried into each piece of the run's project, so a piece read alone names every mark and
 /// knows the filter and boosts in force at its start.
 ///
-/// Given a [`Cutting`] ([`Self::cutting`]), the writer cuts its project, kept in piece files, at the first drain at
+/// Given a [`Cutting`] ([`Writer::cutting`]), the writer cuts its project, kept in piece files, at the first drain at
 /// which the cut rule is due: it seals every track, cuts with the rule's label, writes a segment of the map to UTC
 /// into the new piece and trims the oldest pieces the keep rule lets go. It trims when a [`Trimmer`] asks
 /// too. A trim that fails never fails the writer: it is counted ([`Trimmer::failures`]).
+///
+/// Written into a run of an open store ([`Writer::in_store`]), the marks are read there while the writer goes on.
 ///
 /// What a crash loses:
 /// - of the process: the records not drained yet, and those in chunks not sealed yet ([`Settings::seal_every`])
@@ -124,8 +129,7 @@ pub fn run_options(mut options: RunOptions) -> RunOptions {
 ///   memory is gone.
 ///
 /// A record the writer cannot write is counted ([`Loss::Writer`]) and the first error kept ([`Self::failure`]).
-pub struct Writer {
-    run: RunFile,
+pub struct Writer<R: Place = RunFile> {
     settings: Settings,
     epoch: Epoch,
     host: u32,
@@ -152,9 +156,13 @@ pub struct Writer {
     errors: Option<BTreeSet<CallsiteId>>,
     /// A record of an error was written that the disk may not hold yet.
     error_unsynced: bool,
+    /// The piece of a project in memory that holds the losses last written.
+    losses_piece: Option<u64>,
+    /// Last, as fields drop in order: a run closes only once its tracks' handles are gone.
+    run: R,
 }
 
-impl std::fmt::Debug for Writer {
+impl<R: Place> std::fmt::Debug for Writer<R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Writer")
             .field("settings", &self.settings)
@@ -186,7 +194,7 @@ impl Own {
     /// The tracks added to `run` in one step, whose host and marks' clocks are numbered `host` and `marks`; the map to
     /// UTC gets its first segment from `epoch`'s host tick on. The limits saved are those of `settings`.
     fn new(
-        run: &mut RunFile,
+        run: &mut RunWriter,
         (host, marks): (u32, u32),
         (epoch, settings): (Epoch, Settings),
     ) -> Result<Self, WriteError> {
@@ -266,14 +274,50 @@ impl Own {
 
 impl Writer {
     /// A writer into `run`, begun with [`run_options`]: it adds the clocks, the map between them and its tracks.
-    pub fn new(mut run: RunFile, settings: Settings) -> Result<Self, WriteError> {
+    pub fn new(run: RunFile, settings: Settings) -> Result<Self, WriteError> {
+        Self::begin(run, settings)
+    }
+
+    /// Cuts the run's project into pieces and trims the oldest as `rules` say, from the next drain on. The project must be kept in piece files ([`eventfull_store::ProjectLayout::Pieces`]).
+    ///
+    /// # Errors
+    ///
+    /// When the project's pieces cannot be listed: it is in one file or in memory.
+    pub fn cutting(mut self, rules: Cutting) -> Result<Self, WriteError> {
+        self.cuts = Some(Cuts::new(rules, self.run.project())?);
+        Ok(self)
+    }
+}
+
+impl Writer<StoreRun> {
+    /// A writer into a new run of `record` in `store`, which others read while it is written: a timeline over the
+    /// store shows the marks of the process that draws it.
+    ///
+    /// The run begins with `options` as [`run_options`] completes them. Readers see records once sealed
+    /// ([`Settings::seal_every`]). A store in memory drops its oldest pieces at its bound
+    /// ([`eventfull_store::MemoryBound::dropping`]); a reader's `dropped` tells how many records of a lane went.
+    ///
+    /// The project is the store's, and its other runs share the pieces: such a writer cuts and trims nothing, and has
+    /// no [`Writer::cutting`]. [`Self::finish`] gives the run back to close; dropped, the writer closes it.
+    pub fn in_store(
+        store: Arc<Store>,
+        record: &RunRecordOwned,
+        options: RunOptions,
+        settings: Settings,
+    ) -> Result<Self, WriteError> {
+        let run = store.begin_run(record, run_options(options))?;
+        Self::begin(StoreRun::new(store, run), settings)
+    }
+}
+
+impl<R: Place> Writer<R> {
+    fn begin(mut run: R, settings: Settings) -> Result<Self, WriteError> {
         let host = clock_number(&mut run, &clock::host_clock()?)?;
         let epoch = Epoch::read()?;
         let marks = clock_number(&mut run, &clock::marks_clock()?)?;
         run.add_map(&epoch.map()?)?;
         let own = Own::new(&mut run, (host, marks), (epoch, settings))?;
         Ok(Self {
-            run,
             settings,
             epoch,
             host,
@@ -298,6 +342,8 @@ impl Writer {
             failure: None,
             errors: None,
             error_unsynced: false,
+            losses_piece: None,
+            run,
         })
     }
 
@@ -309,18 +355,8 @@ impl Writer {
         self
     }
 
-    /// Cuts the run's project into pieces and trims the oldest as `rules` say, from the next drain on. The project must be kept in piece files ([`eventfull_store::ProjectLayout::Pieces`]).
-    ///
-    /// # Errors
-    ///
-    /// When the project's pieces cannot be listed: it is in one file or in memory.
-    pub fn cutting(mut self, rules: Cutting) -> Result<Self, WriteError> {
-        self.cuts = Some(Cuts::new(rules, self.run.project())?);
-        Ok(self)
-    }
-
     /// A handle that asks for trims from another thread and counts their failures; `None` without
-    /// [`Self::cutting`].
+    /// [`Writer::cutting`].
     pub fn trimmer(&self) -> Option<Trimmer> {
         self.cuts.as_ref().map(Cuts::trimmer)
     }
@@ -374,7 +410,7 @@ impl Writer {
     }
 
     /// The run written into.
-    pub fn run(&self) -> &RunFile {
+    pub fn run(&self) -> &R {
         &self.run
     }
 
@@ -461,7 +497,7 @@ impl Writer {
 
     /// Writes the async spans still open and the losses not written yet, seals and gives the run back, its tracks'
     /// handles let go: the caller closes it. An error here is of the finish; those before are in [`Self::failure`] and the loss track.
-    pub fn finish(mut self) -> Result<RunFile, WriteError> {
+    pub fn finish(mut self) -> Result<R, WriteError> {
         let open = self.open_spans()?;
         let mut into = Into {
             run: &mut self.run,
@@ -513,8 +549,17 @@ impl Writer {
         sampler.sample(&mut self.run, (self.host, now))
     }
 
-    /// Writes the marks' counts and the writer's own where they changed.
+    /// Writes the marks' counts and the writer's own where they changed, and all of them again in each new piece of a
+    /// project in memory, whose bound drops the piece they were in.
     fn write_losses(&mut self) -> Result<(), WriteError> {
+        let piece = self.run.memory_newest_piece();
+        if piece != self.losses_piece {
+            self.losses_piece = piece;
+            self.marks_lost = (0, 0, 0);
+            self.lost_written = 0;
+            self.echo_lost_written = 0;
+            self.trips_lost_written = 0;
+        }
         let c = logweaver_marks::counts();
         let marks = (c.dropped.get(), c.args_lost.get(), c.unregistered.get());
         if marks != self.marks_lost {
@@ -721,7 +766,7 @@ impl Writer {
 
 /// Writes `mark` into its lane of `set`, its thread's, the lane added at its first record.
 fn write_mark(
-    (run, item, privacy): (&mut RunFile, &mut [u8], &mut Privacies),
+    (run, item, privacy): (&mut RunWriter, &mut [u8], &mut Privacies),
     (set, lanes): (&mut Set, &mut u32),
     (host, epoch, settings): (u32, Epoch, Settings),
     mark: &Mark<'_>,
@@ -835,7 +880,7 @@ fn push_segment(wall: &mut EventsWriter, segment: &MapSegment) -> Result<(), Wri
 }
 
 /// The number of `clock` in `run`, added if the run lacks it.
-fn clock_number(run: &mut RunFile, clock: &eventfull_time::Clock) -> Result<u32, WriteError> {
+fn clock_number(run: &mut RunWriter, clock: &eventfull_time::Clock) -> Result<u32, WriteError> {
     match run.clock_number(clock) {
         Some(n) => Ok(n),
         None => Ok(run.add_clock(clock)?),
@@ -856,7 +901,7 @@ fn arg_kind(kind: logweaver_marks::ArgKind) -> logweaver_core::ArgKind {
     }
 }
 
-impl Sink for Writer {
+impl<R: Place> Sink for Writer<R> {
     fn callsite(&mut self, id: CallsiteId, callsite: &'static Callsite) {
         if let Some(echo) = &mut self.echo {
             echo.callsite(id, callsite);

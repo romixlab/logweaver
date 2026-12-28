@@ -6,6 +6,14 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- `Writer::in_store` writes into a run of an open store, which others read while it is written (CAP-4).
+
+### Fixed
+
+- A trace in memory keeps its totals of lost records when the pieces that first held them are dropped (CAP-4).
+
 ### Changed
 
 - **Breaking:** takes exact_units 0.3.1, wire_weaver 0.27.0 and ww_tape 0.35, as its users must (BUILD-2).

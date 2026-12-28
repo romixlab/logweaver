@@ -16,10 +16,10 @@ use crate::{TrimError, Trimmer, Writer};
 /// keeps a second writer from splitting the records with the first.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// Guards whose drop met an error, since the process started.
+/// Guards and runs of a store whose drop met an error, since the process started.
 static DROP_FAILURES: AtomicU64 = AtomicU64::new(0);
 
-/// The first error a guard's drop met and nobody took yet: a drop cannot return it, and library code never prints.
+/// The first error such a drop met and nobody took yet: a drop cannot return it, and library code never prints.
 static DROP_FAILURE: Mutex<Option<FinishError>> = Mutex::new(None);
 
 /// The process's one claim to log: taken at a start, given back when its guard ends or the start fails.
@@ -139,13 +139,18 @@ impl Drop for Logging {
         if let Some(draining) = self.draining.take()
             && let Err(e) = end(draining)
         {
-            DROP_FAILURES.fetch_add(1, Ordering::Relaxed);
-            DROP_FAILURE
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get_or_insert(e);
+            keep_drop_failure(e);
         }
     }
+}
+
+/// Counts an error a drop met and keeps it when it is the first nobody took yet.
+pub(crate) fn keep_drop_failure(e: FinishError) {
+    DROP_FAILURES.fetch_add(1, Ordering::Relaxed);
+    DROP_FAILURE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert(e);
 }
 
 /// Stops `draining` and closes its writer's run.
@@ -181,12 +186,12 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     }
 }
 
-/// Guards whose drop met an error, since the process started.
+/// Guards, and runs of a store ([`StoreRun`](crate::StoreRun)), whose drop met an error, since the process started.
 pub fn drop_failures() -> Count<units::Event, u64> {
     Count::new(DROP_FAILURES.load(Ordering::Relaxed))
 }
 
-/// Takes the first error a guard's drop met, if any not taken yet.
+/// Takes the first error the drop of a guard or of a run of a store met, if any not taken yet.
 pub fn take_drop_failure() -> Option<FinishError> {
     DROP_FAILURE.lock().unwrap_or_else(PoisonError::into_inner).take()
 }

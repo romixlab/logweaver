@@ -7,7 +7,7 @@
 
 mod error;
 mod instance;
-mod logging;
+pub(crate) mod logging;
 mod passed;
 mod producer;
 mod rolls;
