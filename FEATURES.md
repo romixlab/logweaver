@@ -106,10 +106,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
   - the API bundle of `logweaver_core`, so a reader decodes the run without logweaver's crates (`run_options`).
 - Once the drain took the last records of an ended thread (`Sink::ended`), a thread that started later takes its lanes. That is one of the same name, or any thread for lanes named `shared`. Marks of two threads never overlap on a lane.
 - Threads without a name use `shared` lanes; threads of new names do too, once the run holds half of `lanes_max`.
+- `Writer::in_store` writes into a new run of an open store (`StoreRun`), which others read while it is written: a timeline over the marks of its own process. It writes as `Writer::new` does and cuts nothing, as the store's other runs share its pieces. Dropped, it closes its run; an error of that is kept for `take_drop_failure`.
+- In memory the store's bound drops the oldest pieces, and a reader's `dropped` counts the records gone. The totals of what was lost are written again in each new piece, so they outlive the piece that first held them.
 - Limits are settings: `depth_max` and `lanes_max`, which bounds the threads that mark at once; a record past them is counted lost. `seal_every` says how often chunks are sealed.
 - A crash of the process loses the records not drained, and those drained but neither sealed nor in the live log. A crash of the machine also loses what the system had not written.
-- Where: `crates/logweaver/src` (`writer.rs`, `lanes.rs` for the threads' lanes, `tracks.rs` for the track definitions, `clock.rs` for the clocks and the map).
-- Tested: `crates/logweaver/tests/it/contract.rs` on a run in memory; `tests/it/crash.rs` kills a writing process with SIGKILL; `tests/it/losses.rs`; its cost limits in BENCH-1. `tests/it/lanes.rs` keeps the newest of 100 000 threads in one run.
+- Where: `crates/logweaver/src` (`writer.rs`, `place.rs` for the runs it writes into, `lanes.rs` for the threads' lanes, `tracks.rs` for the track definitions, `clock.rs` for the clocks and the map).
+- Tested: `crates/logweaver/tests/it/contract.rs` on a run in memory; `tests/it/crash.rs` kills a writing process with SIGKILL; `tests/it/losses.rs`; its cost limits in BENCH-1. `tests/it/lanes.rs` keeps the newest of 100 000 threads in one run. `tests/it/store.rs` reads a live run from its store, past its bound too.
 
 ### 📋 CAP-5 ring-writer
 - The buffers go into a collector's ring (RING-1) instead: a crash loses nothing that was written.

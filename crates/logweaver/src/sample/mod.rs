@@ -2,7 +2,7 @@
 
 mod system;
 
-use eventfull_store::{RunFile, SeriesChain, SeriesWriter};
+use eventfull_store::{RunWriter, SeriesChain, SeriesWriter};
 use eventfull_time::Tick;
 use exact_units::{Bytes, Millis, Nanos, Percent, Ratio64};
 
@@ -157,7 +157,7 @@ impl Sampler {
 
     /// Samples the probe if host tick `now` reached the next grid point; a sample past its point by a period or
     /// more starts a new grid at `now`.
-    pub(crate) fn sample(&mut self, run: &mut RunFile, (host, now): (u32, Tick)) -> Result<(), WriteError> {
+    pub(crate) fn sample(&mut self, run: &mut RunWriter, (host, now): (u32, Tick)) -> Result<(), WriteError> {
         let series = match &mut self.series {
             Some(series) => series,
             None => self.series.insert(Series {
@@ -210,7 +210,7 @@ impl std::fmt::Debug for Sampler {
 }
 
 /// The series tracks of every quantity on clock `host`, their first sample at `first`.
-fn add_tracks(run: &mut RunFile, host: u32, first: Tick, period: Ratio64) -> Result<Vec<SeriesWriter>, WriteError> {
+fn add_tracks(run: &mut RunWriter, host: u32, first: Tick, period: Ratio64) -> Result<Vec<SeriesWriter>, WriteError> {
     QUANTITIES
         .iter()
         .map(|quantity| {

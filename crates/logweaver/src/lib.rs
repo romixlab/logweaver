@@ -38,6 +38,7 @@ pub mod files;
 mod lanes;
 mod others;
 pub mod peers;
+mod place;
 pub mod places;
 mod privacy;
 mod repeats;
@@ -50,6 +51,7 @@ pub use clock::{HOST_CLOCK, MARKS_CLOCK, UTC_CLOCK, host_clock_key, host_tick};
 pub use cutting::{Cutting, TrimError, Trimmer};
 pub use echo::{ECHO_END_WAIT_DEFAULT, ECHO_QUEUE_MAX_DEFAULT, Echo};
 pub use error::WriteError;
+pub use place::{Place, StoreRun};
 pub use privacy::PrivacyRules;
 pub use repeats::Repeats;
 pub use setup::{

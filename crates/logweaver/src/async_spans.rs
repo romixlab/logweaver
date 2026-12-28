@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use eventfull_store::{EventsWriter, RunFile};
+use eventfull_store::{EventsWriter, RunWriter};
 use eventfull_time::Tick;
 use exact_units::Nanos;
 use logweaver_core::{AsyncEnd, AsyncMarkItem, OpenSpanItem};
@@ -33,7 +33,7 @@ pub(crate) struct AsyncSpans {
 
 /// What the writer lends to write into a lane: its run, its buffer for an item and its count of lanes.
 pub(crate) struct Into<'a> {
-    pub(crate) run: &'a mut RunFile,
+    pub(crate) run: &'a mut RunWriter,
     pub(crate) item: &'a mut [u8],
     pub(crate) lanes: &'a mut u32,
     /// The number of the host clock, which the lanes are on.

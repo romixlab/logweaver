@@ -29,7 +29,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use eventfull_store::{EventsWriter, RunFile};
+use eventfull_store::{EventsWriter, RunWriter};
 use eventfull_time::{ClockKey, MapSegment, Ratio64, Tick};
 use exact_units::{Count, Nanos, units};
 use shrink_wrap::prelude::*;
@@ -150,7 +150,7 @@ struct PeerMap {
 
 impl Peers {
     /// Takes the trips waiting and writes their segments into `run`, whose host clock is numbered `host`.
-    pub(crate) fn write(&mut self, run: &mut RunFile, host: u32) -> Result<(), WriteError> {
+    pub(crate) fn write(&mut self, run: &mut RunWriter, host: u32) -> Result<(), WriteError> {
         let trips: Vec<RoundTrip> = queue().trips.drain(..).collect();
         for trip in trips {
             if !self.write_trip(run, host, &trip)? {
@@ -161,7 +161,7 @@ impl Peers {
     }
 
     /// Writes `trip`; false when it is lost.
-    fn write_trip(&mut self, run: &mut RunFile, host: u32, trip: &RoundTrip) -> Result<bool, WriteError> {
+    fn write_trip(&mut self, run: &mut RunWriter, host: u32, trip: &RoundTrip) -> Result<bool, WriteError> {
         let Some(reading) = trip.reading() else {
             return Ok(false);
         };
