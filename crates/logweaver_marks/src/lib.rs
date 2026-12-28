@@ -86,6 +86,12 @@
 //! logweaver_marks::end_span!(chunk, decode_ns);
 //! ```
 //!
+//! ## Spans known only at their end
+//!
+//! A wait for a lock is worth a mark only when it was long. [`since`] takes its start, and [`Since::end_past`] records
+//! it as a span when it lasted long enough. The thread is blocked in between: a stretch in which it made a mark is
+//! refused and counted ([`Counts::overlapped`]), so the spans of a thread stay in order.
+//!
 //! ## Messages
 //!
 //! A message is text with fields' names in braces, `"read {bytes} bytes"`, and `{{` and `}}` for braces. It is put
@@ -210,6 +216,7 @@ mod mark;
 mod open;
 mod record;
 mod selection;
+mod since;
 mod sync;
 mod text;
 mod thread;
@@ -239,6 +246,7 @@ pub use selection::{
     FILTER_CHANGES_MAX, HOOKS_MAX, boost, boost_from, boosts, end_boost, end_boosts_due, filter, max_level,
     max_level_boosted, on_replace, selects, set_filter, set_filter_from,
 };
+pub use since::{Since, since};
 pub use text::{Causes, TEXT_MAX, Text};
 pub use thread::{THREAD_BUFFER_DEFAULT, ThreadEnded, ThreadInfo, set_thread_buffer, thread_buffer};
 

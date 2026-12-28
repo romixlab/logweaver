@@ -273,6 +273,30 @@ pub(crate) fn next_seq() -> Seq<units::Event, u64> {
     })
 }
 
+/// Where a thread stands among its marks: another place after each mark it makes and each span it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    /// The number of its last mark.
+    seq: Seq<units::Event, u64>,
+    /// Spans open on it.
+    depth: u16,
+}
+
+/// The calling thread's place. A thread without a mark is registered, for the reason [`next_seq`] gives.
+#[inline]
+pub(crate) fn place() -> Place {
+    STATE.with(|s| {
+        let seq = s.seq.get();
+        if seq.get() == 0 {
+            enter();
+        }
+        Place {
+            seq,
+            depth: s.depth.get(),
+        }
+    })
+}
+
 /// Whether the calling thread holds a suppress guard.
 #[inline]
 pub(crate) fn suppressed() -> bool {

@@ -9,6 +9,8 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 ### Added
 
 - `Writer::in_store` writes into a run of an open store, which others read while it is written (CAP-4).
+- `since`, `Since`: a wait recorded once as a span, at its end, only when it was long (CAP-39).
+- `Counts::overlapped` counts such waits refused because their thread made a mark meanwhile (CAP-39).
 
 ### Fixed
 

@@ -48,6 +48,7 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
         ("span! off", Written::Macro),
         ("span! ended with a field, off", Written::Ended),
         ("async_span! off", Written::Async),
+        ("since off", Written::Since),
         ("info! off", Written::Info),
     ] {
         let what = what.to_owned();
@@ -66,6 +67,8 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
         (Written::Ended, settings.threads, SPAN_ON_THREADS_MAX),
         (Written::Async, one, SPAN_ON_MAX),
         (Written::Async, settings.threads, SPAN_ON_THREADS_MAX),
+        (Written::Since, one, SPAN_ON_MAX),
+        (Written::Since, settings.threads, SPAN_ON_THREADS_MAX),
         (Written::Info, one, SPAN_ON_MAX),
         (Written::Info, settings.threads, SPAN_ON_THREADS_MAX),
     ] {
@@ -74,6 +77,7 @@ fn measure(settings: &Settings) -> std::io::Result<Vec<Line>> {
             Written::Macro => "span!",
             Written::Ended => "span! ended with a field",
             Written::Async => "async_span!",
+            Written::Since => "since ended with a field",
             Written::Info => "info!",
         };
         let what = format!(

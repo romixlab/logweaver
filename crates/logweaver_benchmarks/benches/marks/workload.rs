@@ -3,12 +3,13 @@
 use std::hint::black_box;
 use std::num::NonZeroU32;
 
-use logweaver_marks::{ArgKind, Callsite, Field, Filter, instant, set_filter, span};
+use logweaver_marks::{ArgKind, Callsite, Field, Filter, instant, set_filter, since, span};
 
 use logweaver_benchmarks::latency::{self, Latency};
 use logweaver_benchmarks::workload::Settings;
 
 static SPAN: Callsite = Callsite::span("bench.span");
+static WAIT: Callsite = Callsite::span("bench.wait").with_fields(&[Field::new("n", ArgKind::U64)]);
 static FRAME: Callsite = Callsite::span("bench.frame").with_fields(&[Field::new("n", ArgKind::U64)]);
 static PIXEL: Callsite = Callsite::instant("bench.pixel").with_fields(&[Field::new("name", ArgKind::Str)]);
 
@@ -28,6 +29,8 @@ pub enum Written {
     Ended,
     /// The `async_span!` macro ended with `end_span!`, which sets its field: [`one_async_span`].
     Async,
+    /// A stretch begun with [`since`] and recorded at its end with a field: [`one_since`].
+    Since,
     /// Quill's logger benchmark message through `info!`: a string, an integer and a double: [`one_info`].
     Info,
 }
@@ -41,6 +44,7 @@ impl Written {
             Self::Macro => one_macro_span(),
             Self::Ended => one_ended_span(),
             Self::Async => one_async_span(),
+            Self::Since => one_since(),
             Self::Info => one_info(),
         }
     }
@@ -80,6 +84,14 @@ fn one_ended_span() {
 fn one_async_span() {
     let span = logweaver_marks::async_span!("bench.async_span", n: u64 = _);
     logweaver_marks::end_span!(span, n: u64 = 7);
+}
+
+/// A stretch as a wait for a lock marks it: its start taken, then recorded as a span with a field.
+#[inline(always)]
+fn one_since() {
+    since(&WAIT).end(|wait| {
+        wait.u64(0, 7);
+    });
 }
 
 /// Quill's message, `"Logging str: {}, int: {}, double: {}"`, as `info!` writes it: the values are encoded, never

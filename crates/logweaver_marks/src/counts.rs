@@ -9,6 +9,7 @@ static ARGS_LOST: AtomicU64 = AtomicU64::new(0);
 static UNREGISTERED: AtomicU64 = AtomicU64::new(0);
 static UNLISTED: AtomicU64 = AtomicU64::new(0);
 static UNTRACED: AtomicU64 = AtomicU64::new(0);
+static OVERLAPPED: AtomicU64 = AtomicU64::new(0);
 
 #[cold]
 pub(crate) fn count_dropped() {
@@ -35,6 +36,11 @@ pub(crate) fn count_untraced() {
     UNTRACED.fetch_add(1, Ordering::Relaxed);
 }
 
+#[cold]
+pub(crate) fn count_overlapped() {
+    OVERLAPPED.fetch_add(1, Ordering::Relaxed);
+}
+
 /// What the marks of this process lost since it started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Counts {
@@ -51,6 +57,9 @@ pub struct Counts {
     /// Spans that record no trace although one was set or handed on, and polls of async spans that left their
     /// thread out of their trace: [`crate::trace::TRACES_NESTED_MAX`] traces were open on the thread.
     pub untraced: Count<units::Record, u64>,
+    /// Stretches ended by [`crate::Since::end`] and not recorded, because their thread made a mark or ended a span
+    /// since their start.
+    pub overlapped: Count<units::Record, u64>,
 }
 
 /// What the marks of this process lost since it started.
@@ -61,5 +70,6 @@ pub fn counts() -> Counts {
         unregistered: Count::new(UNREGISTERED.load(Ordering::Relaxed)),
         unlisted: Count::new(UNLISTED.load(Ordering::Relaxed)),
         untraced: Count::new(UNTRACED.load(Ordering::Relaxed)),
+        overlapped: Count::new(OVERLAPPED.load(Ordering::Relaxed)),
     }
 }
