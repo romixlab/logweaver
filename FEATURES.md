@@ -374,6 +374,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver/src/privacy.rs`, `echo.rs`.
 - Tested: `a_rule_for_texts_rewrites_them_in_the_files_and_the_echo_whatever_the_fields_name`, a search of the files' bytes.
 
+### ✅ CAP-43 long-log-records
+- `MarksLogger::long_records(LEVEL)` gives `log` records at a level and above the room of a warning, `ARGS_WIDE_MAX`, as CAP-35 does for `tracing` events. The default is warn.
+- `MarksLogger::new` makes a logger that an application's own hands its records to, beside a console.
+- Where: `crates/logweaver_log/src/lib.rs`.
+- Tested: `a_long_info_message_is_whole_when_the_logger_is_told_to`.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring

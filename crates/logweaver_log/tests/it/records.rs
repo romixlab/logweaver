@@ -1,5 +1,6 @@
 //! Records as instants: their messages, key-values, callsites and the text limit.
 
+use logweaver_log::MarksLogger;
 use logweaver_marks::fakes::Owned;
 use logweaver_marks::{ArgKind, Filter, Level, MarkKind, TEXT_MAX, set_filter};
 
@@ -224,6 +225,21 @@ fn a_long_message_is_cut_and_counted() {
     );
     assert!(long.starts_with(text), "on a character boundary");
     assert_eq!(logweaver_log::counts().text_cut.get(), 1, "counted");
+}
+
+#[test]
+fn a_long_info_message_is_whole_when_the_logger_is_told_to() {
+    static LONG: MarksLogger = MarksLogger::new().long_records(Level::Info);
+    log::set_logger(&LONG).unwrap();
+    log::set_max_level(log::LevelFilter::Trace);
+    set_filter(Filter::up_to(Level::Trace));
+    let long = "é".repeat(2000);
+    log::info!("{long}");
+    log::debug!("{long}");
+    let sink = drained();
+    let mark = sink.marks.first().unwrap();
+    assert_eq!(arg(mark, "message"), Some(&Owned::Str(long)), "4000 bytes, none cut");
+    assert_eq!(logweaver_log::counts().text_cut.get(), 1, "the debug record is cut");
 }
 
 #[test]
