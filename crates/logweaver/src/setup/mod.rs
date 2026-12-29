@@ -34,7 +34,7 @@ pub use logging::{Logging, drop_failures, take_drop_failure};
 use passed::PASSED_MAX;
 pub use passed::{PassedOver, PassedWhy};
 pub use producer::Producer;
-pub use rolls::UNIT_RUNS_MAX;
+pub use rolls::{RunBefore, UNIT_RUNS_MAX};
 
 /// The [`Producer`] of the calling crate: its binary's name, else its package's, and its package's version.
 ///
@@ -423,7 +423,7 @@ impl Setup {
             instances_max: self.instances_max,
             runs_max: self.runs_max,
         };
-        let (rolls::Begun { run, created }, passed) = place.begin(&project, &mut record, &options)?;
+        let (rolls::Begun { run, created, before }, passed) = place.begin(&project, &mut record, &options)?;
         let path = run.path().map(PathBuf::from);
         let mut cutting = self.cutting;
         if self.in_unit
@@ -448,13 +448,14 @@ impl Setup {
         }
         let trimmer = writer.trimmer();
         let unmatched = writer.unmatched();
-        let before = logweaver_marks::filter();
+        let filter_before = logweaver_marks::filter();
         logweaver_marks::set_filter(filter);
         match Draining::start(writer, self.drain_every) {
             Ok(draining) => {
                 passed.iter().for_each(PassedOver::log);
                 let told = logging::Told {
                     path,
+                    before,
                     passed,
                     trimmer,
                     unmatched,
@@ -462,7 +463,7 @@ impl Setup {
                 Ok(Logging::new(draining, told, claim))
             }
             Err(e) => {
-                logweaver_marks::set_filter(before);
+                logweaver_marks::set_filter(filter_before);
                 Err(StartError::Drain(e))
             }
         }
@@ -528,7 +529,7 @@ impl Place<'_> {
                         passed.push(project);
                         continue;
                     }
-                    rolls::Look::Held | rolls::Look::Full => None,
+                    rolls::Look::Held | rolls::Look::Full(_) => None,
                 }
             };
             if let Some(begun) = begun {

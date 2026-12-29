@@ -8,7 +8,7 @@ use eventfull_store::{CloseAs, RunClosed};
 use exact_units::{Count, units};
 use logweaver_marks::Draining;
 
-use super::{FinishError, PassedOver, StartError};
+use super::{FinishError, PassedOver, RunBefore, StartError};
 use crate::privacy::Unmatched;
 use crate::{TrimError, Trimmer, Writer};
 
@@ -59,6 +59,7 @@ pub struct Logging {
 #[derive(Debug)]
 pub(super) struct Told {
     pub(super) path: Option<PathBuf>,
+    pub(super) before: Option<RunBefore>,
     pub(super) passed: Vec<PassedOver>,
     pub(super) trimmer: Option<Trimmer>,
     pub(super) unmatched: Unmatched,
@@ -76,6 +77,15 @@ impl Logging {
     /// The project the run is written into: the first that no other process held and this build can go on in.
     pub fn path(&self) -> Option<&Path> {
         self.told.path.as_deref()
+    }
+
+    /// How the run before this one ended, so an application can say that it was killed; `None` for the first run, and
+    /// when the keep rule removed the one before.
+    ///
+    /// The run before is the newest in the project the start took, or in the full one it went on from
+    /// ([`Setup::runs_max`](super::Setup::runs_max)). Runs of other instances are not looked at.
+    pub fn run_before(&self) -> Option<RunBefore> {
+        self.told.before
     }
 
     /// The projects the start passed over for what they hold, in the order tried: none in most starts.

@@ -361,6 +361,12 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver/src/clock.rs`, `crates/logweaver/Cargo.toml`.
 - Tested: built for `aarch64-linux-android`; not run on a device.
 
+### ✅ CAP-41 run-before
+- `Logging::run_before` tells how the newest run before this one ended: `Closed` by its logging, or `Cut` by a kill, a crash or a power failure. None for the first.
+- It holds over the change to the unit's next project. Runs of other instances are not looked at.
+- Where: `crates/logweaver/src/setup/rolls.rs`, `logging.rs`.
+- Tested: `a_restart_after_a_kill_the_same_day_recovers_the_project`, `a_start_tells_how_the_run_before_ended_across_projects`.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring

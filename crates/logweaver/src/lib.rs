@@ -56,6 +56,6 @@ pub use privacy::PrivacyRules;
 pub use repeats::Repeats;
 pub use setup::{
     DRAIN_EVERY_DEFAULT, FinishError, INSTANCE_ID_BYTES_MAX, INSTANCES_MAX_DEFAULT, Logging, PassedOver, PassedWhy,
-    Producer, Setup, StartError, UNIT_KEEP, UNIT_RUNS_MAX, drop_failures, take_drop_failure,
+    Producer, RunBefore, Setup, StartError, UNIT_KEEP, UNIT_RUNS_MAX, drop_failures, take_drop_failure,
 };
 pub use writer::{Settings, Writer, run_options};

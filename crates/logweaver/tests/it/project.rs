@@ -7,7 +7,7 @@ use std::process::{Child, Stdio};
 
 use eventfull_core::{Actor, ActorId};
 use eventfull_store::{ProjectFile, ProjectLayout, ProjectOptions};
-use logweaver::{Logging, PassedWhy, Producer, Setup};
+use logweaver::{Logging, PassedWhy, Producer, RunBefore, Setup};
 use logweaver_core::InstanceOwned;
 use logweaver_marks::{Filter, Level, info};
 use shrink_wrap::prelude::*;
@@ -370,6 +370,7 @@ fn a_restart_after_a_kill_the_same_day_recovers_the_project() {
 
     let logging = app(&path).start().unwrap();
     assert_eq!(logging.path(), Some(path.as_path()), "the lock went with the process");
+    assert_eq!(logging.run_before(), Some(RunBefore::Cut), "it was killed");
     info!("restart.mark");
     logging.finish().unwrap();
     let state = ProjectFile::read_state(&path).unwrap();
