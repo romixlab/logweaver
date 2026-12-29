@@ -13,6 +13,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `Counts::overlapped` counts such waits refused because their thread made a mark meanwhile (CAP-39).
 - On Android the host clock is named by the boot and days are cut in the phone's time zone (CAP-40).
 - `Logging::run_before`: whether the run before was closed or cut short (CAP-41).
+- `PrivacyRules::texts` rewrites every text of a record before the run and the echo take it (CAP-42).
 
 ### Fixed
 

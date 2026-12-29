@@ -261,3 +261,46 @@ fn the_echo_shows_unmarked_values_only_when_asked() {
         format!("INFO it::privacy: read a b raw=0x01ab {}", marked(&number))
     );
 }
+
+#[test]
+fn a_rule_for_texts_rewrites_them_in_the_files_and_the_echo_whatever_the_fields_name() {
+    let root = tempfile::tempdir().unwrap();
+    let (out, gate) = Out::open();
+    let producer = logweaver::Producer::new("app", "app_package", "1.0.0");
+    let rules = PrivacyRules::new().texts(|text| text.contains(SECRET).then(|| text.replace(SECRET, "...")));
+    let logging = Setup::new(root.path().join("app"), producer)
+        .filter(Filter::up_to(Level::Trace))
+        .privacy(rules)
+        .echo(Echo::to(Level::Trace, out).spans(true).show_unmarked(true))
+        .start()
+        .unwrap();
+    let said = format!("GET /a?key={SECRET}: refused");
+    event!("texts.event", said: str plain = said.as_str(), label: str private = KEPT, count = 7);
+    drop(span!("texts.span", said = said.as_str()));
+    let open = async_span!("texts.open", said = said.as_str(), label: str private = KEPT);
+    logging.finish().unwrap();
+    drop(open);
+
+    let holds = |wanted: &str| folder_holds(root.path(), wanted.as_bytes()).unwrap();
+    assert!(holds(KEPT), "a text the rule keeps is written as it is");
+    assert!(holds("GET /a?key=...: refused"), "the rest of a rewritten text stays");
+    assert!(!holds(SECRET), "no file holds it");
+    let text = gate.text();
+    assert!(!text.contains(SECRET), "{text}");
+    assert!(text.contains("key=...: refused") && text.contains("count=7"), "{text}");
+}
+
+#[test]
+fn a_text_made_too_long_to_save_is_left_out_and_told() {
+    set_filter(Filter::up_to(Level::Trace));
+    let rules = PrivacyRules::new().texts(|text| (text == SECRET).then(|| "x".repeat(70_000)));
+    let mut writer = memory_writer(Settings::default()).privacy(rules);
+    event!("texts.long", said = SECRET, label = KEPT);
+    Drain::new().drain(&mut writer);
+    let read = finish(writer);
+    let lanes = read.lanes();
+    let (_, _, mark) = lanes.first().unwrap().items.first().unwrap();
+    let args: Vec<_> = logweaver_core::Args::new(&mark.args).map(Result::unwrap).collect();
+    assert_eq!(args.len(), 1, "{args:?}");
+    assert!(mark.args_lost, "the record says that one is missing");
+}

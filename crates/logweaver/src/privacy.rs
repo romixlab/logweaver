@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use logweaver_core::{FIELDS_MAX, Privacy, SECRET_SHOWN, Shape, Value};
+use logweaver_core::{FIELDS_MAX, Privacy, SECRET_SHOWN, Shape, Value, ValueKind};
 use logweaver_marks::{Args, Callsite, CallsiteId, Field};
 use shrink_wrap::prelude::*;
 
@@ -40,7 +40,40 @@ pub struct PrivacyRules {
     by_name: BTreeMap<String, Privacy>,
     /// By the field's name, then the target.
     within: BTreeMap<String, BTreeMap<String, Privacy>>,
+    texts: Option<TextRule>,
 }
+
+/// Rewrites a text: `None` leaves it as it is.
+type Rewrite = dyn Fn(&str) -> Option<String> + Send + Sync;
+
+/// The application's rule for the texts of records ([`PrivacyRules::texts`]).
+#[derive(Clone)]
+pub(crate) struct TextRule(Arc<Rewrite>);
+
+impl TextRule {
+    /// What the rule makes of `value`; `None` when it stays as it is, as every value but a text does.
+    pub(crate) fn rewritten(&self, value: Value<'_>) -> Option<String> {
+        match value {
+            Value::Str(text) => (self.0)(text),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Debug for TextRule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TextRule")
+    }
+}
+
+/// The same rule, not one that does the same.
+impl PartialEq for TextRule {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for TextRule {}
 
 impl PrivacyRules {
     /// No rule.
@@ -48,6 +81,7 @@ impl PrivacyRules {
         Self {
             by_name: BTreeMap::new(),
             within: BTreeMap::new(),
+            texts: None,
         }
     }
 
@@ -74,6 +108,31 @@ impl PrivacyRules {
     /// ```
     pub fn field_in(mut self, target: impl Into<String>, name: impl Into<String>, privacy: Privacy) -> Self {
         put(self.within.entry(name.into()).or_default(), target.into(), privacy);
+        self
+    }
+
+    /// Gives every text of a record to `rewrite` before it is written or echoed: `Some` replaces it, `None` keeps it.
+    ///
+    /// Libraries format what they hold into their messages: an error of an HTTP client quotes the address with its key.
+    /// No rule by name finds that. This one is the net below the marks and rules, not their replacement. It sees the
+    /// texts of every field that is not secret, those marked [`Privacy::Plain`] too, on the thread that writes; so it is
+    /// quick and logs nothing. It does not see bytes, field names or a message without arguments, which is source text.
+    ///
+    /// A text it makes longer than 65 535 bytes is left out, and the record says that it lost an argument. A second
+    /// rule replaces the first.
+    ///
+    /// ```
+    /// use logweaver::PrivacyRules;
+    ///
+    /// let rules = PrivacyRules::new().texts(|text| {
+    ///     let (before, _) = text.split_once("token=")?;
+    ///     Some(format!("{before}token=..."))
+    /// });
+    /// # let _ = rules;
+    /// ```
+    #[must_use]
+    pub fn texts(mut self, rewrite: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Self {
+        self.texts = Some(TextRule(Arc::new(rewrite)));
         self
     }
 
@@ -222,7 +281,13 @@ impl Privacies {
         self.sites.get(index)?.as_ref()
     }
 
-    /// The arguments a record of callsite `id` is written with: those of its secret fields left out.
+    /// The application's rule for texts, for what is written elsewhere than the run.
+    pub(crate) fn texts(&self) -> Option<TextRule> {
+        self.rules.texts.clone()
+    }
+
+    /// The arguments a record of callsite `id` is written with: those of its secret fields left out, and its texts as
+    /// the rule for them has them.
     ///
     /// # Errors
     ///
@@ -232,13 +297,21 @@ impl Privacies {
         id: CallsiteId,
         (args_lost, args): (bool, &Args<'a>),
     ) -> Result<WrittenArgs<'a>, WriteError> {
+        let rule = self.texts();
         let site = self.of(id).ok_or(WriteError::Broken)?;
         let encoded = args.encoded();
         let passes = |arg: &Result<logweaver_core::Arg<'_>, _>| {
             arg.as_ref()
                 .is_ok_and(|arg| !is_secret(site.field(usize::from(arg.field))))
         };
-        if !site.any_secret || logweaver_core::Args::new(encoded).all(|arg| passes(&arg)) {
+        let rewritten = |arg: &Result<logweaver_core::Arg<'_>, _>| {
+            let (Some(rule), Ok(arg)) = (&rule, arg) else {
+                return None;
+            };
+            rule.rewritten(arg.value).map(|text| (arg.field, text))
+        };
+        let stays = |arg: &Result<logweaver_core::Arg<'_>, _>| passes(arg) && rewritten(arg).is_none();
+        if (!site.any_secret && rule.is_none()) || logweaver_core::Args::new(encoded).all(|arg| stays(&arg)) {
             return Ok(WrittenArgs {
                 encoded: Cow::Borrowed(encoded),
                 lost: args_lost,
@@ -253,8 +326,12 @@ impl Privacies {
             // What does not read back may be a secret: it is left out with all after it
             lost |= arg.is_err();
             let len = before.len().saturating_sub(rest.encoded().len());
-            if let Some(bytes) = before.get(..len).filter(|_| passes(&arg)) {
-                kept.extend_from_slice(bytes);
+            let Some(bytes) = before.get(..len).filter(|_| passes(&arg)) else {
+                continue;
+            };
+            match rewritten(&arg) {
+                Some((field, text)) => lost |= !push_text(&mut kept, field, &text),
+                None => kept.extend_from_slice(bytes),
             }
         }
         Ok(WrittenArgs {
@@ -262,6 +339,17 @@ impl Privacies {
             lost,
         })
     }
+}
+
+/// Appends `text` of field `field` to the encoded arguments `args`; false when it is too long to encode.
+fn push_text(args: &mut Vec<u8>, field: u8, text: &str) -> bool {
+    let (Some(tag), Ok(len)) = (ValueKind::LongStr.tag(field), u16::try_from(text.len())) else {
+        return false;
+    };
+    args.push(tag);
+    args.extend_from_slice(&len.to_le_bytes());
+    args.extend_from_slice(text.as_bytes());
+    true
 }
 
 /// The arguments of a record without those of its secret fields: only [`Privacies::written`] makes them, and a record

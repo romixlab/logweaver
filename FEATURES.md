@@ -367,6 +367,13 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver/src/setup/rolls.rs`, `logging.rs`.
 - Tested: `a_restart_after_a_kill_the_same_day_recovers_the_project`, `a_start_tells_how_the_run_before_ended_across_projects`.
 
+### ✅ CAP-42 text-rules
+- `PrivacyRules::texts` gives every text of a record to a function of the application before the run and the echo take it. It is for what libraries format into their messages, such as an address with its key.
+- It is a net below marks and rules by name. It sees fields marked plain too, not bytes, field names or fixed source texts.
+- A text made longer than an argument holds is left out, and the record says so.
+- Where: `crates/logweaver/src/privacy.rs`, `echo.rs`.
+- Tested: `a_rule_for_texts_rewrites_them_in_the_files_and_the_echo_whatever_the_fields_name`, a search of the files' bytes.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring
