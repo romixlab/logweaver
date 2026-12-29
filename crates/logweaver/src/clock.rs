@@ -25,8 +25,8 @@ use crate::WriteError;
 /// and sample runs use.
 pub const HOST_CLOCK: ClockKey = ClockKey(0x4057);
 
-/// Where Linux keeps the id of the boot: a UUID, new at each boot.
-#[cfg(target_os = "linux")]
+/// Where Linux, Android's too, keeps the id of the boot: a UUID, new at each boot.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 const BOOT_ID_PATH: &str = "/proc/sys/kernel/random/boot_id";
 
 /// The marks' clock's key: nanoseconds since [`logweaver_marks::epoch`].
@@ -36,7 +36,9 @@ pub const MARKS_CLOCK: ClockKey = ClockKey(0x4c57);
 pub const UTC_CLOCK: ClockKey = ClockKey(0x5554);
 
 /// The key of this host's clock in this boot: the boot's id folded to 64 bits, the top bit set so it meets no fixed
-/// key. [`HOST_CLOCK`] where the boot has no id to read: off Linux, or with `/proc` not mounted.
+/// key.
+///
+/// [`HOST_CLOCK`] where the boot has no id to read: off Linux and Android, or with `/proc` not mounted.
 ///
 /// The host clock counts from boot, so two hosts, or two boots of one, have clocks that no fixed offset relates: a
 /// key per host and boot keeps a reader from taking one for the other.
@@ -52,21 +54,21 @@ fn boot_key(id: u128) -> Option<ClockKey> {
 }
 
 /// The id of this boot, if the system names it.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn boot_id() -> Option<u128> {
     let text = std::fs::read_to_string(BOOT_ID_PATH).ok()?;
     parse_boot_id(&text)
 }
 
 /// The id of this boot, if the system names it.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn boot_id() -> Option<u128> {
     None
 }
 
 /// A UUID's 128 bits from its text, dashes and a line end allowed.
 #[cfg_attr(
-    not(target_os = "linux"),
+    not(any(target_os = "linux", target_os = "android")),
     expect(dead_code, reason = "only Linux names its boot by a UUID text")
 )]
 fn parse_boot_id(text: &str) -> Option<u128> {

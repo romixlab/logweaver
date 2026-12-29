@@ -354,6 +354,13 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_marks/src/since.rs`; `docs/spans.md`.
 - Tested: `crates/logweaver_marks/tests/it/since.rs`. BENCH-1 on a server CPU (EPYC Genoa), loaded: off 0.4 to 0.5 ns. On, net of the clock: 29 ns, 4 threads 32 to 33 ns.
 
+### ✅ CAP-40 android
+- The capture crates build for Android and read the system there as on Linux. The host clock is named by the boot's id, which an ordinary app may read; where it may not, the key is the fixed one.
+- Android keeps its time zones in one file. The crate reads it, so a day is cut at the phone's midnight, not at UTC's.
+- An app has no `HOME` and no state folder of its own: it gives `Env::state_home` its private folder.
+- Where: `crates/logweaver/src/clock.rs`, `crates/logweaver/Cargo.toml`.
+- Tested: built for `aarch64-linux-android`; not run on a device.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring

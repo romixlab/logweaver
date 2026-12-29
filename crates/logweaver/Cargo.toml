@@ -40,6 +40,10 @@ ww_version = { workspace = true, features = ["std"] }
 # the host name a setup's project names (CAP-21)
 rustix = { workspace = true, features = ["time", "param", "system", "std"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Android keeps its time zones in one file, not a zoneinfo folder: without it a day is cut in UTC there
+jiff = { workspace = true, features = ["tzdb-concatenated"] }
+
 [dev-dependencies]
 # Runs in memory to write into
 logweaver_testkit = { workspace = true }
