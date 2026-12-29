@@ -13,7 +13,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::privacy::{Echoed, Privacies, SitePrivacy, is_secret};
+use crate::privacy::{Echoed, Privacies, SitePrivacy, TextRule, is_secret};
 use crate::repeats::{Folded, Folding, Repeats};
 use exact_units::{Bytes, Count, Millis, Nanos, units};
 use logweaver_core::{FIELDS_MAX, Piece, pieces};
@@ -292,6 +292,7 @@ impl Echoing {
     /// `privacy` says which values a line shows; the record of a callsite it does not know is counted lost.
     pub(crate) fn records(&mut self, records: Records<'_>, privacy: &mut Privacies) {
         let shared = Arc::clone(&self.shared);
+        let texts = privacy.texts();
         let mut queue = None;
         let (mut queued, mut lost) = (0_u64, 0_u64);
         for mark in records {
@@ -307,9 +308,9 @@ impl Echoing {
                 continue;
             }
             self.line.clear();
-            let written = privacy
-                .of(mark.callsite)
-                .is_some_and(|privacy| format_line(&mut self.line, (callsite, privacy), &mark, self.style).is_ok());
+            let written = privacy.of(mark.callsite).is_some_and(|privacy| {
+                format_line(&mut self.line, (callsite, privacy, texts.as_ref()), &mark, self.style).is_ok()
+            });
             if !written {
                 lost = lost.saturating_add(1);
                 continue;
@@ -426,14 +427,27 @@ fn write_out(shared: &Shared, mut out: Box<dyn Write + Send>, finished: &SyncSen
     let _told = finished.try_send(());
 }
 
-/// Writes the line of `mark`, of `callsite`, into `line` in `style`, each value as `privacy` lets it show.
+/// Writes the line of `mark`, of `callsite`, into `line` in `style`, each value as `privacy` lets it show and each text
+/// as `texts` has it.
 fn format_line(
     line: &mut String,
-    (callsite, privacy): (&Callsite, &SitePrivacy),
+    (callsite, privacy, texts): (&Callsite, &SitePrivacy, Option<&TextRule>),
     mark: &Mark<'_>,
     style: Style,
 ) -> fmt::Result {
     head(line, callsite, style.priority)?;
+    let rewritten: [Option<String>; FIELDS_MAX] = match texts {
+        Some(rule) => {
+            let mut rewritten = [const { None }; FIELDS_MAX];
+            for arg in mark.args.clone() {
+                if let Some(slot) = rewritten.get_mut(usize::from(arg.field)) {
+                    *slot = rule.rewritten(arg.value);
+                }
+            }
+            rewritten
+        }
+        None => [const { None }; FIELDS_MAX],
+    };
     let mut values: [Option<Echoed<'_>>; FIELDS_MAX] = [None; FIELDS_MAX];
     for (index, value) in values.iter_mut().enumerate() {
         // Named whether or not the record holds a value: the macros leave it out
@@ -442,7 +456,11 @@ fn format_line(
     for arg in mark.args.clone() {
         let index = usize::from(arg.field);
         if let Some(value) = values.get_mut(index) {
-            *value = Some(Echoed::of(privacy.field(index), arg.value, style.show_unmarked));
+            let shown = match rewritten.get(index) {
+                Some(Some(text)) => Value::Str(text),
+                _ => arg.value,
+            };
+            *value = Some(Echoed::of(privacy.field(index), shown, style.show_unmarked));
         }
     }
     let placed = message(line, callsite, &values)?;

@@ -124,11 +124,42 @@ fn read<U>(counter: &AtomicU64) -> Count<U, u64> {
 /// Records `log`'s records as marks while the filter selects them ([`logweaver_marks::set_filter`]).
 ///
 /// [`init`] installs it; a [`logweaver_marks::Drain`] takes what it recorded with the application's own marks.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct MarksLogger;
+///
+/// An application with a logger of its own, such as one that also writes to a console, hands its records on to one.
+#[derive(Clone, Copy, Debug)]
+pub struct MarksLogger {
+    /// The finest level whose records hold a long message.
+    long_up_to: Level,
+}
 
 /// The logger [`init`] installs.
-static LOGGER: MarksLogger = MarksLogger;
+static LOGGER: MarksLogger = MarksLogger::new();
+
+impl MarksLogger {
+    /// The logger [`init`] installs: a warning and an error hold a long message, other records one of
+    /// [`logweaver_marks::TEXT_MAX`] bytes.
+    pub const fn new() -> Self {
+        Self {
+            long_up_to: Level::Warn,
+        }
+    }
+
+    /// Records at `level` and above hold up to [`logweaver_marks::ARGS_WIDE_MAX`] bytes of message and key-values.
+    ///
+    /// Without it only warnings and errors do. A record that needs the room takes a lock and the heap, so give it a
+    /// level of which there are few.
+    #[must_use]
+    pub const fn long_records(mut self, level: Level) -> Self {
+        self.long_up_to = level;
+        self
+    }
+}
+
+impl Default for MarksLogger {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// Installs [`MarksLogger`] as the process's `log` logger, its maximum level following the marks' filter.
 ///
@@ -180,6 +211,9 @@ impl Log for MarksLogger {
         let mut mark = logweaver_marks::instant(&made.callsite);
         if !mark.is_on() {
             return;
+        }
+        if callsites::level(record.level()) <= self.long_up_to {
+            mark.long_args();
         }
         if !made.template && mark.text(0, *record.args()) {
             count_text_cut();

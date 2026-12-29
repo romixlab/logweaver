@@ -11,7 +11,7 @@ use eventfull_store::ProjectFile;
 use exact_units::Secs;
 use logweaver::files::Keep;
 use logweaver::places::{Env, is_project};
-use logweaver::{Producer, Setup, TrimError};
+use logweaver::{Producer, RunBefore, Setup, TrimError};
 use logweaver_marks::{Filter, Level, info};
 
 use crate::common::{TestNow, read_file};
@@ -47,6 +47,21 @@ fn one_line(setup: Setup) -> String {
         .to_owned();
     logging.finish().unwrap();
     name
+}
+
+/// The start of a new project, the one before full, still knows how the run before ended.
+#[test]
+fn a_start_tells_how_the_run_before_ended_across_projects() {
+    let state = tempfile::tempdir().unwrap();
+    let mut told = Vec::new();
+    for _ in 0..=RUNS_MAX {
+        let logging = hook(state.path()).start().unwrap();
+        told.push(logging.run_before());
+        logging.finish().unwrap();
+    }
+    assert_eq!(told.first(), Some(&None), "the first run has none before it");
+    assert!(told.iter().skip(1).all(|t| *t == Some(RunBefore::Closed)), "{told:?}");
+    assert_eq!(projects(state.path()).len(), 2, "the last run began a project");
 }
 
 /// The unit's folder under `state`.

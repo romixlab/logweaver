@@ -11,6 +11,10 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 - `Writer::in_store` writes into a run of an open store, which others read while it is written (CAP-4).
 - `since`, `Since`: a wait recorded once as a span, at its end, only when it was long (CAP-39).
 - `Counts::overlapped` counts such waits refused because their thread made a mark meanwhile (CAP-39).
+- On Android the host clock is named by the boot and days are cut in the phone's time zone (CAP-40).
+- `Logging::run_before`: whether the run before was closed or cut short (CAP-41).
+- `PrivacyRules::texts` rewrites every text of a record before the run and the echo take it (CAP-42).
+- `MarksLogger::long_records` keeps long `log` messages whole from a chosen level up (CAP-43).
 
 ### Fixed
 
@@ -18,6 +22,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Changed
 
+- **Breaking:** `MarksLogger` is made by `MarksLogger::new()`, no longer a unit value (CAP-43).
 - **Breaking:** takes exact_units 0.3.1, wire_weaver 0.27.0 and ww_tape 0.35, as its users must (BUILD-2).
 - Files are of ww_tape 0.35; runs written by logweaver 0.12 open as before (CAP-36).
 

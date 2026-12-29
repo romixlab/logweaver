@@ -354,6 +354,32 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 - Where: `crates/logweaver_marks/src/since.rs`; `docs/spans.md`.
 - Tested: `crates/logweaver_marks/tests/it/since.rs`. BENCH-1 on a server CPU (EPYC Genoa), loaded: off 0.4 to 0.5 ns. On, net of the clock: 29 ns, 4 threads 32 to 33 ns.
 
+### ✅ CAP-40 android
+- The capture crates build for Android and read the system there as on Linux. The host clock is named by the boot's id, which an ordinary app may read; where it may not, the key is the fixed one.
+- Android keeps its time zones in one file. The crate reads it, so a day is cut at the phone's midnight, not at UTC's.
+- An app has no `HOME` and no state folder of its own: it gives `Env::state_home` its private folder.
+- Where: `crates/logweaver/src/clock.rs`, `crates/logweaver/Cargo.toml`.
+- Tested: built for `aarch64-linux-android`; not run on a device.
+
+### ✅ CAP-41 run-before
+- `Logging::run_before` tells how the newest run before this one ended: `Closed` by its logging, or `Cut` by a kill, a crash or a power failure. None for the first.
+- It holds over the change to the unit's next project. Runs of other instances are not looked at.
+- Where: `crates/logweaver/src/setup/rolls.rs`, `logging.rs`.
+- Tested: `a_restart_after_a_kill_the_same_day_recovers_the_project`, `a_start_tells_how_the_run_before_ended_across_projects`.
+
+### ✅ CAP-42 text-rules
+- `PrivacyRules::texts` gives every text of a record to a function of the application before the run and the echo take it. It is for what libraries format into their messages, such as an address with its key.
+- It is a net below marks and rules by name. It sees fields marked plain too, not bytes, field names or fixed source texts.
+- A text made longer than an argument holds is left out, and the record says so.
+- Where: `crates/logweaver/src/privacy.rs`, `echo.rs`.
+- Tested: `a_rule_for_texts_rewrites_them_in_the_files_and_the_echo_whatever_the_fields_name`, a search of the files' bytes.
+
+### ✅ CAP-43 long-log-records
+- `MarksLogger::long_records(LEVEL)` gives `log` records at a level and above the room of a warning, `ARGS_WIDE_MAX`, as CAP-35 does for `tracing` events. The default is warn.
+- `MarksLogger::new` makes a logger that an application's own hands its records to, beside a console.
+- Where: `crates/logweaver_log/src/lib.rs`.
+- Tested: `a_long_info_message_is_whole_when_the_logger_is_told_to`.
+
 ## RING: application to collector
 
 ### 📋 RING-1 shared-ring
