@@ -11,6 +11,8 @@ use logweaver::{Logging, PassedWhy, Producer, RunBefore, Setup};
 use logweaver_core::InstanceOwned;
 use logweaver_marks::{Filter, Level, info};
 use shrink_wrap::prelude::*;
+use ww_tape::piece::{PieceHeadBlock, piece_head_len, write_piece_head};
+use ww_tape::{Block, BlockId, ItemNum, OwnerId, TrackHash, TrackId, TrackNum, TrackStart, block_len};
 
 use crate::common::TestNow;
 
@@ -155,6 +157,55 @@ fn of_an_older_build(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     )
     .unwrap();
     files(path)
+}
+
+/// Gives the project of [`of_an_older_build`] at `path` the head of a piece cut after 800 tracks: a row for each of them.
+/// Its files.
+fn with_a_long_head(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let (file, bytes) = files(path).remove(0);
+    let (head, rest) = bytes.split_at(block_len(&bytes).unwrap());
+    let block = Block::read(head).unwrap();
+    let track = |number: u32| TrackStart {
+        track_id: TrackId::new(u64::from(number)),
+        track_number: TrackNum::try_new(number).unwrap(),
+        next_item: ItemNum::new(0),
+        from_tick: 0,
+        owner: OwnerId([1; 32]),
+        hash: TrackHash([0; 32]),
+        incomplete: false,
+        not_carried: false,
+        keys_carried: false,
+    };
+    let tracks: Vec<_> = (1..=800).map(track).collect();
+    let mut long = vec![0; piece_head_len(tracks.len())];
+    let head = PieceHeadBlock::read(&block).unwrap().head();
+    let id = BlockId {
+        session: block.session,
+        seq: block.seq,
+    };
+    write_piece_head(&mut long, id, &head, &tracks).unwrap();
+    assert!(long.len() > 64 << 10, "longer than the first read");
+    long.extend_from_slice(rest);
+    std::fs::write(file, long).unwrap();
+    files(path)
+}
+
+#[test]
+fn a_project_of_an_older_format_is_known_behind_a_long_head() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("app");
+    of_an_older_build(&path);
+    let before = with_a_long_head(&path);
+    let logging = app(&path).start().unwrap();
+    assert_eq!(logging.path(), Some(root.path().join("app_1").as_path()));
+    let passed = logging.passed_over().first().unwrap();
+    assert!(
+        matches!(&passed.why, PassedWhy::OtherFormat { krate: "eventfull_core", project, .. }
+            if project.to_string() == "w4.15"),
+        "{passed:?}"
+    );
+    logging.finish().unwrap();
+    assert_eq!(files(&path), before, "not a byte is added");
 }
 
 #[test]

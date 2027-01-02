@@ -340,7 +340,7 @@ logweaver records logs, spans and metrics of Rust applications as typed records 
 
 ### ✅ CAP-37 passed-over-projects
 - A start leaves a project it cannot open for what it holds, and takes the next. So it does with one that a build with another file format began. An error of the system stays an error.
-- The format is what the first piece states: the wires of `eventfull_core` and `ww_tape`. It is read from the piece's first 64 KiB before the project is opened. A format change that bumps neither wire is not seen.
+- The format is what the first piece states: the wires of `eventfull_core` and `ww_tape`. It is read before the project is opened, from the piece's head and at most 64 KiB after it. A format change that bumps neither wire is not seen.
 - `Logging::passed_over` gives each project with its reason; the log begins with a record `log.passed_over` for each. `StartError::NoneOpened` after 64.
 - Builds of two formats that take turns in a unit each go on in their own newest project.
 - A trim reads another project of the unit before it removes it. One it cannot read stays and is told: `TrimError::Unread`.

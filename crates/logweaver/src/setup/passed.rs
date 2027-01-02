@@ -19,7 +19,9 @@ use ww_tape_fs::chain::piece_files;
 /// The projects a start passes over at most for what they hold; those other processes hold are not counted.
 pub(super) const PASSED_MAX: u16 = 64;
 
-/// Bytes of a project's first piece its format is read from: the definitions lie before its first record.
+/// Bytes of a project's first piece its format is read from, after the piece's head where that is longer: the
+/// definitions lie before the first record. A head has a row of 96 bytes for each track of the pieces before it, so the
+/// oldest piece a trim leaves can begin with hundreds of KiB of them.
 const HEAD_BYTES_MAX: u64 = 64 << 10;
 
 /// A project a start left as it is, and why: the run is in a later one.
@@ -133,8 +135,13 @@ impl Stated {
     fn read(path: &Path) -> Option<Self> {
         let first = piece_files(path).ok()?.into_iter().next()?.path;
         let mut bytes = Vec::new();
-        let file = std::fs::File::open(first).ok()?;
-        file.take(HEAD_BYTES_MAX).read_to_end(&mut bytes).ok()?;
+        let mut file = std::fs::File::open(first).ok()?;
+        (&mut file).take(HEAD_BYTES_MAX).read_to_end(&mut bytes).ok()?;
+        // at most `ww_tape::MAX_BLOCK_LEN`: a longer one is no block
+        let head = u64::try_from(block_len(&bytes).ok()?).ok()?;
+        if head >= HEAD_BYTES_MAX {
+            file.take(head).read_to_end(&mut bytes).ok()?;
+        }
         Self::of(&bytes)
     }
 

@@ -18,6 +18,7 @@ All notable changes to logweaver are recorded here, newest first. The format fol
 
 ### Fixed
 
+- A start knows a project of another file format also behind a long first head, as trims leave it (CAP-37).
 - A trace in memory keeps its totals of lost records when the pieces that first held them are dropped (CAP-4).
 
 ### Changed
